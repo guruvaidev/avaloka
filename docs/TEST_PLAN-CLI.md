@@ -222,7 +222,7 @@ explicitly accepted in `README_CLI.md` before the next CLI release.
 
 | # | Finding | Pinned by | Disposition |
 |---|---|---|---|
-| F1 | `train` crashes on any dataset with nulls in a text column: the Data Engineer casts text to pandas `string`, whose missing value `pd.NA` reaches scikit-learn's imputer (`X != X`) and raises "boolean value of NA is ambiguous". Reproduced on Kaggle Titanic. Most real exports have this shape | `test_f1_*` | **fix before release** — cast `string` columns to `object` / `np.nan` in `modeling.build_preprocessor` or stop the cast in `data_engineer` |
+| F1 | `train` crashes on any dataset with nulls in a text column: the Data Engineer casts text to pandas `string`, whose missing value `pd.NA` reaches scikit-learn's imputer (`X != X`) and raises "boolean value of NA is ambiguous". Reproduced on Kaggle Titanic. Most real exports have this shape | `test_f1_*` | **fixed** — `modeling.build_preprocessor` turns pandas `<NA>` into `np.nan` ahead of the imputer; the test is now a plain pass, with unit coverage in `tests/avaloka/test_modeling_missing_text_features.py` |
 | F2 | `analysis.py` embeds the dataset path exactly as typed; a relative path makes the script fail from inside the bundle, which is where the bundle README says to run it | `test_f2_*` | fix — resolve to an absolute path (or copy the data into the bundle) at generation time |
 | F3 | `analysis.py` writes `transformed_dataset.parquet` into the current directory, not the bundle | `test_f3_*` | fix with F2 |
 | F4 | `analyze`/`train --llm` with no `ANTHROPIC_API_KEY` degrades silently; only `chat` prints a notice | `test_f4_*` | fix — print the same notice the chat prints (matches the platform's "honest failure" rule) |

@@ -139,6 +139,16 @@ that broke, or would have broken, a clean install or a first run.
 
 ### Fixed
 
+- **`avaloka train` works when a text column has missing values.** The Data
+  Engineer trims whitespace through pandas' nullable `string` dtype, which marks
+  a missing value as `<NA>`; scikit-learn's imputer found missing values with
+  `X != X`, and `pd.NA` refuses to be a boolean, so training stopped with
+  "boolean value of NA is ambiguous" on any dataset with a missing text value
+  (Kaggle Titanic, the UCI diabetes readmission data). The preprocessing pipeline
+  now converts `<NA>` to `np.nan` before imputing, so it also holds when a fitted
+  pipeline predicts on such rows. This was defect F1 in `docs/TEST_PLAN-CLI.md`
+  (`avaloka/modeling.py`, `tests/avaloka/test_modeling_missing_text_features.py`).
+
 - **`avaloka train` works on a text-label target.** A classification target
   of words -- `healthcare_dataset.csv --target "Test Results"`, the example in
   `docs/INSTALL.md` -- crashed with "Cannot cast array data from dtype('O') to

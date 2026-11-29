@@ -26,7 +26,7 @@ from sklearn.metrics import (accuracy_score, f1_score, mean_absolute_error,
 from sklearn.dummy import DummyClassifier, DummyRegressor
 from sklearn.model_selection import cross_val_score, train_test_split
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
 
 RANDOM_STATE = 42
 
@@ -55,6 +55,21 @@ def _feature_types(X: pd.DataFrame) -> tuple[list[str], list[str]]:
     return numeric, categorical
 
 
+def _missing_as_nan(X: Any) -> pd.DataFrame:
+    """Return ``X`` with pandas ``<NA>`` markers replaced by ``np.nan``.
+
+    The Data Engineer trims whitespace through pandas' nullable ``string`` dtype,
+    which marks a missing value as ``pd.NA``. scikit-learn's ``SimpleImputer``
+    finds missing object values with ``X != X``; ``pd.NA != pd.NA`` is ``pd.NA``,
+    and its truth value raises ``TypeError: boolean value of NA is ambiguous``.
+    So any text feature with a single missing value crashed training. Converting
+    inside the pipeline, rather than on the training frame, keeps the fix in force
+    when the fitted pipeline later predicts on frames that carry the same markers.
+    """
+    frame = pd.DataFrame(X)
+    return frame.astype(object).where(frame.notna(), np.nan)
+
+
 def build_preprocessor(X: pd.DataFrame) -> ColumnTransformer:
     numeric, categorical = _feature_types(X)
     num_pipe = Pipeline([
@@ -62,6 +77,8 @@ def build_preprocessor(X: pd.DataFrame) -> ColumnTransformer:
         ("scale", StandardScaler()),
     ])
     cat_pipe = Pipeline([
+        ("normalise_missing", FunctionTransformer(_missing_as_nan,
+                                                  feature_names_out="one-to-one")),
         ("impute", SimpleImputer(strategy="most_frequent")),
         ("onehot", OneHotEncoder(handle_unknown="ignore", max_categories=30)),
     ])
