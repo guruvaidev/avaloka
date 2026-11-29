@@ -562,7 +562,13 @@ def test_the_migration_ships_byte_identical_in_both_directories():
 
 
 def test_the_migration_is_in_ci_postgres_line_with_per_test_results():
-    ci = (REPO / "bitbucket-pipelines.yml").read_text()
+    pipelines = REPO / "bitbucket-pipelines.yml"
+    if not pipelines.exists():
+        # The public tree withholds the CI definition (oss/manifest.yaml, path
+        # bitbucket-pipelines.yml); the case runs where that file exists.
+        assert "bitbucket-pipelines.yml" in (REPO / "oss" / "manifest.yaml").read_text()
+        pytest.skip("bitbucket-pipelines.yml is withheld from the public tree by oss/manifest.yaml")
+    ci = pipelines.read_text()
     line = next((ln for ln in ci.splitlines() if "-m integration tests/test_lineage.py" in ln), "")
     assert "tests/test_celery_task_results_migration.py" in line, (
         "the migration's real-Postgres tests are not on CI's Postgres line, so they never run")

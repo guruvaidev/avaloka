@@ -214,7 +214,7 @@ def _local_state(tmp_path, rows=1_234, **extra):
     }
 
 
-def _fake_local_exec(code, input_data_location, output_location, read_path_map=None):
+def _fake_local_exec(code, input_data_location, output_location, read_path_map=None, **_read_options):
     os.makedirs(os.path.dirname(output_location), exist_ok=True)
     with open(output_location, "w") as fh:
         fh.write("region,total\nr0,1.0\n")

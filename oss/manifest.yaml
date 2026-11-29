@@ -18,6 +18,10 @@ exclude:
       text the public tree must not carry. Read from the working tree at
       generation time, never published.
   # --- public version 1.0.0: end ---
+  - path: deploy/k8s/avaloka-mongo-test.yaml
+    reason: >-
+      Configuration for one hosted test deployment's namespace. It has no use
+      in a self-hosted install.
   - path: artifacts/
     reason: >-
       Test output. Already in .gitignore on both branches, but these files
@@ -357,6 +361,7 @@ assert_no_paths:
   # --- public version 1.0.0: begin ---
   - "oss/internal/**/*"       # public-text replacement table, withheld above
   # --- public version 1.0.0: end ---
+  - "deploy/k8s/avaloka-mongo-test.yaml"
   - "**/*.sty"          # third-party LaTeX packages, not Apache-2.0
   - "**/*.bst"
   - "**/math_commands.tex"
