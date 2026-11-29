@@ -44,6 +44,13 @@ spec:
                 secretKeyRef:
                   name: {{ include "avaloka.secretName" . }}
                   key: LANGGRAPH_SERVICE_TOKEN
+            # The API reads the model-server scale and submits KubeRay jobs in
+            # its own namespace (model_server_scaler.py, execution_agent.py);
+            # both default to "default" without this.
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
           readinessProbe:
             httpGet:
               path: /health

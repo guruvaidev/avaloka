@@ -266,6 +266,61 @@ def test_ray_networkpolicy_admits_ray_pods_clients_and_the_operator() -> None:
     assert components == set(CLIENTS), f"the shared Ray cluster admits {sorted(components)}"
 
 
+def test_celery_role_can_run_training_on_the_shared_cluster() -> None:
+    """The worker submits training as a RayJob on the shared RayCluster: it lists
+    the cluster first (ensure_shared_cluster), re-applies it when missing, and its
+    reaper scales or deletes it. The first live run failed at the first step with
+    403 "cannot list resource rayclusters" because the Celery Role named rayjobs
+    only. Pin the grant the worker's own calls need, and nothing wider."""
+    docs = _render()
+    roles = {d["metadata"]["name"]: d for d in docs if d.get("kind") == "Role"}
+    assert "avaloka-celery" in roles, sorted(roles)
+    by_resource = {}
+    for rule in roles["avaloka-celery"]["rules"]:
+        if "ray.io" in rule["apiGroups"]:
+            for res in rule["resources"]:
+                by_resource[res] = set(rule["verbs"])
+    assert by_resource["rayclusters"] == {"get", "list", "watch", "create", "patch", "delete"}, by_resource
+    assert {"get", "list", "watch", "create", "patch", "delete"} <= by_resource["rayjobs"], by_resource
+    assert "rayservices" not in by_resource, "the worker never manages the RayService; that stays with the API's Role"
+
+
+def test_api_and_worker_know_their_namespace() -> None:
+    """model_server_scaler.py (and the API's KubeRay submission) read POD_NAMESPACE
+    and fall back to "default". On the live run the worker's idle reaper asked for
+    default/avaloka-model-server from the avaloka namespace and got 403 every five
+    minutes; the hosted releases do not live in "default" either."""
+    docs = _render()
+    for component in ("api", "celery"):
+        (container, *_) = _workload(docs, component)["spec"]["template"]["spec"]["containers"]
+        ns = [e for e in container.get("env") or [] if e["name"] == "POD_NAMESPACE"]
+        assert ns and ns[0]["valueFrom"]["fieldRef"]["fieldPath"] == "metadata.namespace", f"{component} does not learn its namespace"
+
+
+def test_ray_networkpolicy_admits_the_training_rayjobs_submitter_pod() -> None:
+    """KubeRay submits a RayJob bound to the shared cluster from a pod of its own,
+    labelled only by the batch Job. The first live run (KubeRay 1.6.2 on kind,
+    2026-11-28) showed that pod blocked by this policy -- every training job
+    retried into failure -- so the training manifest labels its submitter and
+    the policy admits that label. The two must name the same label."""
+    from app.infra import ray_training_job as rtj
+
+    docs = _render()
+    selects_ray = lambda s: any(e["key"] == "ray.io/node-type" and e["operator"] == "Exists"
+                                for e in s.get("matchExpressions") or [])
+    (shared,) = _policy_for(docs, selects_ray)
+    (rule,) = shared["spec"]["ingress"]
+    submitter_peers = [p for p in rule["from"]
+                       if "avaloka.ai/role" in ((p.get("podSelector") or {}).get("matchLabels") or {})]
+    assert len(submitter_peers) == 1, "the shared Ray cluster does not admit the RayJob submitter"
+    peer = submitter_peers[0]
+    assert "namespaceSelector" not in peer, "the submitter runs in the Ray namespace; no cross-namespace grant"
+    role = peer["podSelector"]["matchLabels"]["avaloka.ai/role"]
+    manifest = rtj.training_rayjob_manifest("t", entrypoint="e", env={}, submitter_image="img")
+    labels = manifest["spec"]["submitterPodTemplate"]["metadata"]["labels"]
+    assert labels["avaloka.ai/role"] == role == rtj.SUBMITTER_LABELS["avaloka.ai/role"]
+
+
 # ------------------------------------------------- 3. MLflow server auth
 
 def _mlflow(docs):
@@ -612,3 +667,6 @@ def test_kuberay_operator_supports_token_auth_and_crds_are_upgraded(monkeypatch)
     crd = [i for i, c in enumerate(flat) if "show crds" in c and "--server-side" in c]
     upgrade = [i for i, c in enumerate(flat) if c.startswith("helm upgrade --install kuberay-operator")]
     assert crd and upgrade and crd[0] < upgrade[0], f"CRDs are not applied before the operator upgrade: {flat}"
+    # The CRDs are ours to apply (above); Helm must not apply them a second time
+    # (Helm 4 server-side-applies crds/ on install, and timed out on them live).
+    assert "--skip-crds" in calls[upgrade[0]], flat[upgrade[0]]

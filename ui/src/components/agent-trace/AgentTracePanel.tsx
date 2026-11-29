@@ -183,7 +183,7 @@ export function AgentTracePanel({ threadId, turnId, refreshKey, compact, classNa
         if (!live) return;
         setError(
           isConsoleGateError(e)
-            ? "The agent trace is part of the swarm console, available in Avaloka Professional and Enterprise."
+            ? "The agent trace is part of the swarm console, which is not available here."
             : e?.status === 404
             ? "No agent trace for this analysis."
             : e?.status === 401

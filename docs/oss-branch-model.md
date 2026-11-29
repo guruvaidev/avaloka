@@ -293,10 +293,16 @@ it says, and `assert_no_match` then checks the result with patterns: no "#"
 followed by three or four digits in Markdown, the CSV reports or the manifest,
 unless written as a GitHub reference, and no commit id in the demo guide.
 
-This line's manifest has no replacement table and no `assert_no_match`: the
-table was written against the 1.6 documents, and this line's documents still
-carry internal change numbers. Scrubbing them here is open work, and it starts
-with a table written against these documents, not with the 1.6 one.
+This line takes the other route. Its documents were reworded at source so
+that no internal change number, branch name or hosting name remains in a
+published file, and its manifest carries no replacement table: there is
+nothing left to replace at generation time. What it does carry is
+`assert_no_match`, with the same "#" pattern over every published Markdown,
+CSV and YAML file (a GitHub reference, "GitHub #NN", is allowed), so a number
+that reappears fails the generation rather than publishing.
+`tests/contract/test_c8_internal_refs.py` applies the same entries to the
+tracked tree without the generator, and proves the entries as written parse
+and bite.
 
 To look at the generated tree, or run its tests, keep a copy:
 `OSS_OUT_DIR=<new dir> scripts/generate-oss.sh`. The copy is written only after

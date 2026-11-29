@@ -240,8 +240,8 @@ branches, and a local `docker build` can use it too — so `develop-1.6` reuses
 > else.** This is the same defect class the warning above describes, still
 > present in the Ray manifests.
 
-> **This is where a release broke before.** The chart once pinned
-> `develop-1.6`, a tag that has never existed on GHCR, so `helm install` hit
+> **This is where a release broke before.** The chart once pinned a
+> development-branch name as the image tag, a tag that has never existed on GHCR, so `helm install` hit
 > `ImagePullBackOff` on every service. Before changing an image tag in
 > `values.yaml`, resolve it against the registry — a tag that reads plausibly
 > and 404s costs every user of that chart a debugging session.
@@ -635,10 +635,13 @@ helm template deploy/helm/avaloka
   worker group scales to zero when idle.
 - **Training is a RayJob on the shared cluster, submit-only.** The worker applies a
   `RayJob` with `clusterSelector: {ray.io/cluster: avaloka-raycluster}` (no
-  `rayClusterSpec`, `shutdownAfterJobFinishes: false`, TTL 600 s, a GPU request
-  only when the plan asked for one), after `ensure_shared_cluster()` has re-applied
-  the cluster if needed and waited for it to be ready (`RAY_ENSURE_TIMEOUT_S`,
-  600). Nothing waits in the worker: `poll_training_job` follows the CR on a
+  `rayClusterSpec`, `shutdownAfterJobFinishes: false` and therefore no TTL --
+  KubeRay refuses the pair at validation; finished CRs are removed by the hourly
+  `reap_orphan_ray` -- a GPU request only when the plan asked for one, and a
+  `submitterPodTemplate` that runs the cluster's own image under the label
+  `avaloka.ai/role: rayjob-submitter`, which the chart's Ray NetworkPolicy admits),
+  after `ensure_shared_cluster()` has re-applied the cluster if needed and waited
+  for it to be ready (`RAY_ENSURE_TIMEOUT_S`, 600). Nothing waits in the worker: `poll_training_job` follows the CR on a
   15→60 s countdown chain, reads the result from the submitter's logs, registers
   the model, lists its endpoint ready-on-demand, closes the run record and rings
   the bell. `resume-stale-training-polls` (every 300 s) re-arms a chain the broker
@@ -658,7 +661,58 @@ helm template deploy/helm/avaloka
   without it RayJobs never finish and the RayService never turns ready. Helm never
   upgrades CRDs, so `install_kuberay_operator()` (and `k8s_invoker`'s install path)
   first applies the chart's CRDs server-side (`helm show crds … | kubectl apply
-  --server-side`).
+  --server-side`) and then installs the operator with `--skip-crds`.
+
+### Upgrading a 1.x install to these versions
+
+What a running 1.x install (KubeRay 1.4.x, Ray 2.49, open MLflow) has to do, in
+order. Verified on a kind cluster on 2026-11-28; the GKE sites follow the same steps.
+
+1. **CRDs first, by hand or through the app.** `helm upgrade` of the operator
+   never touches CRDs that already exist, and the 1.6 `RayCluster`/`RayJob`
+   schemas carry fields the 1.4 ones do not (`authOptions`, `raycronjobs.ray.io`
+   is new). Apply them server-side before the operator:
+   `helm show crds kuberay/kuberay-operator --version 1.6.2 | kubectl apply --server-side --force-conflicts -f -`,
+   then `helm upgrade --install kuberay-operator kuberay/kuberay-operator --version 1.6.2 --skip-crds -n <ns>`.
+   `python -m app.infra.cluster_bootstrap` does both. On Helm 4 do not drop
+   `--skip-crds`: Helm 4 server-side-applies the chart's `crds/` on every install
+   and the KubeRay CRDs are large enough to time out on a busy apiserver.
+2. **Secrets appear on their own.** The chart generates `RAY_AUTH_TOKEN`,
+   `MLFLOW_TRACKING_PASSWORD` and `MLFLOW_FLASK_SERVER_SECRET_KEY` into
+   `avaloka-secrets`, and `auth_token` into `avaloka-ray-auth`, on the first
+   upgrade that renders them, and keeps them afterwards. Set
+   `secrets.rayAuthToken` / `secrets.mlflowAdminPassword` only to choose the
+   values yourself. With `existingSecret`, add `RAY_AUTH_TOKEN`,
+   `MLFLOW_TRACKING_USERNAME`, `MLFLOW_TRACKING_PASSWORD`,
+   `MLFLOW_FLASK_SERVER_SECRET_KEY` to it and create `avaloka-ray-auth` yourself.
+3. **Re-apply the Ray manifests after the chart, with a rebuilt Ray image.**
+   The RayCluster (and the RayService, if `INFERENCE_BACKEND=rayserve`) read the
+   token by `secretKeyRef` and need the 2.56 image, which must be built from this
+   tree (it now carries `s3fs`; a 2.56 image built before this fix cannot read
+   the chart's S3 store): `kubectl apply -f deploy/helm/ray/raycluster.yaml`
+   after `helm upgrade`, which `make up` / `cluster_bootstrap` already order this
+   way. **KubeRay does not restart a running head when the pod template changes**
+   -- after the apply the workers roll to the new image but the head keeps the
+   old one (seen live) -- so delete the head pod
+   (`kubectl delete pod -l ray.io/node-type=head`) or the whole RayCluster and
+   let the operator recreate it. A 2.49 head stays up but every 2.56 client is
+   refused; a 2.56 head with no token in its environment never starts (the Secret
+   ref is not optional).
+   Ray Train writes its checkpoints to the same store (`<bucket>/ray-results`,
+   `training_docker_image/ray_storage.py`); an install without an object store
+   can point `RAY_TRAIN_STORAGE_PATH` at a shared filesystem, since `/tmp` only
+   works when head and workers share one node.
+4. **Ray and MLflow clients outside the chart** (notebooks, a CI runner) now
+   need the token and the MLflow user; see [Ray and MLflow authentication](#ray-and-mlflow-authentication).
+5. **RBAC for the worker.** The chart's Celery Role now grants `rayclusters`
+   (get/list/watch/create/patch/delete) beside `rayjobs`; an install that
+   manages RBAC itself (`rbac.create=false`) must add the same, or every
+   training submission stops at `cannot list resource "rayclusters"`.
+6. **`helm upgrade --wait`** fails on a cluster whose default StorageClass binds
+   `WaitForFirstConsumer` while a chart PVC has no consumer: `avaloka-minio` is
+   rendered with MinIO disabled (kept as the rollback path), and `avaloka-mcp`
+   when `mcp.enabled=false`. The release's objects are applied regardless; use
+   `kubectl rollout status` on the Deployments, or `--wait` with those PVCs bound.
 
 ### Ray and MLflow authentication
 

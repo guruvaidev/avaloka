@@ -266,7 +266,7 @@ Forgot on the last commit: `git commit --amend -s`. On several:
 ## Project Structure
 
 ```text
-avaloka-dev/
+avaloka/
 ├── app/
 │   ├── agents/                    # Core agent implementations
 │   │   ├── planner.py             # User-facing planning agent (with persistence tools)

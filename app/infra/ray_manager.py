@@ -101,6 +101,12 @@ def install_kuberay_operator(namespace: str = "default") -> dict:
             "helm", "upgrade", "--install", "kuberay-operator", KUBERAY_CHART,
             "--version", KUBERAY_OPERATOR_VERSION,
             "--namespace", namespace, "--create-namespace",
+            # The CRDs were just applied above, at the chart's version. Helm's
+            # own crds/ handling is what that step exists to replace, and Helm 4
+            # server-side-applies the (very large) KubeRay CRDs on every install:
+            # on a loaded apiserver that timed out twice and failed the install
+            # with the CRDs already in place (kind, 2026-11-28).
+            "--skip-crds",
             "--wait", "--timeout", "5m",
         ],
         "Install KubeRay Operator",

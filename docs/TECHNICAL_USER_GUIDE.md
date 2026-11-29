@@ -660,8 +660,8 @@ Two caveats worth knowing before you plan around this list:
   [EDITIONS.md](EDITIONS.md).
 - **`swarm_intelligence` is marked `COMMERCIAL`, but `avaloka/swarm.py` is
   present in this tree** and `avaloka coordinate` narrates through it. The
-  comment at `app/core/editions.py:85` says swarm is "present on the
-  develop-1.7 line only"; that is not true of the tree you are reading. Treat
+  comment at `app/core/editions.py:85` says swarm is present on the 1.7
+  line only; that is not true of the tree you are reading. Treat
   the swarm capability flag as unsettled rather than as a description of what
   ships.
 

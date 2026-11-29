@@ -138,36 +138,48 @@ commercial package, `AVALOKA_EDITION=enterprise` still gets the preview.
 `GET /api/capabilities` reports the limits that apply to the caller under
 `features.swarm`.
 
-### The swarm console — Professional and Enterprise
+### The swarm console — in every edition
 
 | | OSS | Free | Pro | Ent |
 | --- | :-: | :-: | :-: | :-: |
 | The swarm, told back in the chat after a mission | ● | ● | ● | ● |
-| The live `/swarm` page and the swarm/trace API routes | – | – | ● | ● |
+| The live `/swarm` page and the swarm/trace API routes | ● | ● | ● | ● |
+| Clones per mission the console will dispatch | 2 | 2 | 16 | unlimited |
 
-The swarm is everyone's; the *console* is not. The console is the live `/swarm`
-page and the API routes behind it — `/api/swarm/missions…` (records, clones,
-episodes, per-clone telemetry) and the operator's `/api/agent-metrics` — and it
-is a Professional and Enterprise feature by owner decision (2026-10-18), gated
-COMMERCIAL. The thread trace (`/threads/{id}/trace`) and the planner graph in
-every format are **not** console: they show a user how their own prompt was
-acted upon, and stay open in every edition. On the open-source and Free editions those routes answer
-`403 {"code": "swarm_console_unavailable"}`, `GET /api/capabilities` says so under
-`features.swarm_console`, and the UI hides the page rather than nag.
+The swarm is everyone's, and so is the *console*. The console is the live
+`/swarm` page and the API routes behind it — `/api/swarm/missions…` (records,
+clones, episodes, per-clone telemetry) and the operator's `/api/agent-metrics`.
+It was a Professional and Enterprise feature from 2026-10-18; by owner ruling
+of 2026-11-28 ("swarm console in all licenses, but swarm limits apply") it is
+open in every edition, including an open-source install. The thread trace
+(`/threads/{id}/trace`) and the planner graph in every format were never
+console and stay open too.
 
-Nothing a clone found is withheld. Ask Avaloka in the chat to *swarm this* (or
-press the quick reply) and she runs the same two-clone mission through the same
-service, then tells you what the team did — team size, shards, each clone's
-return, the merge, the verdict — from the mission's own trace records
-(`avaloka/swarm_narration.py`). The same story is appended to the next chat
-turn whenever a mission ran on the thread's dataset by any path (the live page,
-the planner), keyed on the mission ids recorded on the thread's session. Paid
-editions get that message too, with a link to replay it live.
+What still differs by edition is the preview limit above, and the console
+applies it where every other path does: `POST /api/swarm/missions` grants at
+most the edition's clones (2 on the open-source and Free editions, 16 on
+Professional, no limit on Enterprise), announces the grant in its response, and
+the third clone a Free user asks for is not dispatched — nor the seventeenth a
+Professional user asks for. `GET /api/capabilities` reports the console under
+`features.swarm_console` (`enabled: true`, with the one line that also states
+the caller's limit) and the limit itself under `features.swarm.limits`.
 
-The gate is `app.core.editions.swarm_console_gate()`, applied by one FastAPI
-dependency, `require_swarm_console` (`app/api/swarm_gate.py`), that every
-console route carries in its signature; `tests/test_swarm_console_gate.py`
-enumerates the routes from the app so a new one cannot ship open.
+Nothing a clone found is withheld in any edition. Ask Avaloka in the chat to
+*swarm this* (or press the quick reply) and she runs the same mission through
+the same service, then tells you what the team did — team size, shards, each
+clone's return, the merge, the verdict — from the mission's own trace records
+(`avaloka/swarm_narration.py`), with a link to replay it live on the swarm
+page. The same story is appended to the next chat turn whenever a mission ran
+on the thread's dataset by any path (the live page, the planner), keyed on the
+mission ids recorded on the thread's session.
+
+The decision lives in `app.core.editions.swarm_console_gate()` (OPEN for every
+edition), applied by one FastAPI dependency, `require_swarm_console`
+(`app/api/swarm_gate.py`), that every console route carries in its signature
+and that still answers 401 to an anonymous caller;
+`tests/test_swarm_console_gate.py` enumerates the routes from the app and
+drives each as an open-source, Free, Professional and Enterprise caller, so the
+old 403 cannot grow back unnoticed, and proves the clone limits over HTTP.
 
 ### Adaptive clone count — Professional and Enterprise
 
@@ -285,7 +297,7 @@ These are the product rules for the hosted and commercial plans.
 | Invite collaborators | ○ | ● (including Free users) | ● |
 | Form teams | ○ | ● | ● |
 | Share analyses, comment on them, notifications | ○ | ● | ● |
-| Team members' plan | — | any plan (owner ruling, #788) | members of the Enterprise organisation |
+| Team members' plan | — | any plan (owner ruling) | members of the Enterprise organisation |
 | Departments, roles, branches and app users | ○ | ○ | ● |
 
 - **Free** can share reports by email and by public link, and nothing else:
@@ -406,10 +418,11 @@ limit (which is a limit, not a capability flag) is enforced at a third site:
 | `oss/overlay/app/infra/providers/factory.py:47` | `cloud_provisioning` — refuses GKE/EKS/AKS in a public build |
 | `scripts/check_edition.py:67` | nothing; it *reports* what your install resolves to |
 | `avaloka/coordinator.py` (`MainAvaloka.coordinate`) | the swarm's clones per mission, from `avaloka/swarm_limits.py` |
-| `app/api/swarm_gate.py` (`require_swarm_console`, on every swarm/trace route) | the swarm console — Professional and Enterprise, from `editions.swarm_console_gate()` |
+| `app/api/swarm_gate.py` (`require_swarm_console`, on every swarm/trace route) | the swarm console — open in every edition since 2026-11-28, from `editions.swarm_console_gate()`; the dependency still refuses an anonymous caller |
 
-So `cloud_provisioning` and the swarm console are the capabilities enforced in
-code at a call site today, and the swarm's clone limit the one limit. The rest of the matrix is enforced by absence — the commercial code is
+So `cloud_provisioning` is the one capability enforced in code at a call site
+today, the swarm console's dependency enforces authentication rather than an
+edition, and the swarm's clone limit is the one limit. The rest of the matrix is enforced by absence — the commercial code is
 simply not in the distribution — which is the stronger mechanism, but it does
 mean the matrix is a statement about what ships, not a runtime permission check
 you can grep for. If you need a capability gated at a call site, add the

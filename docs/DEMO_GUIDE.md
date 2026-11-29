@@ -1,6 +1,6 @@
 # Avaloka 2.0 — Demo Guide
 
-How to show Avaloka 2.0 (the line that becomes `develop-1.7`) to data
+How to show Avaloka 2.0 (the 1.7 line) to data
 scientists, analysts and data engineers, in the web app and on the command
 line. Each step tells you what to do, what appears, what to say, and how to
 recover if it goes wrong.

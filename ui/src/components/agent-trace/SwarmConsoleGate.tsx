@@ -27,7 +27,7 @@ export function useSwarmConsole(api: CapsApi = backendApi): { state: ConsoleStat
   return { state, message };
 }
 
-/** The commercial-gate copy for a console page hit directly. */
+/** The gate copy for a console page hit directly while the API says it is closed. */
 export function SwarmConsoleNotice({ message, aid, title = "Swarm" }: { message: string; aid?: string; title?: string }) {
   const linkClass =
     "inline-flex items-center gap-1.5 rounded-lg border border-secondary bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary shadow-xs hover:bg-primary_hover";
@@ -53,8 +53,9 @@ export function SwarmConsoleNotice({ message, aid, title = "Swarm" }: { message:
 
 /**
  * Wraps a console page: renders it only once the API has said the console is
- * open for this caller; shows the gate copy otherwise. While the capabilities
- * load nothing is drawn, so a Free user never sees the page flash past.
+ * open for this caller (every edition today); shows the gate copy otherwise.
+ * While the capabilities load nothing is drawn, so a caller an API does close
+ * never sees the page flash past.
  */
 export function SwarmConsoleGate({ children, aid, title, api }: { children: ReactNode; aid?: string; title?: string; api?: CapsApi }) {
   const { state, message } = useSwarmConsole(api);

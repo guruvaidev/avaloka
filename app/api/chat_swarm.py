@@ -1,17 +1,18 @@
 """The swarm from the chat: Avaloka clones herself, then tells you what the team did.
 
-The live /swarm page is Professional and Enterprise (app/api/swarm_gate.py).
-The swarm itself is everyone's, so the chat is where an open-source or Free
-user runs one: a message that asks for it ("swarm this", "send your team",
-"clone yourself") starts a coordinated mission on the thread's dataset through
-the same service the console uses -- :mod:`app.trace.swarm_service`, capped by
-the caller's edition -- waits for the clones, and answers with the team's
-story told back from the mission's own trace records by
+The swarm is everyone's, and so is the live /swarm page (app/api/swarm_gate.py,
+open in every edition since the owner's 2026-11-28 ruling). The chat is the
+other way to run one: a message that asks for it ("swarm this", "send your
+team", "clone yourself") starts a coordinated mission on the thread's dataset
+through the same service the console uses -- :mod:`app.trace.swarm_service`,
+capped by the caller's edition -- waits for the clones, and answers with the
+team's story told back from the mission's own trace records by
 :mod:`avaloka.swarm_narration` at the team-story level. Nothing in the message
 is canned: a line that is not in the records is not in the story.
 
-In editions that have the console the message also links to the live page; in
-oss/free it does not mention a page the caller cannot open.
+The message links to the live page whenever the console gate is open for the
+caller's edition, which today is every edition; the link follows the gate, not
+the plan name, so the two cannot disagree.
 """
 
 from __future__ import annotations

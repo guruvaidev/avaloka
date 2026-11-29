@@ -279,7 +279,8 @@ export interface SwarmCapability {
 }
 
 /** `features.swarm_console`: the live /swarm page and the swarm/trace routes.
- *  Gated by edition (Professional and Enterprise); the swarm itself is not. */
+ *  Open in every edition (owner ruling 2026-11-28); the clone limit is under
+ *  `features.swarm.limits`. The shape stays a gate so the UI reads the contract. */
 export interface SwarmConsoleCapability {
   enabled: boolean;
   reason?: "open" | "commercial" | string;

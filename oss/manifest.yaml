@@ -431,6 +431,34 @@ assert_no_words:
     - phrase: "BITBUCKET_PIPELINE_TOKEN"
       reason: a variable name labelling the SHA-256 digest of a rotated credential the secret scan must never find again
 
+# Text patterns that must match nowhere in the published files a glob selects.
+# A change or issue number of the internal tracker, written "#NNN", means
+# nothing to a public reader and names a record they cannot open; the published
+# documents are reworded at source so none remains, and this invariant fails
+# the generation if one reappears. Three or four digits after "#": the internal
+# numbers have never had fewer, and a shorter one is a Markdown heading anchor
+# or a list item. Not preceded by a word character, "&", "#" or "/" (an anchor
+# fragment such as "#20-the-swarm" or a URL path), not followed by a word
+# character or "-" (an anchor such as "#2026-plan"). `unless_after` admits a
+# reference written as a public GitHub one, "GitHub #NN", which names a record
+# a public reader can open. Patterns are single-quoted so the backslashes
+# reach the regex engine as written. Checked by
+# tests/contract/test_c8_internal_refs.py, which also applies the same entries
+# to the tracked tree without the generator.
+assert_no_match:
+  - glob: "**/*.md"
+    pattern: '(?<![\w&#/])#[1-9][0-9]{2,3}(?![\w-])'
+    unless_after: "GitHub "
+  - glob: "**/*.csv"
+    pattern: '(?<![\w&#/])#[1-9][0-9]{2,3}(?![\w-])'
+    unless_after: "GitHub "
+  - glob: "**/*.yaml"
+    pattern: '(?<![\w&#/])#[1-9][0-9]{2,3}(?![\w-])'
+    unless_after: "GitHub "
+  - glob: "**/*.yml"
+    pattern: '(?<![\w&#/])#[1-9][0-9]{2,3}(?![\w-])'
+    unless_after: "GitHub "
+
 # No publicly routable IPv4 literal in the generated tree (oss/address_scan.py;
 # tests/test_oss_no_addresses.py applies the same rule to every tracked file).
 # Loopback, 0.0.0.0, RFC 5737 documentation ranges (203.0.113.x, 198.51.100.x,

@@ -275,8 +275,8 @@ comment recording that Docker Hub stopped serving them anonymously; the `mc`
 image matters as much as the server, because it runs the bucket-creation hook.
 If the MinIO pod cannot pull, uploads return HTTP 500 and L4 has nowhere to
 write. **Confirm the pinned images pull in your own environment before relying
-on them** — replacing MinIO is proposed on `origin/feat/seaweedfs-object-storage`
-and that branch is **not merged** into `develop-1.6`.
+on them** — replacing MinIO is proposed on an unmerged feature branch
+and is **not** part of this tree.
 
 **Embedding is local.** Queries are embedded with sentence-transformers
 (`all-MiniLM-L6-v2`), and the model is **baked into the API image at build time**
@@ -401,7 +401,7 @@ The sections above describe the planner/coder/validator core. Since then the
 system gained three layers, each with a one-line rationale and the PR that
 carried it:
 
-### The evidence layer (#271)
+### The evidence layer
 `contract.py` (agents declare stage/reads/writes; undeclared writes are
 dropped, a crashing agent becomes a structured failure), `integrity_agent.py`
 (leakage screened **before** training), `evaluation_agent.py`
@@ -410,7 +410,7 @@ baseline, CI-gated wins), `claim_verifier.py` (the narrative checked against
 the evidence, deterministically). The Validator checks the *code*; this layer
 checks the *claim*.
 
-### Model routing and fallback (#272, #286, #287)
+### Model routing and fallback
 One table decides *which model* (`model_config.py`, env-overridable,
 live-verified); one factory decides *which provider*; `model_fallback.py`
 decides *what happens when the provider fails* — OpenRouter first, then a
@@ -428,7 +428,7 @@ returned type. So fallback is active on the Groq, local, Bedrock, Vertex and
 Azure paths, and is a deliberate no-op on the default one. Pin
 `INFERENCE_PROVIDER=groq` if you want the two-provider path.
 
-### Conversational agent with optional swarm (#273/#282, from #157)
+### Conversational agent with optional swarm
 `avaloka_agent/` routes conversation before planning; swarm is resolved by
 **import probe** (`app/agents/avaloka_agent/capabilities.py`) — an OSS build
 without the module
@@ -436,7 +436,7 @@ degrades to no narration, and no environment variable can claim a capability
 whose code is absent. That property is what the edition split
 (`docs/EDITIONS.md`, `docs/INSTALL.md`) relies on.
 
-### Inference serving lifecycle (#265)
+### Inference serving lifecycle
 The legacy gateway minted an `inference-service-{uuid}` namespace plus a GCP API
 Gateway per model and reclaimed neither: **eighteen accumulated between
 2026-04-22 and 2026-08-14**, each holding a pod, ~1 vCPU and its own
@@ -454,7 +454,7 @@ path. And scale-to-zero applies to the **MTA v2 managed-inference** path, not to
 the Ray Serve `RayService` the chart ships, which is pinned at one replica over
 a one-to-three worker group (§5).
 
-### Training integrity (#292)
+### Training integrity
 Preprocessing is fitted on the **training split only** — imputation values,
 one-hot vocabularies and scaler statistics — and merely *applied* to validation.
 Fitting before the split is textbook target leakage: the model sees test-set
@@ -477,7 +477,7 @@ inside a Docker image and cannot import `app.*`), so their agreement on
 preprocessing, split rule and metric keys is maintained deliberately and should
 be asserted by test rather than assumed.
 
-### Fallback coverage and verification (#281, #290)
+### Fallback coverage and verification
 Fallback is not per-agent opt-in: **twelve modules** resolve their LLM through
 `model_fallback.py`, each non-OpenRouter primary paired with an OpenRouter
 equivalent via `with_fallbacks()`. Eight import `attach_fallback` directly —
@@ -528,7 +528,7 @@ provisioner and single-cloud in the serving path. Routing MTA through the same
 factory is the remaining work; until then, treat AWS/Azure inference as
 manual configuration.
 
-### Measurement (1.7 line: #277, #283, #284)
+### Measurement (1.7 line)
 A benchmark harness with plugin-discovered suites, a
 (Quality, Cost, Latency, Data-Scanned) 4-tuple, resumable journals, and a
 pre-flight smoke suite over five surfaces (harness/prompts/loops/graph/

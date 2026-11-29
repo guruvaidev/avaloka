@@ -89,13 +89,14 @@ def test_capability_document_marks_swarm_optional_and_nonrouting():
     assert "rlds" in complex_data["runtime"]
 
 
-def test_capability_document_closes_the_swarm_console_unless_told_otherwise():
-    """The console block is additive and defaults to closed: a client that
-    did not say its edition is not told it has a page it cannot open."""
-    closed = api_capabilities()["features"]["swarm_console"]
-    assert closed["enabled"] is False and closed["reason"] == "commercial" and closed["page"] == "/swarm"
-    opened = api_capabilities(swarm_console={"enabled": True, "reason": "open", "page": "/swarm",
+def test_capability_document_opens_the_swarm_console_unless_told_otherwise():
+    """The console block is additive and defaults to open, which is what every
+    edition's server answers since the owner's 2026-11-28 ruling; a server
+    that does close it says so through the block, and the UI reads that."""
+    opened = api_capabilities()["features"]["swarm_console"]
+    assert opened["enabled"] is True and opened["reason"] == "open" and opened["page"] == "/swarm"
+    closed = api_capabilities(swarm_console={"enabled": False, "reason": "commercial", "page": "/swarm",
                                              "message": "x"})["features"]["swarm_console"]
-    assert opened["enabled"] is True and opened["reason"] == "open"
+    assert closed["enabled"] is False and closed["reason"] == "commercial"
     # The swarm itself is reported independently of the console.
     assert "swarm" in api_capabilities()["features"]

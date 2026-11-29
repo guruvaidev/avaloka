@@ -148,10 +148,11 @@ describe("Agent trace page", () => {
     expect(screen.getByRole("table", { name: "Agent metrics" })).toBeInTheDocument();
   });
 
-  it("keeps the cross-analysis metrics behind the console when it is closed", async () => {
+  it("keeps the cross-analysis metrics behind the console when an API closes it", async () => {
+    // A capabilities document without the block: an API older than the console.
     const api = fakeApi();
     render(<AgentTraceView api={api} />);
-    expect(await screen.findByText(/available in Avaloka Professional and Enterprise/)).toBeInTheDocument();
+    expect(await screen.findByText(/The live swarm console is not available here/)).toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Agent metrics" })).not.toBeInTheDocument();
     expect((api as unknown as { getAgentMetrics: ReturnType<typeof vi.fn> }).getAgentMetrics).not.toHaveBeenCalled();
   });

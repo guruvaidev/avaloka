@@ -10,11 +10,11 @@ a result that did expire would have read as PENDING, i.e. "still running".
 durable copy:
 
 * **write** (worker): a finished result (SUCCESS, FAILURE, REVOKED) is written
-  to ``public.celery_task_results`` first, then to Redis with
-  ``result_expires`` (7 days by default). If the Postgres write fails, the Redis
-  copy is kept with **no** TTL and the task id is added to
-  :data:`PENDING_SET`, so the result can neither expire nor be evicted before it
-  is durable. ``scripts/ops/backfill_celery_results.py`` drains that set.
+  to ``public.celery_task_results`` first, then to Redis with the configured
+  ``result_expires`` (one year by default; three years on Enterprise). If the
+  Postgres write fails, the Redis copy still gets the same TTL and the task id
+  is added to :data:`PENDING_SET`. ``scripts/ops/backfill_celery_results.py``
+  drains that set.
 * **read** (API, LangGraph, worker): Redis first; on a miss, Postgres, and
   the row is written back to Redis. Every ``AsyncResult(...).state`` /
   ``.result`` / ``.ready()`` reader gets this without a change of its own.
@@ -55,8 +55,6 @@ PURGE_FUNCTION = "purge_celery_task_results"
 PENDING_SET = "celery-durable-pending"
 META_PREFIX = "celery-task-meta-"
 
-RESULT_EXPIRES_DEFAULT = 7 * 24 * 3600
-
 RETENTION_DEFAULT_DAYS = 365
 RETENTION_STANDARD_MAX_DAYS = 365
 RETENTION_ENTERPRISE_MAX_DAYS = 1095
@@ -83,15 +81,16 @@ class ResultStoreConfigError(RuntimeError):
 # ---------------------------------------------------------------------------
 
 def result_expires_from_env() -> Optional[int]:
-    """Seconds a result stays in Redis: ``CELERY_RESULT_EXPIRES``, default 7 days.
+    """Seconds a result stays in Redis: ``CELERY_RESULT_EXPIRES`` or its edition retention.
 
     ``0`` keeps results in Redis forever (the Postgres copy is written either
-    way). Anything that is not a whole number of seconds is a configuration
-    error.
+    way). By default Redis and Postgres retention match: one year on free and
+    professional deployments, three years on Enterprise. Anything that is not
+    a whole number of seconds is a configuration error.
     """
     raw = os.getenv("CELERY_RESULT_EXPIRES", "").strip()
     if not raw:
-        return RESULT_EXPIRES_DEFAULT
+        return retention_days() * 24 * 60 * 60
     try:
         value = int(raw)
     except ValueError:
@@ -136,14 +135,15 @@ def deployment_edition() -> str:
 
 
 def retention_days() -> int:
-    """``CELERY_RESULT_RETENTION_DAYS``: default 365, 1..365, up to 1095 on Enterprise.
+    """``CELERY_RESULT_RETENTION_DAYS``: default 365, or 1095 on Enterprise.
 
     An invalid value raises :class:`ResultStoreConfigError`; it is never
     clamped, so a deployment never keeps results for a period nobody set.
     """
     raw = os.getenv("CELERY_RESULT_RETENTION_DAYS", "").strip()
     if not raw:
-        return RETENTION_DEFAULT_DAYS
+        return (RETENTION_ENTERPRISE_MAX_DAYS if deployment_edition() == "enterprise"
+                else RETENTION_DEFAULT_DAYS)
     try:
         days = int(raw)
     except ValueError:
@@ -402,8 +402,8 @@ class DurableRedisBackend(RedisBackend):
         if state in states.READY_STATES:
             row = durable_row(meta["task_id"], meta, args=getattr(request, "args", None), name=name)
             if not self._write_durable(row):
-                # Not durable yet: keep the cached copy until it is (no TTL, so
-                # neither expiry nor volatile-lru eviction can take it).
+                # Not durable yet: cache it with the configured TTL and queue
+                # the durable retry.
                 self.ensure(self._set_persistent, (key, encoded))
                 self.client.sadd(PENDING_SET, meta["task_id"])
                 return result
@@ -413,7 +413,7 @@ class DurableRedisBackend(RedisBackend):
 
     def _set_persistent(self, key, value):
         with self.client.pipeline() as pipe:
-            pipe.set(key, value)
+            pipe.set(key, value, ex=self.expires)
             pipe.publish(key, value)
             pipe.execute()
 
@@ -433,7 +433,7 @@ class DurableRedisBackend(RedisBackend):
             except Exception as exc:  # noqa: BLE001
                 last = exc
         logger.error(
-            "[results] durable write failed for task %s (%s); result kept in Redis without expiry "
+            "[results] durable write failed for task %s (%s); result kept in Redis with its configured TTL "
             "and queued in %s for the backfill", row["task_id"], type(last).__name__, PENDING_SET,
         )
         return False

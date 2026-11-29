@@ -3,25 +3,31 @@
 The swarm runs in every edition (``app.core.editions``: OPEN, capped per
 edition by ``swarm_limits``). The *console* — the live /swarm page, the
 mission routes that feed it (records, clones, episodes, per-clone telemetry)
-and the operator's agent metrics — is Professional and Enterprise only, by
-owner decision. The thread trace (``/threads/{id}/trace``) and the planner
-graph in every format are NOT console: they show a user how their own prompt
-was acted upon, and that is open in every edition. This module turns that decision into a FastAPI
-dependency so a route states the gate in its signature and cannot forget it::
+and the operator's agent metrics — is open in every edition too, by owner
+ruling (2026-11-28: "swarm console in all licenses, but swarm limits apply").
+It was Professional and Enterprise before that. The thread trace
+(``/threads/{id}/trace``) and the planner graph in every format are NOT
+console: they show a user how their own prompt was acted upon. This module
+keeps the decision a FastAPI dependency so a route states the gate in its
+signature, and so the decision has one place to change::
 
     @app.get("/api/swarm/missions")
     async def list_swarm_missions(user_id: str = Depends(require_swarm_console)):
         ...
 
-The dependency answers 401 before 403: an anonymous caller learns nothing about
-the edition, and an authenticated Free caller gets the one honest line from
-:func:`app.core.editions.explain_swarm_console` plus a machine-readable
-``code`` the UI keys its gate copy on.
+The dependency answers 401 without a user, in every edition, and then applies
+:func:`app.core.editions.swarm_console_gate` -- OPEN everywhere today, so an
+authenticated caller of any edition passes. ``/api/capabilities`` still
+carries the block under ``features.swarm_console`` (``enabled``, ``reason``,
+the one line from :func:`app.core.editions.explain_swarm_console`), so a UI
+reads the contract rather than the plan name. The clone limit is not a gate:
+``POST /api/swarm/missions`` grants at most the edition's clones
+(``avaloka.swarm_limits``) and says so in its response.
 
 :data:`CONSOLE_PATH_RE` names the route family. The contract test enumerates
-``app.routes`` against it and drives every match as a Free caller, so a new
-trace route under one of these prefixes that skips the dependency fails the
-suite rather than shipping open.
+``app.routes`` against it and drives every match as an oss, Free, Professional
+and Enterprise caller, so a route that regrows the old 403 -- or drops the
+401 -- fails the suite.
 """
 
 from __future__ import annotations
@@ -46,6 +52,9 @@ CONSOLE_PATH_RE = re.compile(
 #: prompt was acted upon. The contract test holds these at 200 on oss.
 OPEN_EVERYWHERE = ("/threads/{thread_id}/trace", "/threads/{thread_id}/planner-graph")
 
+#: The 403 ``code`` a UI switches on. Nothing emits it today (every edition
+#: passes the gate); kept so a client written against the 1.7 contract still
+#: parses, and so a future gate has its name.
 GATE_CODE = "swarm_console_unavailable"
 CONSOLE_PAGE = "/swarm"
 

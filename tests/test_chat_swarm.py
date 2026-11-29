@@ -114,15 +114,16 @@ def test_the_brief_names_the_users_file_not_the_servers_working_copy(recorded_mi
     assert bare.splitlines()[2:] == labelled.splitlines()[2:]
 
 
-def test_free_does_not_mention_the_page_and_enterprise_links_to_it(recorded_mission):
+def test_every_edition_links_to_the_live_page(recorded_mission):
+    """The link follows the console gate, open in every edition since the
+    owner's 2026-11-28 ruling (oss and free got no link before it)."""
     records, mid = recorded_mission["records"], recorded_mission["mission_id"]
-    for edition in ("oss", "free"):
+    for edition in ("oss", "free", "professional", "enterprise"):
         p = chat_swarm.summary_prompt(records, edition=edition, mission_id=mid)
-        assert "link" not in p and "/swarm" not in p["message"] and "swarm page" not in p["message"]
-    for edition in ("professional", "enterprise"):
-        p = chat_swarm.summary_prompt(records, edition=edition, mission_id=mid)
-        assert p["link"] == {"label": "Watch it on the swarm page", "href": f"/swarm?mission={mid}"}
+        assert p["link"] == {"label": "Watch it on the swarm page", "href": f"/swarm?mission={mid}"}, edition
         assert "swarm page" in p["message"]
+    # Without a mission id there is nothing to link to, in any edition.
+    assert "link" not in chat_swarm.summary_prompt(records, edition="enterprise", mission_id=None)
 
 
 def test_an_unfinished_story_says_so_and_offers_to_check_again(recorded_mission):
@@ -168,7 +169,9 @@ def test_a_chat_turn_that_asks_for_the_team_runs_a_real_mission_and_tells_it(cli
     assert "Team size: 2 clones" in text and "the free" in text.lower()  # the edition's cap, announced
     # The brief names the upload (its alias, "test"), never the server's working-copy path.
     assert "analyse test to answer" in text and "/tmp" not in text and "/w/" not in text
-    assert "/swarm" not in text and "link" not in prompts[0]
+    # The console is open on free too, so the story links to the live page.
+    mid = swarm_store.registry.for_user("user-1")[0].mission_id
+    assert prompts[0]["link"]["href"] == f"/swarm?mission={mid}" and "swarm page" in text
     # The mission is a real one in the store, started for this user.
     missions = swarm_store.registry.for_user("user-1")
     assert len(missions) == 1 and missions[0].finished
@@ -227,9 +230,10 @@ def test_a_mission_started_from_the_live_page_is_told_on_the_next_chat_turn(clie
     _drain(client)
 
 
-def test_a_mission_noted_by_any_other_path_is_told_on_free_without_a_link(client, monkeypatch):
+def test_a_mission_noted_by_any_other_path_is_told_on_free_with_the_link(client, monkeypatch):
     """The planner's own fan-out, or anything else, notes the mission through
-    server._note_thread_mission and the Free chat tells it, page unmentioned."""
+    server._note_thread_mission and the Free chat tells it, linking the live
+    page the Free caller may now open."""
     import asyncio
 
     import app.api.server as server
@@ -251,7 +255,7 @@ def test_a_mission_noted_by_any_other_path_is_told_on_free_without_a_link(client
     body = _chat(client, up["thread_id"], "what is b on average?").json()
     stories = [p for p in (body.get("assistant_prompts") or []) if p["step"] == "swarm"]
     assert len(stories) == 1 and "merged the 2 results" in stories[0]["message"]
-    assert "link" not in stories[0] and "/swarm" not in stories[0]["message"]
+    assert stories[0]["link"]["href"] == f"/swarm?mission={mid}"
     # The analysis answer itself is still the assistant message, not the story.
     assert "Team size" not in body["messages"][-1]["content"]
     _drain(client)

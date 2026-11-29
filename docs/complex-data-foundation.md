@@ -1,6 +1,6 @@
 # Complex Data Foundation
 
-> Status: implemented foundation for `develop-1.7` benchmark preparation.
+> Status: implemented foundation for the 1.7 line's benchmark preparation.
 > Scope: bounded inspection, recursive schema contracts, validation, product upload
 > routing and code-execution loading. This is not a claim that Avaloka already has a
 > trained vision-language model or robot-policy training pipeline.

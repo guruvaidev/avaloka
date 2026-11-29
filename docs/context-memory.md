@@ -401,7 +401,7 @@ memory-plane-specific override.
 
 ## Scope and Deletion
 
-Since the 1.6 thread-scope hotfix (ported from 2.0 #578 and #580):
+Since the 1.6 thread-scope hotfix (ported from the 2.0 line):
 
 - **What crosses threads.** Each learned item is classified once, when it is
   written (`app/services/memory_scope.py`), and filed under the key of its

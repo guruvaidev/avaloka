@@ -180,6 +180,21 @@ is cut.
   paywall card reads its copy from one config object with no price (PR-8).
 ### Changed
 
+- **The swarm console is in every edition** (owner ruling 2026-11-28: "swarm
+  console in all licenses, but swarm limits apply"). The live `/swarm` page
+  and the swarm/trace API routes behind it (`/api/swarm/missions…`,
+  `/api/agent-metrics`) were Professional and Enterprise; they now open to the
+  open-source and Free editions too. `app.core.editions.swarm_console_gate()`
+  is OPEN for every edition, `require_swarm_console` still answers 401 to an
+  anonymous caller, `GET /api/capabilities` reports `features.swarm_console`
+  enabled with the caller's clone limit in its message, and the chat's swarm
+  story links to the live page in every edition. The clone limits are
+  unchanged and still applied where the mission starts: 2 clones per mission
+  on the open-source and Free editions, 16 on Professional, unlimited on
+  Enterprise; `tests/test_swarm_console_gate.py` proves the third and the
+  seventeenth clone are refused over the now-open route. docs/EDITIONS.md
+  moves the console to "in every edition" and states the limits beside it.
+
 - **The API authenticates a request before it validates it.** An anonymous
   request used to be answered by body or query validation (422 naming the
   missing fields) or by a router's own store and body checks (200, 400)
@@ -204,6 +219,54 @@ is cut.
   the right name returned.
 
 ### Fixed
+- **Training RayJobs on KubeRay 1.6.2 never ran** (first live run of the Ray
+  2.56 / KubeRay 1.6.2 / MLflow 3.17 upgrades, kind, 2026-11-28). Two defects,
+  both before any training code: the manifest paired
+  `shutdownAfterJobFinishes: false` with `ttlSecondsAfterFinished`, which
+  KubeRay refuses at validation (`jobDeploymentStatus: ValidationFailed`), and
+  KubeRay's own submitter pod -- labelled only by its batch Job -- was blocked by
+  the chart's new Ray NetworkPolicy, so a job that passed validation retried
+  into failure. The manifest drops the TTL (the hourly reaper removes finished
+  CRs) and gives the submitter a labelled pod template running the cluster's own
+  image; the policy admits `avaloka.ai/role: rayjob-submitter`
+  (`app/infra/ray_training_job.py`, `deploy/helm/avaloka/templates/ray-networkpolicy.yaml`).
+  KubeRay 1.6 injects the Ray auth token into the templated submitter itself.
+- **The worker may read, apply and reap the shared RayCluster.** The Celery
+  Role granted `rayjobs` but not `rayclusters`, and training on the shared
+  cluster begins by listing the cluster (`ensure_shared_cluster`), so every
+  chat-confirmed training failed with a Kubernetes 403 before any RayJob
+  existed (`deploy/helm/avaloka/templates/rbac.yaml`). The grant is the
+  worker's own calls: get/list/watch, create/patch (re-applying the manifest
+  when the cluster is gone), delete (the idle reaper), and `rayjobs` delete for
+  cancel and the hourly reaper.
+- **The Ray image can read the chart's object store.** The training job loads
+  its dataset with pandas/fsspec over `s3://`, and the chart's default store is
+  S3-compatible (SeaweedFS), but the Ray image carried `gcsfs` only: the first
+  training to reach the data died with `ImportError: Install s3fs to access
+  S3`. `s3fs==2026.6.0` joins `app/agents/mta_v2/training_docker_image/requirements.txt`
+  (the pin `requirements.txt` and the analysis RayJob already use).
+- **Ray Train checkpoints land in the chart's object store.** The training
+  job put `RunConfig(storage_path)` beside a `gs://` artifact root and otherwise
+  under `/tmp/ray-results`, a path the head and worker pods do not share: on
+  the chart's SeaweedFS store the first `train.report()` failed with "Unable
+  to set up cluster storage" (after epoch 1 had trained and the MLflow run was
+  open). `training_docker_image/ray_storage.py` resolves the path from the
+  job's environment -- `RAY_TRAIN_STORAGE_PATH`, a `gs://` artifact root, an
+  `s3://` artifact root or dataset, or `S3_ENDPOINT_URL` + `S3_BUCKET` -- with
+  pyarrow's S3FileSystem pointed at the endpoint, and says single-node-only
+  when it has to fall back to `/tmp`.
+- **The API and worker pods learn their namespace.** `model_server_scaler.py`
+  reads `POD_NAMESPACE` and fell back to `default`; the chart never set it, so
+  the worker's model-server scale and idle-reap calls answered 403 on every
+  release installed outside `default` (seen live: `cannot read scale of
+  default/avaloka-model-server` from the `avaloka` namespace). Both containers
+  now carry `POD_NAMESPACE` from the downward API (`templates/celery.yaml`,
+  `templates/deployment.yaml`).
+- **KubeRay operator install skips Helm's CRD pass** (`--skip-crds`): the CRDs
+  are applied server-side just before, and Helm 4's own server-side apply of
+  the large KubeRay CRDs timed out twice on a busy kind apiserver, failing the
+  install with the CRDs already in place (`app/infra/ray_manager.py`).
+  `docs/deployment.md` gains the 1.x -> 2.0 upgrade order for these versions.
 - **The conversational agent passes all eleven product probes on the recorded
   model** (`openai/gpt-oss-120b` through OpenRouter; `tests/conversational/`,
   replayed through the compiled graph). An ambiguous question about results in
@@ -237,7 +300,7 @@ Image builds from this line publish `2.0.0` and `2.0` tags alongside the
 branch, `sha-*` and content tags; the version comes from `VERSION`, so the 1.6
 line keeps producing 1.6 tags.
 
-The entries below are the `develop-1.6` fixes since 1.6.0 that 2.0 carries.
+The entries below are the 1.6-line fixes since 1.6.0 that 2.0 carries.
 Every one is a change that broke, or would have broken, a clean install or a
 first run.
 
@@ -363,13 +426,13 @@ first run.
   PII, null policy, local inference): pandas 3 reads text as its own `str`
   dtype and much of the code asks `dtype == object`.
   `tests/test_pandas_ceiling.py` keeps the cap in every file.
-- **A null-like word in a spreadsheet stays a category in the CLI** (#479).
+- **A null-like word in a spreadsheet stays a category in the CLI.**
   The CLI's Excel reader read `None`, `NA`, `N/A` as missing in every column;
-  it now follows the CSV rule from #474, and that rule also recognises
+  it now follows the CSV rule, and that rule also recognises
   pandas 3's `str` dtype (`avaloka/io/loader.py`,
   `file_handler/null_policy.py`).
-- **The CLI no longer answers a measure it could not find with a row count**
-  (#475). "Total revenue by region" over `gross_revenue` and `net_revenue`
+- **The CLI no longer answers a measure it could not find with a row count.**
+  "Total revenue by region" over `gross_revenue` and `net_revenue`
   counted rows per region and reported `status="answered"`; it now reports
   `limited` and names the candidate columns. Count goals and goals that name
   the column are answered as before (`avaloka/goal_analysis.py`).

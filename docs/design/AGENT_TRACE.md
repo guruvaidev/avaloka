@@ -63,14 +63,16 @@ as the whole.
 All of them are owner-only: 401 without a user, and 404 for a thread or
 mission that is not the caller's, so another user cannot learn that it exists.
 The mission routes and `/api/agent-metrics` are also the **swarm console**,
-which is Professional and Enterprise (docs/EDITIONS.md): each carries
-`Depends(require_swarm_console)` (`app/api/swarm_gate.py`) and answers
-`403 {"code": "swarm_console_unavailable"}` on the open-source and Free
-editions, where the chat tells the mission back instead
-(`app/api/chat_swarm.py`). `/threads/{id}/trace` and the planner graph are not
-console and stay open everywhere. `GET /api/capabilities` reports the gate
-under `features.swarm_console`. The 401 comes first, so an anonymous caller
-learns nothing about the edition.
+open in every edition since the owner's 2026-11-28 ruling (docs/EDITIONS.md;
+it was Professional and Enterprise before that). Each still carries
+`Depends(require_swarm_console)` (`app/api/swarm_gate.py`), which answers the
+401 and keeps the decision in one place; the edition's clone limit is applied
+where the mission starts (`POST /api/swarm/missions` grants at most 2 clones
+on the open-source and Free editions, 16 on Professional) and announced in the
+response. The chat tells the mission back in every edition too
+(`app/api/chat_swarm.py`), with a link to the live page. `GET /api/capabilities`
+reports the console under `features.swarm_console` and the limit under
+`features.swarm.limits`.
 
 ```text
 trace = {schema_version, thread_id, swarm_limits, totals, agents[], turns[]}

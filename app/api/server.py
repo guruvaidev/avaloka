@@ -2078,9 +2078,10 @@ async def _caller_edition(request: Request) -> str:
     return await asyncio.to_thread(resolve_plan, user_id)
 
 
-#: The swarm console gate (app/api/swarm_gate.py): 401 without a user, 403 on
-#: oss/free, the caller's user_id on Professional and Enterprise. Every
-#: swarm/trace route takes it as ``user_id: str = Depends(require_swarm_console)``.
+#: The swarm console gate (app/api/swarm_gate.py): 401 without a user, then
+#: the caller's user_id in every edition (owner ruling 2026-11-28; the clone
+#: limit is applied where the mission starts, not here). Every swarm/trace
+#: route takes it as ``user_id: str = Depends(require_swarm_console)``.
 require_swarm_console = swarm_gate.dependency(_resolve_user_id, _caller_edition)
 
 
@@ -8882,9 +8883,9 @@ async def get_agent_metrics(request: Request, user_id: str = Depends(require_swa
 
 # ---------------------------------------------------------------------------
 # Swarm missions: one trace per clone, served live (AGENT_TRACE.md §6).
-# Owner-only like the thread trace: 401 without a user, 403 outside Professional
-# and Enterprise (require_swarm_console), 404 for a mission that is not the
-# caller's, so another user cannot learn that it exists.
+# Owner-only like the thread trace: 401 without a user (require_swarm_console,
+# open in every edition), 404 for a mission that is not the caller's, so
+# another user cannot learn that it exists.
 # ---------------------------------------------------------------------------
 class SwarmMissionIn(BaseModel):
     source: Dict[str, str]

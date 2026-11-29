@@ -28,11 +28,12 @@ swarm_limits() below. Add no other limit without declaring it the same way.
 
 The swarm *console* is a different thing from the swarm. The console is the
 live /swarm page and the swarm/trace API routes behind it (missions, records,
-clones, episodes, telemetry, the thread trace, agent metrics). The swarm runs
-in every edition; the console is a Professional and Enterprise feature, gated
-COMMERCIAL by owner decision (2026-10-18). Open-source and Free editions get
-the same mission told back in the chat instead (avaloka.swarm_narration), so
-nothing a clone found is withheld — only the live window onto it. See
+clones, episodes, telemetry, the thread trace, agent metrics). Both run in
+every edition: the console was Professional and Enterprise from 2026-10-18,
+and the owner opened it to every edition on 2026-11-28 ("swarm console in all
+licenses, but swarm limits apply"). What differs by edition is the clone
+limit above, which the console shows rather than hides. The chat still tells
+the mission back in every edition (avaloka.swarm_narration). See
 swarm_console_gate() below; the API dependency that applies it lives in
 app/api/swarm_gate.py.
 
@@ -520,25 +521,28 @@ def swarm_limits(edition: str | None = None, *, has_commercial_build: bool | Non
 
 
 #: Editions whose callers may open the swarm console (the live /swarm page and
-#: the swarm/trace routes). Everyone else gets the chat summary.
-SWARM_CONSOLE_EDITIONS: tuple[Edition, ...] = ("professional", "enterprise")
+#: the swarm/trace routes): every one of them, by owner ruling (2026-11-28).
+#: Kept as a table rather than deleted so the decision stays declared in one
+#: place, and so a route still states the gate in its signature.
+SWARM_CONSOLE_EDITIONS: tuple[Edition, ...] = EDITIONS
 
 
 def swarm_console_gate(edition: str | None) -> GateReason:
     """Why the swarm console is, or is not, open to ``edition``.
 
-    OPEN on Professional and Enterprise, COMMERCIAL everywhere else — including
-    an ``oss`` install, where the chat carries the mission summary instead.
+    OPEN in every edition, including an ``oss`` install and an unknown or
+    missing edition (which :func:`normalize_edition` resolves to ``oss``).
     Unlike :func:`resolve_capabilities` this follows the edition alone, not the
-    installed code: the console's code *is* in the published tree, and what the
-    gate protects is the live view, not an import.
+    installed code: the console's code *is* in the published tree, and the
+    console shows the edition's clone limit (:func:`swarm_limits`) rather than
+    hiding behind it.
     """
     return GateReason.OPEN if normalize_edition(edition) in SWARM_CONSOLE_EDITIONS else GateReason.COMMERCIAL
 
 
 def explain_swarm_console(edition: str | None) -> str:
-    """The one line a gated caller reads. Never nags an edition that has it."""
+    """The one line a caller reads under ``features.swarm_console``: the console
+    is open, and the edition's clone limit is stated beside it."""
     if swarm_console_gate(edition) is GateReason.OPEN:
-        return "The live swarm console is available on this edition."
-    return ("The live swarm console is available in Avaloka Professional and Enterprise. "
-            "Your swarm still runs here, and Avaloka tells you what the team did in the chat.")
+        return f"The live swarm console is available in every edition. {swarm_limits(edition).summary()}"
+    return "The live swarm console is not available on this edition."  # pragma: no cover - no such edition

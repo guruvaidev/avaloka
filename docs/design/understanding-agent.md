@@ -10,7 +10,7 @@ already run without a model call:
 1. **The domain vocabulary** — `avaloka/domains.py`, a closed set of domains,
    each with a hint set, and a deterministic classifier over column names.
 2. **Chat-voice's grounded questions** — the step-by-step prompts and quick
-   replies (`app/api/chat_voice.py`, PR #525) that read the profile and ask the
+   replies (`app/api/chat_voice.py`) that read the profile and ask the
    user one concrete question per step.
 
 The vocabulary supplies the question; chat-voice asks it. A separate agent
@@ -114,8 +114,7 @@ profile["domain"]["questions"]  # the grounded first questions
 
 ## 4. The chat-voice hook
 
-Chat-voice (`app/api/chat_voice.py`, on `feat/2.0-swarm-gate-and-chat-voice`,
-PR #525) already reads `profiling_result["domain"]["category"]` in
+Chat-voice (`app/api/chat_voice.py`) already reads `profiling_result["domain"]["category"]` in
 `read_statistics` and treats `"unknown"` as no domain. Two one-line changes
 on that branch finish the wiring once both are on `integration/2.0`:
 

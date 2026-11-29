@@ -14,8 +14,8 @@ release line and published on `main`. Older versions are not maintained.
 
 ### 2026-11: The /execute service ran code without authentication
 
-**Affected:** every release up to and including 1.6.0, and `develop-1.6` before #687.
-**Fixed in:** `develop-1.6` from 2026-11-03 (#687).
+**Affected:** every release up to and including 1.6.0, and the 1.6 development line before 2026-11-03.
+**Fixed in:** the 1.6 development line from 2026-11-03, and every build generated from it since.
 
 `app/infra/python_app` ran `exec()` on the body of every request it received,
 with no authentication. It was exposed through a Service of

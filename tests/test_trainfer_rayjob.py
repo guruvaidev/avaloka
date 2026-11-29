@@ -58,17 +58,42 @@ def test_training_rayjob_targets_the_shared_cluster_and_never_its_own():
     from app.infra import ray_training_job as rtj
     m = rtj.training_rayjob_manifest("avaloka-train-abc", entrypoint="python /app/ray_job.py",
                                      env={"EPOCHS": "3", "MLFLOW_TRACKING_PASSWORD": "x", "AWS_SECRET_ACCESS_KEY": "y"},
-                                     job_id="job-1", namespace="default")
+                                     job_id="job-1", namespace="default", submitter_image="avaloka-ray:test")
     spec = m["spec"]
     assert spec["clusterSelector"] == {"ray.io/cluster": "avaloka-raycluster"}
     assert "rayClusterSpec" not in spec, "no cluster per job"
-    assert spec["shutdownAfterJobFinishes"] is False and spec["ttlSecondsAfterFinished"] == 600
+    assert spec["shutdownAfterJobFinishes"] is False
+    # KubeRay (1.4 and 1.6 alike) refuses the CR outright when a job that does not
+    # shut its cluster down carries a TTL: jobDeploymentStatus ValidationFailed,
+    # nothing submitted (seen live on 1.6.2, 2026-11-28). The reaper removes finished CRs.
+    assert "ttlSecondsAfterFinished" not in spec
     assert "entrypointNumGpus" not in spec, "CPU unless the plan asks for a GPU"
     env = yaml.safe_load(spec["runtimeEnvYAML"])["env_vars"]
     assert env == {"EPOCHS": "3"}, "secrets never travel in the CR"
     assert m["metadata"]["labels"]["avaloka.ai/ml-job"] == "job-1"
+    # KubeRay's submitter pod carries only the batch Job's labels, which the chart's
+    # Ray NetworkPolicy does not admit; the manifest labels it and runs the cluster's image.
+    tpl = spec["submitterPodTemplate"]
+    assert tpl["metadata"]["labels"]["avaloka.ai/role"] == "rayjob-submitter"
+    assert tpl["metadata"]["labels"]["avaloka.ai/ml-job"] == "job-1"
+    (container,) = tpl["spec"]["containers"]
+    assert container["image"] == "avaloka-ray:test" and container["name"] == "ray-job-submitter"
+    assert "command" not in container and "env" not in container, "KubeRay supplies the submit command and the auth token"
     gpu = rtj.training_rayjob_manifest("n", entrypoint="e", env={}, use_gpu=True)
     assert gpu["spec"]["entrypointNumGpus"] == 1
+
+
+def test_submitter_image_is_the_shared_clusters_head_image():
+    from app.infra import ray_training_job as rtj
+    k8s = MagicMock()
+    k8s.list_ray.return_value = [{"metadata": {"name": "other"}, "spec": {}},
+                                 {"metadata": {"name": "avaloka-raycluster"},
+                                  "spec": {"headGroupSpec": {"template": {"spec": {"containers": [{"image": "ghcr.io/x/avaloka-ray:abc"}]}}}}}]
+    assert rtj.shared_cluster_head_image(namespace="ns", k8s=k8s) == "ghcr.io/x/avaloka-ray:abc"
+    k8s.list_ray.assert_called_once_with("rayclusters", "ns")
+    k8s.list_ray.return_value = []
+    with pytest.raises(RuntimeError, match="not found"):
+        rtj.shared_cluster_head_image(namespace="ns", k8s=k8s)
 
 
 def test_result_block_and_backoff():
@@ -88,6 +113,7 @@ def test_raytrainer_submits_and_returns_without_waiting(monkeypatch):
     assert getattr(rt, "submission_mode", lambda: "direct")() == "kuberay", "the default must be the RayJob CR path"
     submitted = {}
     with _maybe_patch("app.infra.ray_reaper.ensure_shared_cluster") as ensure, \
+         _maybe_patch("app.infra.ray_training_job.shared_cluster_head_image", return_value="avaloka-ray:test"), \
          _maybe_patch("app.infra.ray_training_job.submit", side_effect=lambda m: submitted.setdefault("m", m) and m["metadata"]["name"]), \
          patch.object(rt, "wait_for_ray_job_completion", side_effect=AssertionError("train() waited for the job")), \
          patch.object(rt, "notify_ray_job_submitted"), \
@@ -101,6 +127,7 @@ def test_raytrainer_submits_and_returns_without_waiting(monkeypatch):
     assert result["ray_job_name"] == submitted["m"]["metadata"]["name"]
     assert submitted["m"]["spec"]["clusterSelector"] == {"ray.io/cluster": "avaloka-raycluster"}
     assert yaml.safe_load(submitted["m"]["spec"]["runtimeEnvYAML"])["env_vars"]["CV_FOLDS"] == "5"
+    assert submitted["m"]["spec"]["submitterPodTemplate"]["spec"]["containers"][0]["image"] == "avaloka-ray:test"
 
 
 def test_unavailable_shared_cluster_fails_plainly_and_creates_nothing(monkeypatch):

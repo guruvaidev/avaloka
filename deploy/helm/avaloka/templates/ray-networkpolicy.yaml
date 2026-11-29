@@ -11,6 +11,12 @@
 #                                            RAY_SERVE_URL from avaloka-config
 #   the KubeRay operator                     reads job and Serve status from the
 #                                            dashboard (RayJob, RayService)
+#   RayJob submitter pods                  KubeRay runs `ray job submit` for a
+#                                            RayJob on the shared cluster (training,
+#                                            app/infra/ray_training_job.py) from a
+#                                            Job pod of its own, which carries only
+#                                            the batch Job's labels; the manifest
+#                                            labels it avaloka.ai/role=rayjob-submitter
 # Ray pods are created by the KubeRay operator, not by this chart, so they carry
 # none of this release's labels; ray.io/node-type is the label KubeRay puts on
 # every head and worker of every RayCluster, RayService and RayJob. No Service
@@ -52,6 +58,12 @@ spec:
                   - celery
                   - celery-redbeat
         {{- include "avaloka.kuberayOperatorPeer" . | nindent 8 }}
+        # KubeRay's submitter pod for a RayJob bound to the shared cluster, in
+        # this namespace. Without this the submitter cannot reach the head and
+        # every training RayJob fails after its retries (seen live, 2026-11-28).
+        - podSelector:
+            matchLabels:
+              avaloka.ai/role: rayjob-submitter
         {{- with $np.extraIngressFrom }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

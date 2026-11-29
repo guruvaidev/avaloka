@@ -4,7 +4,7 @@ Proposals under discussion. These describe work that is **not yet built**; for
 what Avaloka does today see the [Technical User Guide](../TECHNICAL_USER_GUIDE.md).
 
 Two of these documents cite prerequisites that exist on the 1.7 branches rather
-than on `develop-1.6` — the benchmark harness and the openclaw skill directory.
+than on the 1.6 line — the benchmark harness and the openclaw skill directory.
 Each says so where it cites them; the branch notes are there because a reader
 of this branch will otherwise go looking for paths that are not here.
 

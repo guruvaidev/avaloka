@@ -221,9 +221,9 @@ def test_a_thread_resolves_to_its_dataset_for_its_owner_only(client):
 def test_the_edition_cap_is_announced_not_silently_applied(client, monkeypatch):
     """The swarm still runs on oss/free, two clones wide, and says so.
 
-    The HTTP route is the console and is closed on oss (403, see
-    tests/test_swarm_console_gate.py), so the open-source proof drives the
-    service the chat path uses, with the edition the route would have passed.
+    The HTTP route is the console, open on oss since 2026-11-28
+    (tests/test_swarm_console_gate.py proves the grant over it); this proof
+    drives the service the chat path uses, with the edition the route passes.
     """
     import asyncio
 
@@ -231,7 +231,9 @@ def test_the_edition_cap_is_announced_not_silently_applied(client, monkeypatch):
     from avaloka.swarm_limits import limits_for
 
     monkeypatch.setenv("AVALOKA_EDITION", "oss")
-    assert _start(client, workers=7).status_code == 403
+    over = _start(client, workers=7)
+    assert over.status_code == 200 and over.json()["grant"]["clones"] == 2, over.text
+    swarm_store.registry.get(over.json()["mission_id"]).thread.join(timeout=180)
 
     cap = limits_for("oss").max_clones_per_mission
     assert cap == 2
@@ -338,18 +340,17 @@ def test_understanding_is_served_live_and_its_projection_is_metadata_only(client
     assert client.get(f"/api/swarm/missions/{mid}/understanding/telemetry", headers=OTHER).status_code == 404
 
 
-def test_understanding_routes_are_a_commercial_feature(client, monkeypatch):
-    """The swarm console is professional/enterprise: in the oss edition the
-    routes answer 403 with a reason, not 404 and not a page. The mission still
-    runs and its local understanding.jsonl is still written."""
+def test_understanding_routes_are_open_on_oss_behind_the_401(client, monkeypatch):
+    """The swarm console is in every edition (owner ruling 2026-11-28; it was
+    professional/enterprise and answered 403 here before): in the oss edition
+    the routes answer 200 for the owner, still 401 with no user, and the
+    mission's local understanding.jsonl is written as before."""
     mid = _start(client).json()["mission_id"]
     _poll_to_completion(client, mid, OWNER)
     monkeypatch.setenv("AVALOKA_EDITION", "oss")
     for suffix in ("/understanding", "/understanding/telemetry"):
         resp = client.get(f"/api/swarm/missions/{mid}{suffix}", headers=OWNER)
-        assert resp.status_code == 403, resp.text
-        assert resp.json()["detail"]["code"] == "swarm_console_unavailable"
-        assert resp.json()["detail"]["reason"] == "commercial"
+        assert resp.status_code == 200, resp.text
         assert client.get(f"/api/swarm/missions/{mid}{suffix}").status_code == 401  # no user: still 401
     monkeypatch.delenv("AVALOKA_EDITION")
     assert client.get(f"/api/swarm/missions/{mid}/understanding", headers=OWNER).status_code == 200

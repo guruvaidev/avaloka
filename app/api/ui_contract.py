@@ -153,12 +153,12 @@ def api_capabilities(
     it claim otherwise. The import is deferred so importing this module stays
     cheap for the contract tests.
 
-    ``swarm_console`` is the edition gate on the live /swarm page and the
-    swarm/trace routes (``app.api.swarm_gate.console_capability``): the UI
-    hides the page's navigation when ``enabled`` is false and shows the
-    commercial-gate copy if the route is hit directly. Omitted, the block says
-    the console is closed, which is the safe default for a client that asked
-    without an edition.
+    ``swarm_console`` is the gate on the live /swarm page and the swarm/trace
+    routes (``app.api.swarm_gate.console_capability``), open in every edition
+    since the owner's 2026-11-28 ruling: the UI still reads ``enabled`` rather
+    than the plan name, hiding the page and showing the gate copy only when
+    an API says so. Omitted, the block says the console is open with no
+    message, which is what every edition's server answers.
 
     ``upload_formats`` is what POST /api/upload accepts, read from the server's
     own list; the complex-data block below describes the optional readers for
@@ -204,10 +204,11 @@ def api_capabilities(
                 "limited": bool(available and limits and limits.get("max_clones_per_mission") is not None),
                 "message": message,
             },
-            # The live swarm console (the /swarm page and its routes), gated by
-            # edition. The swarm itself is "swarm" above and is never gated.
+            # The live swarm console (the /swarm page and its routes), open in
+            # every edition. The swarm itself is "swarm" above and is never
+            # gated; its clone limit is "limits" above.
             "swarm_console": dict(swarm_console) if swarm_console else {
-                "enabled": False, "reason": "commercial", "page": "/swarm", "message": None,
+                "enabled": True, "reason": "open", "page": "/swarm", "message": None,
             },
             # Avaloka talking the user through each step (ChatResponse and
             # UploadResponse ``assistant_prompts``; see assistant_prompt()).

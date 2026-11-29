@@ -341,6 +341,9 @@ class RayTrainer:
             manifest = ray_training_job.training_rayjob_manifest(
                 name, entrypoint=self._training_entrypoint(), env=job_env, namespace=namespace,
                 use_gpu=bool(ray_cfg.get("use_gpu", False)),
+                # The submitter pod runs the cluster's own image and carries the
+                # labels the chart's Ray NetworkPolicy admits.
+                submitter_image=ray_training_job.shared_cluster_head_image(namespace=namespace),
             )
             ray_training_job.submit(manifest)
             logger.info("Submitted training RayJob %s/%s on the shared cluster.", namespace, name)

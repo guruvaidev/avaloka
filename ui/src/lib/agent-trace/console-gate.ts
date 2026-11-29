@@ -1,12 +1,15 @@
 // The swarm console gate, as the UI reads it.
 //
 // The backend decides (app/api/swarm_gate.py): /api/capabilities carries
-// `features.swarm_console`, and every swarm/trace route answers 403 with
-// `detail.code === "swarm_console_unavailable"` outside Professional and
-// Enterprise. The UI never reasons from the plan name — it reads the contract —
-// so a self-hosted install, an unknown plan and a hosted Free user all behave
-// the same way the API does. The swarm itself (`features.swarm`) is unaffected:
-// Free users still get the mission told back in the chat.
+// `features.swarm_console`, open in every edition since the owner's
+// 2026-11-28 ruling ("swarm console in all licenses, but swarm limits apply").
+// A swarm/trace route that is closed answers 403 with
+// `detail.code === "swarm_console_unavailable"`; none does today. The UI never
+// reasons from the plan name — it reads the contract — so a self-hosted
+// install, an unknown plan and a hosted Free user all behave the same way the
+// API does, and an API that does close the console is still honoured. The
+// clone limit (`features.swarm.limits`) is the edition's difference, and the
+// console shows it rather than hiding behind it.
 import type { SwarmConsoleCapability } from "@/lib/agent-trace/types";
 
 export const CONSOLE_GATE_CODE = "swarm_console_unavailable";
@@ -24,7 +27,7 @@ export function consoleMessage(caps: { features?: { swarm_console?: SwarmConsole
   const message = caps?.features?.swarm_console?.message;
   return typeof message === "string" && message
     ? message
-    : "The live swarm console is available in Avaloka Professional and Enterprise. Your swarm still runs here, and Avaloka tells you what the team did in the chat.";
+    : "The live swarm console is not available here. Your swarm still runs, and Avaloka tells you what the team did in the chat.";
 }
 
 /** True when a failed trace/swarm call was the gate, not the route. */

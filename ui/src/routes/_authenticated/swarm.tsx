@@ -33,8 +33,9 @@ export const Route = createFileRoute("/_authenticated/swarm")({
 
 function SwarmPage() {
   const search = Route.useSearch();
-  // The console is Professional and Enterprise (features.swarm_console); a
-  // Free caller who types the URL sees the gate copy, never the page.
+  // The console is open in every edition (features.swarm_console says so, and
+  // the swarm limit under features.swarm says how many clones); the gate still
+  // reads the contract, so a caller an API closes sees the copy, never the page.
   return (
     <SwarmConsoleGate aid={search.aid} title="Swarm">
       <SwarmView {...search} />

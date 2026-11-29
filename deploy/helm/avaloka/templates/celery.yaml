@@ -38,6 +38,15 @@ spec:
                 name: {{ include "avaloka.fullname" . }}-config
             - secretRef:
                 name: {{ include "avaloka.secretName" . }}
+          env:
+            # The worker scales the model-server Deployments and reaps them when
+            # idle (app/infra/model_server_scaler.py), in its own namespace.
+            # Without this it assumed "default" and every scale call answered
+            # 403 on a release installed anywhere else (first live run, 2026-11-28).
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
           {{- if .Values.gcp.existingSecret }}
           volumeMounts:
             - name: gcp-sa

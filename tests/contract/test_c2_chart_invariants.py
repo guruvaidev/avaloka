@@ -912,14 +912,22 @@ def test_celery_role_can_run_scheduled_rayjobs_and_the_switch_removes_it() -> No
                                   ("ray.io", "rayjobs", "get"), ("", "configmaps", "create"),
                                   ("", "configmaps", "delete"), ("", "pods/log", "get")]:
         assert _grants(rules, group, resource, verb), (group, resource, verb)
-    assert not _grants(rules, "ray.io", "rayjobs", "delete"), "the worker never deletes a RayJob"
-    assert not any("rayclusters" in r.get("resources", []) or "rayservices" in r.get("resources", [])
-                   for r in rules)
+    # Training on the shared RayCluster runs from the worker too
+    # (app/infra/ray_training_job.py, ray_reaper.py): it deletes finished and
+    # cancelled RayJobs (no TTL is allowed on a job that keeps its cluster), and
+    # lists, re-applies, scales and deletes the shared RayCluster. The first live
+    # run (2026-11-28) stopped at 403 "cannot list resource rayclusters" without
+    # these. The RayService stays the API's alone.
+    assert _grants(rules, "ray.io", "rayjobs", "delete"), "the worker reaps finished training RayJobs"
+    for verb in ("get", "list", "watch", "create", "patch", "delete"):
+        assert _grants(rules, "ray.io", "rayclusters", verb), ("rayclusters", verb)
+    assert not any("rayservices" in r.get("resources", []) for r in rules), "the worker never manages the RayService"
 
     code, docs, err = _render("--set", "celery.rbac.rayJobs=false")
     assert code == 0, err
     rules = _celery_rules(docs)
     assert not _grants(rules, "ray.io", "rayjobs", "create")
+    assert not any("rayclusters" in r.get("resources", []) for r in rules), "the switch removes the cluster grant too"
     assert not _grants(rules, "", "configmaps", "create")
     assert _grants(rules, "", "pods/exec", "create"), "the executor-pod grant must survive the switch"
 
