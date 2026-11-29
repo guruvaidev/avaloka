@@ -36,6 +36,21 @@ spec:
                 name: {{ include "avaloka.fullname" . }}-config
             - secretRef:
                 name: {{ include "avaloka.secretName" . }}
+          env:
+            # Sent on every call to the LangGraph server, which refuses calls
+            # without it (templates/langgraph.yaml).
+            - name: LANGGRAPH_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "avaloka.secretName" . }}
+                  key: LANGGRAPH_SERVICE_TOKEN
+            # The API reads the model-server scale and submits KubeRay jobs in
+            # its own namespace (model_server_scaler.py, execution_agent.py);
+            # both default to "default" without this.
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
           readinessProbe:
             httpGet:
               path: /health
