@@ -107,6 +107,7 @@ export function IconRail({
   onItemClick,
   skipNavIds,
   variant = "default",
+  integrated = false,
 }: {
   /** Optional override; otherwise derived from the current route. */
   active?: string;
@@ -116,6 +117,7 @@ export function IconRail({
   skipNavIds?: string[];
   /** `analysis-project` shows the in-analysis project pane icons; `default` is the app rail. */
   variant?: "default" | "analysis-project";
+  integrated?: boolean;
 }) {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
@@ -169,7 +171,12 @@ export function IconRail({
 
 
   return (
-    <aside className="my-3 ml-3 flex h-[calc(100%-1.5rem)] w-[64px] shrink-0 flex-col items-center rounded-l-xl rounded-r-none border border-r-0 border-secondary bg-primary py-3 dark:border-white/10 dark:bg-[#1A1A1E]">
+    <aside className={cx(
+      "flex w-[64px] shrink-0 flex-col items-center py-3",
+      integrated
+        ? "border-r border-secondary dark:border-(--chat-sidebar-border)"
+        : "my-3 ml-3 h-[calc(100%-1.5rem)] rounded-l-xl rounded-r-none border border-r-0 border-secondary bg-primary dark:border-(--chat-sidebar-border) dark:bg-(--chat-sidebar-bg)",
+    )}>
       {ray.dialog}
       {!isAnalysisProject ? (
       <button

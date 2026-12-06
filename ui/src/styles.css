@@ -223,7 +223,7 @@
 
   /* Chat panel surfaces */
   --chat-sidebar-bg: #1A1A1E;
-  --chat-sidebar-border: oklch(0.27 0.005 286);
+  --chat-sidebar-border: rgb(255 255 255 / 10%);
   --chat-content-bg: #131316;
 
   /* Chart axis colours */
@@ -565,8 +565,6 @@
 .upload-review-modal { width: min(600px, calc(100vw - 32px)); max-width: calc(100vw - 32px); }
 
 /* BG45–BG47: scoped workspace containment, not shared chart/table styling. */
-.analysis-workspace-layout { gap: 16px; padding: 16px; }
-.analysis-workspace-row { position: relative; gap: 16px; }
 .analysis-data-area { flex: 1; min-width: 0; }
 .analysis-workspace-scroll { height: 100%; overflow: auto; }
 .analysis-workspace-sections { height: 100%; min-height: 0; }
@@ -585,13 +583,17 @@
 .data-workspace-content[data-table-view="true"] div:has(> div > div > div > table),
 .data-workspace-content[data-table-view="true"] div:has(> div > div > div > div > table) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .data-workspace-content[data-table-view="true"] div:has(> div > div > table) { border: 0; border-radius: 0; }
-.analysis-chat-sidebar { width: var(--chat-sidebar-width); flex-shrink: 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--chat-sidebar-bg); border-left: 1px solid var(--chat-sidebar-border); box-shadow: none; }
+.analysis-chat-sidebar { width: var(--chat-sidebar-width); flex-shrink: 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--chat-sidebar-bg); border: 1px solid var(--chat-sidebar-border); border-radius: 12px; box-shadow: none; }
 .analysis-chat-header { flex-shrink: 0; background: var(--chat-sidebar-bg); border-bottom: 1px solid var(--chat-sidebar-border); }
-.analysis-chat-sidebar[data-dock="left"] { border-left: 0; border-right: 1px solid var(--chat-sidebar-border); }
 .analysis-chat-sidebar[data-dock="float"] { background: var(--chat-content-bg); border: 1px solid #e3e8f2; border-radius: 12px; box-shadow: 0 12px 32px rgba(16,24,40,0.16); }
 .analysis-chat-sidebar[data-dock="float"] .analysis-chat-header { border-top-left-radius: 12px; border-top-right-radius: 12px; }
 .analysis-chat-footer { flex-shrink: 0; border-top: 1px solid var(--chat-sidebar-border); background: var(--chat-sidebar-bg); }
 .analysis-chat-sidebar form, .analysis-chat-sidebar [data-message-id] .bg-primary, .analysis-chat-sidebar .analysis-dataset-chip { background: var(--chat-content-bg); box-shadow: none; }
+.dark .analysis-chat-sidebar[data-dock="float"] { background: var(--chat-sidebar-bg); border-color: var(--chat-sidebar-border); }
+.dark .analysis-chat-sidebar {
+  --color-border-secondary: var(--chat-sidebar-border);
+  --border-color-secondary: var(--chat-sidebar-border);
+}
 .analysis-chat-open { position: absolute; right: 12px; top: 8px; z-index: 20; }
 .analysis-chat-backdrop { display: none; }
 @media (max-width: 1023px) {
