@@ -33,13 +33,19 @@ STRICT_LOGIC_ENV = "AVALOKA_STRICT_LOGIC_VALIDATION"
 #: was designed to use. The degradation was silent and the quality loss
 #: invisible.
 #:
-#: It now defaults to the MinIO/S3 object store this stack already deploys, and
-#: is overridable. Both s3:// and gs:// are honoured so an existing cloud
-#: deployment can keep pointing at its own bucket.
-SYSDOCS_PATH = os.getenv(
-    "AVALOKA_SYSDOCS_PATH",
-    f"s3://{os.getenv('AVALOKA_ARTIFACT_BUCKET', 'avaloka')}/dta_md_files/sysdocs_markdown",
-)
+#: It defaults to the object store the operator configured, and is overridable.
+#: Both s3:// and gs:// are honoured so an existing cloud deployment can keep
+#: pointing at its own bucket. With no endpoint and no bucket configured there
+#: is no default: it used to list a bucket named "avaloka" on AWS at import, and
+#: probe the cloud instance-metadata service for credentials to do it.
+def _default_sysdocs_path() -> str:
+    bucket = os.getenv("AVALOKA_ARTIFACT_BUCKET")
+    if not (bucket or os.getenv("S3_ENDPOINT_URL") or os.getenv("AWS_ENDPOINT_URL")):
+        return ""
+    return f"s3://{bucket or 'avaloka'}/dta_md_files/sysdocs_markdown"
+
+
+SYSDOCS_PATH = os.getenv("AVALOKA_SYSDOCS_PATH", _default_sysdocs_path())
 #: Kept as an alias so any out-of-tree caller importing the old name still works.
 SYSDOCS_GCS_PATH = SYSDOCS_PATH
 SUPPORTED_DOC_EXTENSIONS = (".md", ".txt")

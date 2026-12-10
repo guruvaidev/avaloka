@@ -39,7 +39,7 @@
 # learned.
 #
 # Items written before this rule (plain user- or session-keyed rows in Chroma,
-# Milvus and Redis) carry no kind. They are treated as task items of an unknown
+# Layer 4 and Redis) carry no kind. They are treated as task items of an unknown
 # thread: never served to any thread.
 #
 # Deletion (1.6 hotfix) goes by the same keys: a thread's rows are the ones
@@ -61,7 +61,7 @@ TASK = "task"
 _SEP = "#"
 
 
-# Milvus files rows under a VARCHAR(255) session_id; a longer key is cut to a
+# A Layer 4 backend may file rows under a VARCHAR(255) session_id; a longer key is cut to a
 # stable digest of its tail rather than failing the insert.
 _MAX_KEY = 255
 

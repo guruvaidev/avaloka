@@ -78,6 +78,7 @@ spec:
               drop: ["ALL"]
           # An explicit, short list: no envFrom, so no server secret is here.
           env:
+            {{- include "avaloka.thirdPartyOptoutEnv" . | nindent 12 }}
             - name: EXECUTE_SERVICE_TOKEN_FILE
               value: /var/run/avaloka/execute-service/token
             - name: AVALOKA_EXECUTE_TIMEOUT

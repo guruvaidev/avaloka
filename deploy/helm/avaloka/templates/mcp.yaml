@@ -58,6 +58,9 @@ spec:
           command: ["uvicorn", "app.mcp_server.multi_tenant_mcp_server:app"]
           args: ["--host", "0.0.0.0", "--port", "{{ .Values.mcp.port }}"]
           env:
+            # This pod does not load the ConfigMap, so the beacon switches are set here.
+            {{- include "avaloka.thirdPartyOptoutEnv" . | nindent 12 }}
+            {{- include "avaloka.tracingEnv" . | nindent 12 }}
             # customer_dbs forwards a registration to the MCP server's
             # /admin/customers. Both live in THIS process, so point it at self —
             # anything else 500s the registration with "All connection attempts failed".

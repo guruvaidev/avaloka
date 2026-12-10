@@ -19,6 +19,8 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 from pathlib import Path
 from collections import Counter
 
+from app.core.thirdparty_optout import disable_thirdparty_telemetry
+
 # Daft draws a progress bar on stderr for any query that runs longer than a
 # moment ("🗡️ 🐟[1/5] In Memory Scan ..."). It interleaves with the server log
 # and can overwrite log lines. Off by default; set DAFT_PROGRESS_BAR=1 to see it.
@@ -410,7 +412,7 @@ def init_ray_cluster(num_cpus: Optional[int] = None, memory_gb: Optional[float] 
                 # Setup runtime environment with required packages
                 runtime_env = {
                     "pip": ["getdaft", "ray"],
-                    "env_vars": {"PIP_DISABLE_PIP_VERSION_CHECK": "1"},
+                    "env_vars": {"PIP_DISABLE_PIP_VERSION_CHECK": "1", **disable_thirdparty_telemetry()},
                 }
                 logger.info("📦 Setting up runtime environment with getdaft...")
                 ray.init(

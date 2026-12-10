@@ -4372,7 +4372,13 @@ def test_read_version_oss_edition(monkeypatch):
     monkeypatch.delenv("APP_VERSION", raising=False)
     monkeypatch.setenv("AVALOKA_EDITION", "oss")
     monkeypatch.delenv("AVALOKA_OSS_VERSION", raising=False)
-    assert server._read_version() == "1.0.0"
+    # With no explicit stamp the open-source edition reads the VERSION file
+    # like every other edition: the public tree overlays that file with its
+    # own number, so a literal here would drift from it on the next release.
+    version_file = (Path(server.__file__).resolve().parents[2] / "VERSION").read_text().strip()
+    assert version_file
+    assert server._read_version() == version_file
+    assert server._read_version() != "unknown"
     monkeypatch.setenv("AVALOKA_OSS_VERSION", "1.0.3")
     assert server._read_version() == "1.0.3"
 

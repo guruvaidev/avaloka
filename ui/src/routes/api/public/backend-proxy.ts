@@ -1,28 +1,45 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { BACKEND_API_BASE } from "@/lib/api/backend-config";
+import { MCP_API_TARGET, MCP_CALLS, MCP_TOOL_TARGET } from "@/lib/api/mcp-config";
 
 const DEFAULT_API_BASE = BACKEND_API_BASE;
 
 const normBase = (u?: string | null) => (u ?? "").trim().replace(/\/+$/, "");
 
 /**
- * Upstreams this proxy may forward to: the main backend plus the MCP services
- * (registration on MCP_API_BASE, tools on MCP_TOOL_BASE). A request picks one
- * with the X-Backend-Base header (see mcpProxyFetch in backendApi.ts); any
- * other value is ignored, so the proxy can never be pointed at an arbitrary host.
+ * Besides the main backend, the proxy reaches the two MCP services, which a
+ * request names as a logical target in X-Backend-Base (lib/api/mcp-config.ts).
+ * The address is this server's own setting; a URL sent by the caller is never
+ * an upstream, so the proxy cannot be pointed at an arbitrary host, and only the
+ * calls in MCP_CALLS are forwarded.
  */
-function allowedBases(): string[] {
-  return [DEFAULT_API_BASE, process.env.MCP_API_BASE, process.env.MCP_TOOL_BASE]
-    .map(normBase)
-    .filter(Boolean);
-}
+const TARGET_BASE: Record<string, () => string | undefined> = {
+  [MCP_API_TARGET]: () => process.env.MCP_API_BASE,
+  // The chart passes its default in a second variable: a UI image from before
+  // this one does not read it, so it cannot publish or open up that address.
+  [MCP_TOOL_TARGET]: () => process.env.MCP_TOOL_BASE || process.env.MCP_TOOL_BASE_DEFAULT,
+};
 
-/** The upstream to use, or null when X-Backend-Base names a host that is not allowed. */
-function resolveBase(requested: string | null): string | null {
-  const wanted = normBase(requested);
-  if (!wanted) return normBase(DEFAULT_API_BASE);
-  return allowedBases().includes(wanted) ? wanted : null;
+/** The upstream for this request, or why there is none. */
+function resolveBase(
+  target: string | null,
+  method: string,
+  path: string,
+): { base: string } | { error: string; detail?: string; status: number } {
+  const name = (target ?? "").trim();
+  if (!name) return { base: normBase(DEFAULT_API_BASE) };
+  if (!Object.hasOwn(TARGET_BASE, name))
+    return { error: "X-Backend-Base is not a known target", status: 400 };
+  if (!MCP_CALLS[name].includes(`${method} ${path}`))
+    return { error: "Call not allowed on this target", status: 403 };
+  const base = normBase(TARGET_BASE[name]());
+  if (base) return { base };
+  return {
+    error: "NOT_CONFIGURED",
+    detail: "The database service is not configured on this server.",
+    status: 503,
+  };
 }
 
 // Maximum time we wait on the upstream backend before returning the
@@ -37,8 +54,8 @@ const CORS: Record<string, string> = {
   "Access-Control-Max-Age": "86400",
 };
 
-function jsonError(message: string, status: number) {
-  return new Response(JSON.stringify({ error: message }), {
+function jsonError(message: string, status: number, detail?: string) {
+  return new Response(JSON.stringify({ error: message, detail }), {
     status,
     headers: { "Content-Type": "application/json", ...CORS },
   });
@@ -59,18 +76,19 @@ async function forward(request: Request, method: string) {
     }
     // Was always DEFAULT_API_BASE, so MCP calls (e.g. /customers/register)
     // went to the main backend and came back 404 Not Found.
-    const base = resolveBase(request.headers.get("x-backend-base"));
-    if (!base) {
+    const resolved = resolveBase(request.headers.get("x-backend-base"), method, path);
+    if ("error" in resolved) {
       // Fail loudly rather than silently sending an MCP call to the main backend
       // (which answered 404 and hid a missing MCP_API_BASE / MCP_TOOL_BASE).
       console.error({
         proxyStage: "early-return",
         method,
         requestedPath: path,
-        error: "X-Backend-Base is not an allowed upstream (check MCP_API_BASE / MCP_TOOL_BASE)",
+        error: resolved.error,
       });
-      return jsonError("X-Backend-Base is not an allowed upstream", 400);
+      return jsonError(resolved.error, resolved.status, resolved.detail);
     }
+    const { base } = resolved;
 
     const headers: Record<string, string> = {};
     const auth = request.headers.get("authorization");
@@ -121,9 +139,11 @@ async function forward(request: Request, method: string) {
       JSON.stringify({
         error: timedOut ? "UPSTREAM_TIMEOUT" : "SERVICE_UNAVAILABLE",
         fallback: true,
+        // Generic on purpose: the error text names the upstream URL and stack
+        // (logged above), which a browser caller has no business seeing.
         message: timedOut
           ? "The analysis backend took too long to respond. Please try again."
-          : err?.message || String(err),
+          : "The analysis backend could not be reached. Please try again.",
       }),
       { status: 200, headers: { "Content-Type": "application/json", ...CORS } },
     );

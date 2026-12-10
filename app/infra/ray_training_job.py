@@ -10,6 +10,12 @@ on a countdown chain and collects the result from the submitter's logs.
 Nothing secret is rendered into the CR: the shared Ray pods already carry the
 named platform keys (deploy/helm/ray/raycluster.yaml); the job's env holds URIs
 and hyperparameters only. No cloud SDK; kubectl through the existing runner.
+
+One thing the first live run of this path (KubeRay 1.4.2, kind, 2026-11-28)
+taught: a RayJob with ``shutdownAfterJobFinishes: false`` may not carry
+``ttlSecondsAfterFinished`` -- the operator refuses the CR at validation
+(``jobDeploymentStatus: ValidationFailed``) and nothing is ever submitted.
+Finished CRs are removed by ``ray_reaper.reap_orphan_ray`` (hourly) instead.
 """
 from __future__ import annotations
 
@@ -22,7 +28,6 @@ import yaml
 
 SHARED_RAY_CLUSTER = os.getenv("RAY_CLUSTER_NAME", "avaloka-raycluster")
 RAY_NAMESPACE = os.getenv("MTA_RAY_NAMESPACE", os.getenv("RAY_NAMESPACE", "default"))
-TTL_AFTER_FINISHED_S = int(os.getenv("RAY_TRAINING_JOB_TTL_S", "600"))
 RESULT_BLOCK = re.compile(r"```json\s*(.*?)\s*```", re.DOTALL)
 TERMINAL = {"SUCCEEDED", "FAILED", "STOPPED", "TERMINATED"}
 #: Keys a job env may carry into the CR. Anything else (a credential by mistake) is dropped.
@@ -40,15 +45,16 @@ def scrub_env(env: Dict[str, str]) -> Dict[str, str]:
 
 def training_rayjob_manifest(name: str, *, entrypoint: str, env: Dict[str, str], job_id: Optional[str] = None,
                              namespace: str = RAY_NAMESPACE, cluster: str = SHARED_RAY_CLUSTER,
-                             use_gpu: bool = False, ttl_s: int = TTL_AFTER_FINISHED_S) -> Dict[str, Any]:
+                             use_gpu: bool = False) -> Dict[str, Any]:
     """A RayJob bound to the shared cluster; the cluster outlives the job."""
     spec: Dict[str, Any] = {
         "entrypoint": entrypoint,
         "clusterSelector": {"ray.io/cluster": cluster},
-        # The cluster is shared: never shut it down with the job. The CR itself
-        # is garbage-collected ttl_s after it finishes.
+        # The cluster is shared: never shut it down with the job. No
+        # ttlSecondsAfterFinished: KubeRay refuses it together with
+        # shutdownAfterJobFinishes=false (see the module docstring); finished CRs
+        # are removed by ray_reaper.reap_orphan_ray.
         "shutdownAfterJobFinishes": False,
-        "ttlSecondsAfterFinished": int(ttl_s),
         "submissionMode": "K8sJobMode",
         "runtimeEnvYAML": yaml.safe_dump({"env_vars": scrub_env(env)}, sort_keys=True),
     }

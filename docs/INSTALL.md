@@ -25,9 +25,10 @@ Verify at any time:
 | --- | --- | --- |
 | Python | **3.11 – 3.12** | `pyproject.toml` declares `requires-python = ">=3.11,<3.13"`; CI runs 3.11 and 3.12 |
 | Graphviz | any recent | **required** — a system package, not a pip one; see below |
-| OS | Linux, macOS | Windows via WSL2 |
+| OS | Linux (x86_64, arm64), macOS (Apple silicon, Intel) | Windows via WSL2. Intel Macs: [one conda step first](#intel-macs) |
 | Memory | 8 GB | 16 GB+ for local Ray |
 | Disk | 5 GB | plus your data |
+| Local model (only if you run one) | `granite4:3b`, the default local model: 2.1 GB disk, about 5 GB memory at the 32k context served; `gpt-oss:20b`, the quality option: 13 GB disk, 12-13 GB memory (plan on 16 GB free) | measured on Apple silicon; see `deploy/inference/README.md` |
 
 > **Graphviz is a system package and the installer does not install it.** The
 > `graphviz` entry in `requirements.txt` is only a Python binding to the `dot`
@@ -70,9 +71,8 @@ Verify at any time:
 
 Optional, depending on what you run:
 
-- **Docker** — Postgres, Redis and Milvus, each in its own compose file
-  (see [Running it](#running-it); the default `docker-compose.yml` is Milvus,
-  with SeaweedFS as its object store).
+- **Docker** — Postgres and Redis, each in its own compose file
+  (see [Running it](#running-it)).
 - **kind** or **minikube** — a local Kubernetes cluster
 - **An LLM API key** — you bring your own; see [Configuration](#configuration)
 
@@ -161,7 +161,7 @@ because anything that quietly depends on the network shows up immediately.
 | Language model | A local model server (Ollama or vLLM) — `INFERENCE_PROVIDER=local` |
 | Embedding model | **Baked into the API image at build time** (`all-MiniLM-L6-v2`, ~88 MB, under `HF_HOME=/opt/hf`) |
 | Object storage | SeaweedFS, deployed by the chart; its images must be mirrored for a host with no registry access — see [Object storage](#object-storage) |
-| Vector / memory tiers | Redis, Chroma and Milvus, all deployed by the chart |
+| Vector / memory tiers | Redis and Chroma, deployed by the chart; Layer 4 episodic memory is off (`memory.l4Backend: none`) |
 | Auth | Self-hosted Supabase, deployed by the chart |
 | Licence check (commercial) | Offline Ed25519 signature against an embedded public key |
 
@@ -170,8 +170,7 @@ because anything that quietly depends on the network shows up immediately.
 ```bash
 helm upgrade --install avaloka deploy/helm/avaloka \
   --set inference.provider=local \
-  --set memory.offlineEmbeddings=true \
-  --set milvus.enabled=true
+  --set memory.offlineEmbeddings=true
 ```
 
 The object store needs no flag: SeaweedFS is the chart default. Do **not** add
@@ -264,6 +263,25 @@ That is the whole install. It creates `.venv`, installs dependencies **as
 wheels**, and finishes by running an environment check that tells you whether
 the result will actually work.
 
+### Intel Macs
+
+PyPI publishes no current Ray or cryptography for macOS x86_64, and its last
+PyTorch there is 2.2.2. conda-forge builds all three, so an Intel Mac starts
+from a conda environment ([Miniforge](https://github.com/conda-forge/miniforge)):
+
+```bash
+conda env create -f scripts/environment-intel-mac.yml
+conda activate avaloka
+./scripts/install.sh
+```
+
+The installer notices the environment and installs into it rather than into
+`.venv`; activate it in each new shell. Ray is 2.57.0 there (conda-forge has no
+2.56.0 build). Local training and inference use it; a `ray://` connection to a
+cluster running 2.56.0 is not expected to work.
+
+Intel and arm64 Linux servers need none of this.
+
 ### You do not need a compiler
 
 Avaloka installs from prebuilt wheels. If you have read that `cryptography`
@@ -284,6 +302,36 @@ installer. `scripts/install.sh` contains a `--with-build-tools` branch that
 would do this for you, but no flag reaches it: the option is absent from the
 argument parser, so passing it exits with `unknown option`.
 
+### Linux without a GPU
+
+PyPI's Linux builds of PyTorch and XGBoost depend on NVIDIA's CUDA libraries
+(about 20 `nvidia-*`, `cuda-*` and `triton` packages, several gigabytes) that a
+machine with no GPU cannot use, and pip has no way to ask whether there is one.
+The installer asks instead: with no `nvidia-smi` and no `/proc/driver/nvidia`,
+it installs `torch` and `torchvision` from
+[PyTorch's CPU index](https://download.pytorch.org/whl/cpu), and `xgboost-cpu`
+(the same `import xgboost`) in place of `xgboost`. With a GPU nothing changes.
+macOS and Windows wheels carry no CUDA and are not touched; an Intel Mac still
+takes PyTorch from conda-forge.
+
+```bash
+./scripts/install.sh --cpu    # CPU builds, even on a machine with a GPU
+./scripts/install.sh --gpu    # CUDA builds, e.g. building on a machine without the GPU it will run on
+AVALOKA_TORCH_INDEX=https://download.pytorch.org/whl/cu126 ./scripts/install.sh   # a particular CUDA release
+```
+
+Without the installer, a plain `pip install -r requirements.txt` on Linux still
+takes the CUDA builds. The CPU equivalent is:
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install --prefer-binary --index-url https://download.pytorch.org/whl/cpu "torch>=2.0.0" "torchvision>=0.15.0"
+sed -E 's/^xgboost([<>=!~ ;#]|$)/xgboost-cpu\1/' requirements.txt > /tmp/requirements-cpu.txt
+pip install --prefer-binary -r /tmp/requirements-cpu.txt
+```
+
+To change an existing install from one to the other, delete `.venv` first.
+
 ### Check the environment any time
 
 ```bash
@@ -299,11 +347,11 @@ later. Illustrative output:
 ```
 Avaloka environment check
 
-  ✓ Python 3.11.10 (x86_64, Darwin)
+  ✓ Python 3.11.10 (arm64, Darwin)
   ✓ core packages import cleanly (8 checked)
   ✓ avaloka 1.0.0
-  ✓ cryptography 48.0.1 (wheel — no Rust toolchain needed)
-  ✓ numpy 1.26.4 and torch 2.2.2 agree on their ABI
+  ✓ cryptography 50.0.2 (wheel — no Rust toolchain needed)
+  ✓ numpy 2.4.6 and torch 2.11.0 agree on their ABI
 
 Everything checks out.
 ```
@@ -354,7 +402,7 @@ accounts — a model provider key and your Supabase sign-in secret.
    a generated one, with a warning.
 3. **Compose:** point every service at the same file (`env_file: .env`) and run
    step 2 once before `docker compose up`, so all containers share one value.
-   (The compose files in this repository start infrastructure only — Milvus,
+   (The compose files in this repository start infrastructure only —
    Postgres, Redis, Celery — and need none of these.)
 4. **Helm:** put the **you set** values in your values file (`secrets.*`) and
    leave the generated ones empty. The chart generates `DB_ENCRYPTION_KEY`,
@@ -403,8 +451,9 @@ are optional.
 | `INFERENCE_PROVIDER_PLANNING` | per-role override (planner) | `groq` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
 | `INFERENCE_PROVIDER_CODING` | per-role override (coder) | `local` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
 | `INFERENCE_LOCAL_BASE_URL` | local (Ollama/vLLM) endpoint | `http://avaloka-local-llm:11434/v1` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `INFERENCE_LOCAL_MODEL_LARGE` | local large model id | `qwen2.5:3b-instruct` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `INFERENCE_LOCAL_MODEL_SMALL` | local small model id | `qwen2.5:3b-instruct` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
+| `INFERENCE_LOCAL_MODEL_LARGE` | local large model id | `granite4:3b` (quality option: `gpt-oss:20b`) | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
+| `INFERENCE_LOCAL_MODEL_SMALL` | local small model id | `granite4:3b` (quality option: `gpt-oss:20b`) | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
+| `INFERENCE_LOCAL_REASONING_EFFORT` | reasoning effort, sent only to a gpt-oss model | `low` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
 | `INFERENCE_LOCAL_API_KEY` | local server key (usually ignored) | `sk-local` | optional — you set it if you use it | `.env` · Helm: `secrets.*` (release Secret), where the chart exposes it |
 | `INFERENCE_OPENROUTER_MODEL_LARGE` | OpenRouter large model; `openai/gpt-6-luna` is the higher tier | `openai/gpt-oss-120b` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
 | `INFERENCE_OPENROUTER_MODEL_SMALL` | OpenRouter small model | `openai/gpt-oss-20b` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
@@ -496,6 +545,7 @@ are optional.
 | `OPENCLAW_GATEWAY_URL` | openclaw endpoint | `http://localhost:18789` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
 | `OPENCLAW_TIMEOUT_S` | openclaw timeout | `2.0` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
 | `OPENCLAW_API_KEY` | openclaw key | — | optional — you set it if you use it | `.env` · Helm: `secrets.*` (release Secret), where the chart exposes it |
+| `MEMORY_L4_BACKEND` | Layer 4 episodic memory backend; `none` stores and recalls nothing, `pgvector` uses PostgreSQL ([upgrade guide](upgrade-l4-pgvector.md)) | `none` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: `memory.l4Backend` |
 
 Unknown values fail closed: an unrecognised deployment resolves to
 `self_hosted`, and an unrecognised edition resolves to `oss`.
@@ -587,14 +637,11 @@ server upstream is reachable — check it before anything else.
 ### B. Local processes
 
 Useful for iterating on the API itself. **Each dependency has its own compose
-file** — the default `docker-compose.yml` is the Milvus stack (etcd, SeaweedFS,
-Milvus, Attu), *not* Postgres and Redis:
+file** (there is no default `docker-compose.yml`):
 
 ```bash
 docker compose -f deploy/compose/docker-compose.postgres.yml up -d   # Postgres
 docker compose -f deploy/compose/docker-compose.redis.yml up -d      # Redis
-docker compose up -d                                  # Milvus stack (optional;
-                                                      #   needed for episodic memory)
 
 uvicorn app.api.server:app --reload --port 9000 --loop asyncio  # API
 cd ui && npm install && npm run dev                   # UI on :5173
@@ -689,16 +736,12 @@ generic, check the API logs for `no usable reply model`
 
 ### "Memory never remembers anything"
 
-Episodic recall needs a vector backend, and it is **off by default** because it
-adds an etcd plus a ~2 GiB pod:
-
-```bash
-helm upgrade --install avaloka deploy/helm/avaloka --set milvus.enabled=true
-```
-
-With it off, runs report `memory_context_unavailable: true` rather than
-pretending they recalled nothing. Chroma keeps a persistent volume, so tier-2
-context survives pod restarts.
+Layer 4 episodic recall (similar past insights, by vector search) is **off**:
+`MEMORY_L4_BACKEND` defaults to `none` (chart: `memory.l4Backend`); `pgvector` is
+the built-in alternative ([upgrade guide](upgrade-l4-pgvector.md)). With it off, recall returns nothing and a live
+analysis reports `memory_hints: null`. A `MILVUS_*` setting or a `milvus:` block
+in an older values file is ignored (the API logs one warning). Chroma keeps a
+persistent volume, so tier-2 context survives pod restarts.
 
 ### Object storage
 
@@ -740,9 +783,6 @@ Things to know before you rely on it:
   `config.storageBackend` and `mlflow.artifactsDestination`, as the cloud
   overlays in `deploy/helm/avaloka/values/` do.
 
-`docker-compose.yml` runs the same SeaweedFS image as the object store for the
-Milvus stack.
-
 ### Air-gapped
 
 The sentence-transformers embedding model is baked into the API image at build
@@ -755,6 +795,124 @@ docker run --rm --network none --entrypoint sh avaloka-api:latest -c \
 ```
 
 A printed `384` means the model resolved from the image.
+
+---
+
+## Changing the Postgres image under an existing data directory
+
+> **Warning: do not change the Postgres image under an existing data directory.**
+> Swapping `postgres:16-alpine` for a Debian-based image (for example
+> `pgvector/pgvector:pg16`), or the reverse, or moving to an image with a
+> different libc, locale or glibc version, **starts without any warning and then
+> returns wrong query results**. Take a backup first, then use the dump and
+> restore path below.
+
+**What happens.** Postgres accepts the data directory ("Database directory
+appears to contain a database; Skipping initialization"), reports healthy, and
+serves queries. Nothing in the log or in `pg_database` complains. The text
+indexes on that volume were built with one libc's sort order and are now read
+with another's, so they are silently inconsistent. In a measured swap of a
+300,000-row, 261 MB cluster from `postgres:16-alpine` (musl) to
+`pgvector/pgvector:pg16` (Debian 12, glibc 2.36), on the same volume:
+
+- `pg_amcheck --heapallindexed` failed **4 of the 6 text btree indexes**, one
+  of them unique ("item order invariant violated", "high key invariant
+  violated"). The same check was clean on the alpine instance before the swap.
+- `WHERE email >= 'a' AND email < 'b'` returned **0 rows** through the index and
+  **38,464** by sequential scan. Lookups through a damaged index miss rows, and
+  a damaged unique index can admit duplicates.
+- `ORDER BY` changed: musl sorts by byte (`Bob | Zoe | a b | a-b | a_b | apple |
+  bob | Ärger`), glibc by locale (`a b | a-b | a_b | apple | Ärger | bob | Bob |
+  Zoe`).
+
+**Why.** Text indexes store keys in the order the C library's collation gives.
+musl compares bytes; glibc applies the locale's rules, and those rules differ
+between libc implementations and even between glibc versions (a glibc 2.28
+collation change is commonly reported; that is general knowledge, not something
+measured here). Both clusters call their collation `en_US.utf8`,
+so the name matches while the order does not. Postgres can warn about this only
+when the cluster recorded a collation version at creation. An Alpine cluster
+records none (`datcollversion` is empty), so there is nothing to compare and no
+warning. The same applies to any image pair whose libc, locale data or glibc
+version differs, not only pgvector.
+
+**How to detect it.** For every database on the instance (`psql -l` lists
+them, including `postgres` and `template1`):
+
+```bash
+pg_amcheck -U avaloka -d <database> --install-missing --heapallindexed
+```
+
+No output means no problem found. Any `item order invariant violated` or `high
+key invariant violated` line means a damaged index. `pg_amcheck` checks btree
+indexes and the heap; it does not check GIN or GiST on Postgres 16. A quick spot check that
+needs no extension compares a count through an index with the same count
+without one:
+
+```sql
+SET enable_seqscan = off;
+SELECT count(*) FROM users WHERE email >= 'a' AND email < 'b';   -- through the index
+RESET enable_seqscan;
+SET enable_indexscan = off; SET enable_bitmapscan = off;
+SELECT count(*) FROM users WHERE email >= 'a' AND email < 'b';   -- sequential scan
+```
+
+Two different numbers means the index is wrong. Equal numbers prove nothing
+about the other indexes.
+
+**If you already swapped.** Stop writes. A swap under load serves wrong answers
+until the repair finishes. Then, in every database (`postgres`, `template1` and
+your own), rebuild all indexes, not only the btree ones, and check again:
+
+```bash
+psql -U avaloka -d <database> -c "REINDEX DATABASE <database>"
+pg_amcheck -U avaloka -d <database> --heapallindexed
+```
+
+On the measured cluster this took 4 seconds and left `pg_amcheck` clean, with
+row counts and checksums identical to the original. It scales with data size.
+Rows written while the indexes were damaged (for example duplicates a unique
+index let through) are not repaired by a reindex; the reindex of a unique index
+fails if duplicates exist, and you then have to remove them first. A dump and
+restore is cleaner.
+
+**The safe path: dump from the old image, restore into a fresh volume with the
+new one.** Every index is then built under the new libc. Back up first (a
+volume snapshot, or keep the dump file), and keep the old volume until the
+checks below pass.
+
+```bash
+# 1. Stop writers (scale the API and workers to 0), then dump everything
+#    (roles, grants, all databases) from the OLD image:
+pg_dumpall -U avaloka -f all.sql
+
+# 2. Start the NEW image on an EMPTY volume (a new volume, never the old one),
+#    then restore. The only expected errors are `role "avaloka" already exists`
+#    and `database "avaloka" already exists` (the image's bootstrap objects):
+psql -U avaloka -d postgres -f all.sql
+
+# 3. Check, per database. Compare row counts with the old instance, and a
+#    checksum that does not depend on sort order (ORDER BY the primary key):
+pg_amcheck -U avaloka -d <database> --install-missing --heapallindexed
+psql -U avaloka -d <database> -c "SELECT count(*), md5(string_agg(col::text, ',' ORDER BY id)) FROM <table>"
+```
+
+With Docker the same commands run through `docker exec` (add `-i` when feeding
+a file on stdin). On Kubernetes, run them in the Postgres pod
+(`kubectl exec -i <release>-postgres-0 -- ...`); stop the API first, create a
+new PVC and StatefulSet for the new image, restore, move the Service, and delete
+the old volume only after the checks pass. In the measured run the dump of 37 MB
+took under a second and the restore 5 seconds; roles, grants and extensions
+came through, and the restored cluster passed `pg_amcheck --heapallindexed`
+with row counts and order-independent checksums equal to the original.
+
+**What was not tested.** GIN indexes after a swap (the trigram and jsonb
+indexes were not examined; assume they are damaged and reindex them), volumes of
+production size, Postgres major versions other than 16, image pairs other than
+Alpine 16 to Debian 16, and the Kubernetes form of the dump and restore (the
+commands above were run with Docker; the `kubectl` steps are the same commands
+run in the pod and were not run here). The chart default is unchanged:
+`postgres.image` stays `postgres:16-alpine`.
 
 ---
 

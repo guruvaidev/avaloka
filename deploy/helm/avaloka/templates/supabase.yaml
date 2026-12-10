@@ -163,6 +163,10 @@ spec:
         - name: nginx
           image: nginx:alpine
           imagePullPolicy: IfNotPresent
+          {{- with (dig "emailTemplates" "resources" nil (.Values.supabase | default dict)) }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           ports:
             - name: http
               containerPort: 80
@@ -217,6 +221,10 @@ spec:
       containers:
         - name: gotrue
           image: {{ .Values.supabase.auth.image | quote }}
+          {{- with .Values.supabase.auth.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           env:
             - { name: GOTRUE_API_HOST, value: "0.0.0.0" }
             - { name: GOTRUE_API_PORT, value: "9999" }
@@ -287,6 +295,10 @@ spec:
       containers:
         - name: postgrest
           image: {{ .Values.supabase.rest.image | quote }}
+          {{- with .Values.supabase.rest.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           env:
             - name: PGRST_DB_URI
               value: "postgres://postgres:{{ $pw }}@{{ $dbHost }}:{{ .Values.supabase.db.port }}/postgres"
@@ -398,6 +410,10 @@ spec:
       containers:
         - name: storage
           image: {{ .Values.supabase.storage.image | quote }}
+          {{- with .Values.supabase.storage.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           env:
             - { name: ANON_KEY, value: {{ .Values.supabase.anonKey | quote }} }
             - { name: SERVICE_KEY, value: {{ .Values.supabase.serviceKey | quote }} }
@@ -511,6 +527,10 @@ spec:
       containers:
         - name: kong
           image: {{ .Values.supabase.kong.image | quote }}
+          {{- with .Values.supabase.kong.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           env:
             - { name: KONG_DATABASE, value: "off" }
             - { name: KONG_DECLARATIVE_CONFIG, value: "/kong/kong.yml" }

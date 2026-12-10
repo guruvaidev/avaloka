@@ -159,9 +159,22 @@ def classify(exc: BaseException, *, model: str, provider: str) -> Optional[TierU
         return TierUnavailable(model=model, provider=provider, status=status,
                                detail=detail or str(exc))
     # Transport failures: the SDKs' connection and timeout errors, and plain OSError.
-    if type(exc).__name__ in ("APIConnectionError", "APITimeoutError") or isinstance(exc, OSError):
+    # Matched through the class hierarchy, not the leaf name: langchain-openai 1.x
+    # re-raises the openai SDK's APIConnectionError as its own OpenAIConnectionError
+    # (a subclass), and a leaf-name match let that outage fall through to the next
+    # tier with the reason "<model> could not answer" instead of "<provider> could
+    # not be reached".
+    if _is_transport_error(exc) or isinstance(exc, OSError):
         return TierUnavailable(model=model, provider=provider, status=None, detail=str(exc))
     return None
+
+
+_TRANSPORT_ERROR_NAMES = frozenset({"APIConnectionError", "APITimeoutError"})
+
+
+def _is_transport_error(exc: BaseException) -> bool:
+    """True when *exc* is, or derives from, an SDK connection or timeout error."""
+    return any(cls.__name__ in _TRANSPORT_ERROR_NAMES for cls in type(exc).__mro__)
 
 
 def begin() -> None:

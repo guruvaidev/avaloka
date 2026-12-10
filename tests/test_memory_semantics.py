@@ -4,9 +4,6 @@ tests/test_memory_semantics.py
 Avaloka 1.2 Spec Compliance Tests — Memory Layer Semantics
 
 Covers:
-  - time_range_seconds temporal filter in Milvus search
-  - notebook_id partition-scoped retrieval
-  - cell_id / artifact_ref schema fields in insert
   - retrieve_historical_analysis Pydantic parse / tool schema contract
   - circuit breaker: 3-second timeout enforcement
   - embedding path: only the explicit opt-in (EMBEDDING_PROVIDER=openai plus
@@ -15,7 +12,7 @@ Covers:
     cached local model; local-model warm-up skip rules
 
 All DB calls are mocked — no live infrastructure required.
-Heavy transitive dependencies (groq, langchain_groq, pymilvus, celery…)
+Heavy transitive dependencies (groq, langchain_groq, celery…)
 are injected as lightweight stubs before any app module is imported so the
 suite runs in any venv — including ones that are missing those packages.
 """
@@ -81,7 +78,6 @@ for _pkg in [
     "groq",
     "langchain_groq",
     "langchain_openai",
-    "pymilvus", "pymilvus.orm", "pymilvus.orm.collection",
     "celery", "celery.utils", "celery.utils.log", "celery.schedules", "celery.result",
     "redis", "redis.connection", "redis.client", "chromadb",
     "langchain_core", "langchain_core.messages", "langchain_core.prompts",
@@ -117,13 +113,6 @@ if "langchain_core.messages" in _FABRICATED:
 # langchain_core.prompts
 if "langchain_core.prompts" in _FABRICATED:
     sys.modules["langchain_core.prompts"].ChatPromptTemplate = MagicMock
-
-# pymilvus top-level attributes
-if "pymilvus" in _FABRICATED:
-    _pym = sys.modules["pymilvus"]
-    for _attr in ("connections", "Collection", "CollectionSchema", "FieldSchema",
-                  "DataType", "utility"):
-        setattr(_pym, _attr, MagicMock())
 
 # celery.utils.log
 if "celery.utils.log" in _FABRICATED:
@@ -179,14 +168,6 @@ if "app.infra.ray_job_runner" in _FABRICATED:
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _make_mock_collection():
-    col = MagicMock()
-    col.search.return_value = [[]]          # empty result set
-    col.insert.return_value = None
-    col.flush.return_value = None
-    return col
-
-
 # ---------------------------------------------------------------------------
 # 1. Planner schema: HistoricalAnalysisParams + ToolCall literal
 # ---------------------------------------------------------------------------
@@ -227,114 +208,22 @@ class TestPlannerToolSchema:
 
 
 # ---------------------------------------------------------------------------
-# 2. Milvus Client — schema fields & temporal / notebook filtering
+# 3. Episodic Recorder — embedding path with the explicit OpenAI opt-in
 # ---------------------------------------------------------------------------
 
-class TestMilvusClientSchema:
-    @pytest.fixture(autouse=True)
-    def _patch_pymilvus(self):
-        """Mock out pymilvus so MilvusClientImpl never talks to a live server."""
-        with patch("app.services.db.milvus_client.connections") as mock_conn, \
-             patch("app.services.db.milvus_client.Collection") as MockCol, \
-             patch("app.services.db.milvus_client.utility") as mock_util:
-
-            mock_util.has_collection.return_value = False
-            mock_util.has_partition.return_value = True
-            col_instance = _make_mock_collection()
-            MockCol.return_value = col_instance
-            self.col = col_instance
-            yield
-
-    def test_insert_includes_all_spec_fields(self):
-        from app.services.db.milvus_client import MilvusClientImpl
-        client = MilvusClientImpl()
-        client._collection = self.col   # bypass connect()
-
-        client.insert_insight(
-            session_id="sess-1",
-            content="ETL completed for YouTube stats",
-            agent_role="coder",
-            notebook_id="nb-yt",
-            cell_id="cell-03",
-            artifact_ref="s3://bucket/output.csv"
-        )
-
-        self.col.insert.assert_called_once()
-        call_data = self.col.insert.call_args[0][0]   # positional list of arrays
-        # data order: vector, timestamp, session_id, notebook_id, agent_role, cell_id, artifact_ref, content
-        assert call_data[2] == ["sess-1"],        "session_id mismatch"
-        assert call_data[3] == ["nb-yt"],         "notebook_id mismatch"
-        assert call_data[4] == ["coder"],         "agent_role mismatch"
-        assert call_data[5] == ["cell-03"],       "cell_id mismatch"
-        assert call_data[6] == ["s3://bucket/output.csv"], "artifact_ref mismatch"
-
-    def test_search_passes_time_range_expr(self):
-        from app.services.db.milvus_client import MilvusClientImpl
-        client = MilvusClientImpl()
-        client._collection = self.col
-
-        before = int(time.time())
-        client.search_similar_insights(
-            session_id="sess-2",
-            time_range_seconds=600
-        )
-        after = int(time.time())
-
-        call_kwargs = self.col.search.call_args[1]
-        expr = call_kwargs.get("expr", "")
-        # expr must contain a timestamp >= cutoff clause
-        assert "timestamp >=" in expr, f"Temporal filter missing from expr: {expr!r}"
-        # The cutoff must be within [before-600, after] range
-        cutoff = int(expr.split("timestamp >= ")[1].split()[0])
-        assert before - 600 <= cutoff <= after
-
-    def test_search_passes_notebook_id_expr(self):
-        from app.services.db.milvus_client import MilvusClientImpl
-        client = MilvusClientImpl()
-        client._collection = self.col
-
-        client.search_similar_insights(session_id="sess-3", notebook_id="nb-special")
-
-        call_kwargs = self.col.search.call_args[1]
-        expr = call_kwargs.get("expr", "")
-        assert "notebook_id == 'nb-special'" in expr, f"notebook_id filter missing from expr: {expr!r}"
-
-    def test_search_combined_filters(self):
-        from app.services.db.milvus_client import MilvusClientImpl
-        client = MilvusClientImpl()
-        client._collection = self.col
-
-        client.search_similar_insights(
-            session_id="sess-4",
-            notebook_id="nb-combo",
-            time_range_seconds=300
-        )
-
-        call_kwargs = self.col.search.call_args[1]
-        expr = call_kwargs.get("expr", "")
-        assert "session_id == 'sess-4'" in expr
-        assert "notebook_id == 'nb-combo'" in expr
-        assert "timestamp >=" in expr
-
-
-# ---------------------------------------------------------------------------
-# 3. Milvus Recorder — embedding path with the explicit OpenAI opt-in
-# ---------------------------------------------------------------------------
-
-class TestMilvusRecorderEmbedding:
+class TestEpisodicRecorderEmbedding:
     def _get_raw_fn(self):
         """Return _record_impl — the undecorated recorder logic."""
-        import app.services.milvus_recorder as recorder_mod
+        import app.services.episodic_recorder as recorder_mod
         return recorder_mod._record_impl
 
     def _call_recorder(self, env_overrides, langchain_openai_mod=None, block_sentence_transformers=False):
-        """Call the recorder's raw Python logic with a mocked milvus_client."""
-        import app.services.milvus_recorder as recorder_mod
-        import app.services.db.milvus_client as milvus_client_mod
+        """Call the recorder's raw Python logic with a mocked Layer 4 backend."""
+        import app.services.episodic_recorder as recorder_mod
 
         mock_client = MagicMock()
-        mock_client._collection = MagicMock()   # truthy — bypass connect()
-        mock_client._vector_dim  = 1536          # concrete so [0.0]*dim resolves
+        mock_client.enabled      = True
+        mock_client.vector_dim   = 1536          # concrete so [0.0]*dim resolves
 
         extra_modules = {"langchain_openai": langchain_openai_mod} if langchain_openai_mod else {}
         real_import = builtins.__import__
@@ -352,8 +241,7 @@ class TestMilvusRecorderEmbedding:
 
         with patch.dict(os.environ, env_overrides, clear=False), \
              patch.dict(sys.modules, extra_modules), \
-             patch.object(milvus_client_mod, "milvus_client", mock_client), \
-             patch.object(recorder_mod, "milvus_client", mock_client), \
+             patch.object(recorder_mod, "get_episodic_backend", return_value=mock_client), \
              import_guard:
 
             # Build and call a fresh, undecorated version of the function body
@@ -674,11 +562,11 @@ class TestMemoryPlaneCircuitBreaker:
 
 
 # ---------------------------------------------------------------------------
-# 5. Workflow node: milvus_context_id & active_mcp_servers populated
+# 5. Workflow node: episodic_context_id & active_mcp_servers populated
 # ---------------------------------------------------------------------------
 
 class TestWorkflowStateFields:
-    def test_memory_injection_node_populates_milvus_context_id(self):
+    def test_memory_injection_node_populates_episodic_context_id(self):
         from app.api.workflow import memory_injection_node
 
         with patch("app.api.workflow.retrieve_memory") as mock_rm:
@@ -696,8 +584,8 @@ class TestWorkflowStateFields:
             }
             result = memory_injection_node(state)
 
-        assert "milvus_context_id" in result, "milvus_context_id not returned by memory_injection_node"
-        assert result["milvus_context_id"], "milvus_context_id must be non-empty"
+        assert "episodic_context_id" in result, "episodic_context_id not returned by memory_injection_node"
+        assert result["episodic_context_id"], "episodic_context_id must be non-empty"
         assert "active_mcp_servers" in result
 
     def test_memory_injection_node_populates_mcp_from_env(self):
@@ -755,9 +643,7 @@ class TestProductionMemoryRuntimeConfig:
             "REDIS_URL",
             "CHROMA_STORAGE_PATH",
             "POSTGRES_URL",
-            "MILVUS_HOST",
-            "MILVUS_PORT",
-            "MILVUS_COLLECTION",
+            "MEMORY_L4_BACKEND",
             "OPENAI_API_KEY",
             "MEMORY_ALLOW_MEMORY_FALLBACKS",
         ):
@@ -771,7 +657,7 @@ class TestProductionMemoryRuntimeConfig:
         message = str(exc.value)
         assert "REDIS_URL" in message
         assert "POSTGRES_URL" in message
-        assert "MILVUS_HOST" in message
+        assert "MILVUS_HOST" not in message and "pymilvus" not in message
 
     def test_strict_mode_blocks_dev_fallbacks(self, monkeypatch):
         from app.services.memory_runtime import MemoryConfigError, ensure_fallback_allowed
@@ -779,4 +665,4 @@ class TestProductionMemoryRuntimeConfig:
         monkeypatch.setenv("MEMORY_STRICT_INFRA", "true")
 
         with pytest.raises(MemoryConfigError):
-            ensure_fallback_allowed("Layer 4 Milvus", "pymilvus is missing")
+            ensure_fallback_allowed("Layer 4", "backend package is missing")

@@ -1,9 +1,14 @@
 # Core Agent Framework Dependencies
-langchain>=0.3.27,<0.4
-langchain-groq>=0.3.8,<0.4
-langgraph>=0.6.7,<0.7
-langgraph-cli>=0.4.2,<0.5 ; python_version < "3.11"
-langgraph-cli[inmem]>=0.4.2,<0.5 ; python_version >= "3.11"
+langchain>=1.3.9,<2
+langchain-groq>=1.0,<2
+langgraph>=1.0.10,<2
+langgraph-cli>=0.4.44,<0.5 ; python_version < "3.11"
+langgraph-cli[inmem]>=0.4.44,<0.5 ; python_version >= "3.11"
+# Same 1.x move and transitive floors as the top-level requirements.txt; see its notes.
+langgraph-api>=0.15.0,<0.18 ; python_version >= "3.11"
+langgraph-checkpoint>=4.1.1
+langgraph-sdk>=0.4.4
+langchain-text-splitters>=1.1.2
 
 # Data Processing and Analysis
 pandas>=2.0.0,<3
@@ -25,7 +30,7 @@ python-multipart~=0.0.20
 httpx>=0.27
 pydantic>=2.7
 starlette>=0.37
-langchain-core>=0.3.79,<0.4  
+langchain-core>=1.2.22,<2
 redis>=5.0.4 
 
 google-cloud-container>=1.0.0
@@ -43,7 +48,7 @@ deltalake>=0.17.2        # used by Delta connector (DeltaTable)
 pyiceberg>=0.5.1         # used by Iceberg connector
 
 # --- UI / app ---
-pyarrow==16.1.0
+pyarrow==23.0.1
 kaggle
 
 
@@ -64,8 +69,8 @@ tabulate>=0.9.0
 torch>=2.0.0
 torchvision>=0.15.0
 scikit-learn>=1.3.0
-mlflow==3.14.0
-ray[ml]==2.49.2
+mlflow==3.17.2
+ray[ml]==2.56.0
 getdaft>=0.5.0,<0.6
 onnx>=1.15.0
 onnxruntime>=1.16.0
@@ -77,7 +82,6 @@ lightgbm>=4.0.0
 
 # MLOps and Experiment Management
 hydra-core>=1.3.0
-dvc>=3.0.0
 kedro>=0.19.0
 
 # Database and Cloud Storage
@@ -90,11 +94,11 @@ celery-redbeat==2.4.2
 azure-storage-blob
 supabase>=2.0.0
 
-cryptography>=42.0.0
+cryptography>=50.0.0
 
 
 # GCS streaming (register-existing-storage fast path)
-gcsfs==2025.9.0
+gcsfs==2026.6.0
 
 #data transfer
 sentence_transformers>=3.2.1
@@ -109,9 +113,9 @@ sqlalchemy
 PyJWT>=2.8.0
 
 #data transfer agent
-langchain_anthropic>=0.3.21,<0.4
-# urllib3 / chardet must be compatible with requests
-urllib3>=1.21.1,<2.0
+langchain_anthropic>=1.4.6,<2
+# urllib3 2.x: see the note in the top-level requirements.txt
+urllib3>=2.8.0
 chardet>=3.0.2,<5
 psutil>=5.9.0              # for memory stats in test scripts
-s3fs==2025.9.0
+s3fs==2026.6.0

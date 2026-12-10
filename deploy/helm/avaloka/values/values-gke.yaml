@@ -124,4 +124,7 @@ mlflow:
 
 resources:
   requests:
+    # 3Gi at the chart's 250m CPU is 1:12, outside Autopilot's 1:6.5 ceiling, which
+    # raises the CPU request to 0.46 anyway. Say so here, and stay inside the ratio.
+    cpu: 470m
     memory: 3Gi

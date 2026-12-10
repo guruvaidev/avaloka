@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 from app.agents.mta_v2.gcp.get_k8s_api import get_k8s_api
 from app.agents.mta_v2.gcp.namespace import create_namespace
 from app.agents.mta_v2.gcp.create_ray_cluster import create_ray_cluster
+from app.agents.mta_v2.gcp import cluster_guard
 from app.agents.mta_v2.gcp.get_ray_head_svc import get_ray_head_svc
 from app.agents.mta_v2.gcp.get_ray_dashboard_url import get_ray_dashboard_url
 from app.agents.mta_v2.gcp.wait_for_ray_job_completion import wait_for_ray_job_completion
@@ -18,8 +19,9 @@ from app.agents.mta_v2.gcp.clean_up import delete_ray_cluster
 from app.agents.mta_v2.failure_diagnostics import build_training_failure
 from app.agents.pii_agent import MissingPIIKey, PII_KEY_ENV
 from app.agents.mta_v2.schema import TrainingPlan, TrainingResult
-from app.core import cloud_config
+from app.core import cloud_config, image_check
 from app.core.scheduled_run_context import notify_ray_job_submitted
+from app.core.thirdparty_optout import disable_thirdparty_telemetry
 
 load_dotenv()
 
@@ -132,6 +134,8 @@ class RayTrainer:
         cpu_per_worker = ray_cfg.get("cpu_per_worker", 4)
         num_workers = ray_cfg.get("num_workers", 4)
         job_env = {
+            # Third-party usage beacons off in the job, as in this process.
+            **disable_thirdparty_telemetry(),
             "CPUS_PER_WORKER": str(cpu_per_worker),
             "NUM_WORKERS": str(num_workers),
             "MIN_WORKERS": str(ray_cfg.get("min_workers", 1)),
@@ -216,6 +220,13 @@ class RayTrainer:
         delay_s : int
             Seconds to wait before deleting. Defaults to 30 minutes.
         """
+        try:
+            # The thread below dies with this process; the expiry on the object does
+            # not, so the reaper still collects the cluster after a restart.
+            cluster_guard.mark_expiry(api_client, self.namespace, RAY_GKE_CLUSTER_NAME, after_s=delay_s + 300)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Could not stamp an expiry on Ray cluster '%s': %s", RAY_GKE_CLUSTER_NAME, exc)
+
         def _delete():
             time.sleep(delay_s)
             try:
@@ -404,20 +415,27 @@ class RayTrainer:
                         "per-job Ray clusters are disabled. Deploy the shared RayCluster "
                         "(deploy/helm/ray/raycluster.yaml) or set AVALOKA_ALLOW_LEGACY_RAY_CLUSTER=1."
                     )
-                owns_cluster = True
                 gcp_sa_json = self._read_gcp_sa_json()
+                # Fail before anything is created: a tag that is not in the registry
+                # would otherwise become a cluster that backs off (and bills) for weeks.
+                training_image = ray_training_docker_uri()
+                image_check.require(training_image, setting="RAY_TRAINING_DOCKER_URI")
                 api_client = get_k8s_api(
                     RAY_GKE_CLUSTER_NAME,
                     ray_gcp_project_id(),
                     RAY_GKE_CLUSTER_LOCATION,
                 )
+                cluster_guard.enforce_caps(api_client, self.user_id)
+                owns_cluster = True
                 create_namespace(api_client, self.namespace)
                 logger.info("Created namespace '%s'.", self.namespace)
+                stamp = cluster_guard.stamp(self.user_id, self.task_id)
                 create_ray_cluster(
                     api_client,
                     RAY_GKE_CLUSTER_NAME,
                     namespace=self.namespace,
-                    docker_image=ray_training_docker_uri(),
+                    docker_image=training_image,
+                    **stamp,
                     worker_replicas=num_workers,
                     worker_resources={
                         "requests": {"cpu": str(cpu_per_worker), "memory": memory_per_worker},

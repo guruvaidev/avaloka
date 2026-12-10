@@ -4,7 +4,7 @@
 Responsibilities:
   * build the avaloka + ray images and (for local kind) side-load them;
   * ``helm upgrade --install`` the avaloka chart (connect-or-provision Ray wiring);
-  * optionally install data-stack dependencies (postgres/kafka/milvus/neo4j/
+  * optionally install data-stack dependencies (postgres/kafka/neo4j/
     opensearch) from ``manifests/helm-values`` — all opt-in, disabled by default.
 """
 from __future__ import annotations
@@ -45,7 +45,6 @@ AVALOKA_IMAGE = UI_IMAGE
 DATA_STACK = {
     "postgres": ("bitnami", "https://charts.bitnami.com/bitnami", "bitnami/postgresql", "avaloka-postgres"),
     "kafka": ("bitnami", "https://charts.bitnami.com/bitnami", "bitnami/kafka", "avaloka-kafka"),
-    "milvus": ("milvus", "https://zilliztech.github.io/milvus-helm/", "milvus/milvus", "avaloka-milvus"),
     "neo4j": ("neo4j", "https://helm.neo4j.com/neo4j", "neo4j/neo4j", "avaloka-neo4j"),
     "opensearch": ("opensearch", "https://opensearch-project.github.io/helm-charts/", "opensearch/opensearch", "avaloka-opensearch"),
 }

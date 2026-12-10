@@ -1,6 +1,6 @@
 --extra-index-url https://download.pytorch.org/whl/cpu
 
-ray[train,data]==2.49.2
+ray[train,data]==2.56.0
 # Floor, not equality -- see the note in the inference image requirements.
 # The +cpu local version comes from the PyTorch CPU index this file is
 # installed against, so it does not need naming here.
@@ -9,6 +9,18 @@ scikit-learn>=1.4.0
 numpy>=1.26.0
 fsspec>=2024.2.0
 gcsfs>=2024.2.0
+# The chart's default object store is S3-compatible (SeaweedFS; STORAGE_BACKEND=s3),
+# and the training job reads its dataset with pandas/fsspec over s3://. Without
+# s3fs the first live training on KubeRay (2026-11-28) died at
+# "[Data] Loading from s3://..." with "ImportError: Install s3fs to access S3".
+# Same pin as requirements.txt and the analysis RayJob's runtime env. s3fs brings
+# aiobotocore, which raises botocore past what the base image's boto3 allows
+# (pip check: "boto3 1.29.7 has requirement botocore<1.33.0"); pin the three the
+# way requirements.txt does so the set stays consistent.
+s3fs==2026.6.0
+aiobotocore==2.26.0
+boto3==1.41.5
+botocore==1.41.5
 google-cloud-storage>=2.14.0
 google-auth>=2.27.0
 sqlalchemy>=2.0.0
@@ -19,4 +31,4 @@ pandas>=2.2.0,<3
 onnxruntime>=1.17.0
 onnx>=1.17.0
 onnxscript>=0.3.0
-mlflow==3.14.0
+mlflow==3.17.2

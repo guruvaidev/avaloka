@@ -380,7 +380,7 @@ if prompt := st.chat_input("Describe your ETL job..."):
         # Layer 1 & 4 (Domain & Time-Series Vector contexts)
         memory_hints = final_state.get("memory_hints", [])
         if memory_hints:
-            st.write("##### 📡 Layer 1 & 4 Insights (Redis Domain / Milvus Time-Series)")
+            st.write("##### 📡 Layer 1 & 4 Insights (Redis Domain / Episodic Time-Series)")
             for hint in memory_hints:
                 st.info(hint)
         else:

@@ -49,7 +49,7 @@ def _orchestrator(llm=None, ready: bool = True) -> MemoryOrchestrator:
     orch.redis.search_schema_semantically.return_value = None
     orch.redis.get_json.return_value = None
     orch.chroma.get_user_signature.return_value = None
-    orch.milvus.search_similar_insights.return_value = []
+    orch.episodic.search_similar_insights.return_value = []
     orch._embed = MagicMock(return_value=[0.0] * 8)
     return orch
 
@@ -107,7 +107,7 @@ def test_a_failing_stage_marks_only_its_own_store_for_reconnect():
     orch._retrieve_memory_internal(QUERY, session_id="s-mark")
 
     assert orch._store_ready == {
-        "postgres": True, "redis": True, "chroma": False, "milvus": True,
+        "postgres": True, "redis": True, "chroma": False, "episodic": True,
     }
 
 
@@ -115,7 +115,7 @@ def test_a_slow_stage_is_skipped_and_the_rest_is_kept(monkeypatch):
     monkeypatch.setattr(mp, "_STAGE_TIMEOUT", 0.1)
     orch = _orchestrator()
     orch.redis.search_schema_semantically.return_value = DOMAIN
-    orch.milvus.search_similar_insights.side_effect = lambda *a, **k: time.sleep(1.0) or []
+    orch.episodic.search_similar_insights.side_effect = lambda *a, **k: time.sleep(1.0) or []
 
     start = time.monotonic()
     out = orch._retrieve_memory_internal(QUERY, session_id="s-slow", dataset_id=DATASET)
@@ -152,7 +152,7 @@ def test_a_hung_store_holds_one_thread_not_one_per_request(monkeypatch):
     release = threading.Event()
     orch = _orchestrator()
     orch.redis.search_schema_semantically.return_value = DOMAIN
-    orch.milvus.search_similar_insights.side_effect = lambda *a, **k: release.wait(20) and []
+    orch.episodic.search_similar_insights.side_effect = lambda *a, **k: release.wait(20) and []
 
     try:
         orch._retrieve_memory_internal(QUERY, session_id="s-leak", dataset_id=DATASET)
@@ -161,7 +161,7 @@ def test_a_hung_store_holds_one_thread_not_one_per_request(monkeypatch):
             out = orch._retrieve_memory_internal(QUERY, session_id="s-leak", dataset_id=DATASET)
             assert out["memory_hints"] == [f"Domain insight: {DOMAIN}"]
         later = time.monotonic() - start
-        calls = orch.milvus.search_similar_insights.call_count
+        calls = orch.episodic.search_similar_insights.call_count
         assert calls == 1, f"{calls} threads parked on one hung store"
         assert later < 2 * mp._STAGE_TIMEOUT, f"three later requests waited {later:.2f}s on a store known to be hung"
     finally:
@@ -170,8 +170,8 @@ def test_a_hung_store_holds_one_thread_not_one_per_request(monkeypatch):
     for t in threading.enumerate():
         if t.name == "memory-stage":
             t.join(5)
-    orch.milvus.search_similar_insights.side_effect = None
-    orch.milvus.search_similar_insights.return_value = [{"content": "back"}]
+    orch.episodic.search_similar_insights.side_effect = None
+    orch.episodic.search_similar_insights.return_value = [{"content": "back"}]
     out = orch._retrieve_memory_internal(QUERY, session_id="s-leak", dataset_id=DATASET)
     assert "back" in out["memory_hints"], "the stage must run again once the hung call has returned"
 
@@ -189,14 +189,14 @@ def test_connections_are_opened_once_per_process_not_once_per_request():
 def test_connect_does_not_queue_behind_a_connection_already_in_progress():
     """A hung warm-up used to hold one lock and stall every request's connect."""
     orch = _orchestrator(ready=False)
-    orch._store_locks["milvus"].acquire()
+    orch._store_locks["episodic"].acquire()
     try:
         start = time.monotonic()
-        assert orch._connect_store("milvus") is False
+        assert orch._connect_store("episodic") is False
         assert time.monotonic() - start < 0.5
     finally:
-        orch._store_locks["milvus"].release()
-    orch.milvus.connect.assert_not_called()
+        orch._store_locks["episodic"].release()
+    orch.episodic.connect.assert_not_called()
 
 
 def test_the_query_is_embedded_once_for_every_scope_it_reads():
@@ -206,20 +206,20 @@ def test_the_query_is_embedded_once_for_every_scope_it_reads():
         QUERY, session_id="s-embed", state={"user_id": "user-7"},
     )
 
-    assert orch.milvus.search_similar_insights.call_count == 2, (
+    assert orch.episodic.search_similar_insights.call_count == 2, (
         "expected the thread's read and the user's preference read (no dataset known)"
     )
     assert orch._embed.call_count == 1
 
 
-def test_the_query_is_not_embedded_when_milvus_is_not_connected():
+def test_the_query_is_not_embedded_when_episodic_is_not_connected():
     orch = _orchestrator(ready=False)
-    orch.milvus.connect.side_effect = RuntimeError("milvus down")
+    orch.episodic.connect.side_effect = RuntimeError("layer 4 down")
 
     orch._retrieve_memory_internal(QUERY, session_id="s-noembed")
 
     orch._embed.assert_not_called()
-    orch.milvus.search_similar_insights.assert_not_called()
+    orch.episodic.search_similar_insights.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
@@ -257,7 +257,7 @@ def test_a_hint_learned_in_the_background_reaches_the_next_turn():
     orch._retrieve_memory_internal(QUERY, session_id="s-next")
     _wait_for_learning()
     # Checked before the second turn, which starts a learning thread of its own.
-    orch.milvus.insert_insight.assert_called_once()
+    orch.episodic.insert_insight.assert_called_once()
     # A style preference, so filed under the user's preference key (with no
     # user, the session stands in for one).
     orch.chroma.update_user_signature.assert_called_once_with("s-next#pref", "prefers polars")
@@ -461,7 +461,7 @@ def _three_hung_stages(monkeypatch, breaker: float, session: str) -> dict:
 
     orch.postgres.check_artifact_exists.side_effect = hang
     orch.redis.search_schema_semantically.side_effect = hang
-    orch.milvus.search_similar_insights.side_effect = hang
+    orch.episodic.search_similar_insights.side_effect = hang
     return orch.retrieve_memory(QUERY, session_id=session)
 
 
@@ -532,7 +532,7 @@ def test_memory_is_available_when_one_store_answers():
     """The other side of M3: one store down is a degraded turn, not an outage."""
     orch = _orchestrator(llm=object(), ready=False)
     orch._extract_context_with_llm = lambda query, past: {}
-    for name in ("postgres", "chroma", "milvus"):
+    for name in ("postgres", "chroma", "episodic"):
         getattr(orch, name).connect.side_effect = RuntimeError(f"{name} down")
 
     out = orch._retrieve_memory_internal(QUERY, session_id="s-one-up")
@@ -599,7 +599,7 @@ def test_however_many_stores_hang_retrieval_returns_inside_the_breaker(monkeypat
     orch.postgres.check_artifact_exists.side_effect = hang
     orch.redis.search_schema_semantically.side_effect = hang
     orch.chroma.get_user_signature.side_effect = hang
-    orch.milvus.search_similar_insights.side_effect = hang
+    orch.episodic.search_similar_insights.side_effect = hang
     hung_stages = 4
     assert hung_stages * mp._STAGE_TIMEOUT > breaker, "precondition: the stages alone outlast the breaker"
 

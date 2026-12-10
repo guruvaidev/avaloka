@@ -76,10 +76,22 @@ rules:
   {{- if dig "rayJobs" true (.Values.celery.rbac | default dict) }}
   # Scheduled Ray jobs in KubeRay mode (app/infra/ray_job_runner.py): kubectl
   # apply of a code ConfigMap + RayJob, status polling, submitter logs, and
-  # deleting the ConfigMap afterwards.
+  # deleting the ConfigMap afterwards. Training RayJobs on the shared cluster
+  # (app/infra/ray_training_job.py) are created and followed the same way, and
+  # deleted on cancel and by the hourly reaper (app/infra/ray_reaper.py).
   - apiGroups: ["ray.io"]
     resources: ["rayjobs"]
-    verbs: ["get", "list", "watch", "create", "patch"]
+    verbs: ["get", "list", "watch", "create", "patch", "delete"]
+  # The shared RayCluster itself: the worker reads it before every training
+  # submission (ray_reaper.ensure_shared_cluster), re-applies
+  # deploy/helm/ray/raycluster.yaml when it is missing (ray_manager.apply_ray_cluster:
+  # kubectl apply = get + create/patch), and the idle reaper
+  # (reap_idle_ray_cluster, every RAY_IDLE_TEARDOWN_S) scales its workers to
+  # zero or deletes it. Without this grant every training submission failed
+  # with 403 "cannot list resource rayclusters" (first live run, 2026-11-28).
+  - apiGroups: ["ray.io"]
+    resources: ["rayclusters"]
+    verbs: ["get", "list", "watch", "create", "patch", "delete"]
   - apiGroups: [""]
     resources: ["configmaps"]
     verbs: ["get", "create", "patch", "delete"]

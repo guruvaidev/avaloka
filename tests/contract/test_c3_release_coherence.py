@@ -233,7 +233,7 @@ _INFRA_SIGNALS: Dict[str, re.Pattern] = {
         r"(?:localhost|127\.0\.0\.1):(?:5432|3306|6379|19530|8080|8081|9092|27017)"
     ),
     "real-vector-db-client": re.compile(
-        r"^\s*from\s+app\.services\.db\.milvus_client\b|MilvusClient\s*\(|chromadb\.HttpClient\s*\(", re.M
+        r"chromadb\.HttpClient\s*\(", re.M
     ),
     "gke-job-launch": re.compile(r"launch_gke_pipeline\s*\("),
 }
@@ -241,7 +241,6 @@ _INFRA_SIGNALS: Dict[str, re.Pattern] = {
 _KNOWN_UNMARKED_INFRA_TESTS: Tuple[str, ...] = (
     "tests/infra/test_eks_deployment.py",
     "tests/test_mcp_server_integration.py",
-    "tests/test_youtube_e2e.py",
 )
 
 
@@ -702,7 +701,6 @@ def test_hermetic_marker_audit_detector_flags_known_offenders(offender: str) -> 
         "DEFECT MARKER-AUDIT (P0): infrastructure-touching tests carry no marker, so "
         "-m 'not cluster and not cloud and not integration' does not deselect them and the plan's "
         "'hermetic suite green' entry criterion is unenforceable. Known offenders: "
-        "tests/test_youtube_e2e.py (real LLM/Milvus), "
         "tests/infra/test_eks_deployment.py (boto3 + load_dotenv of the root .env), "
         "tests/test_mcp_server_integration.py (live services on localhost:5432/8080/8081). "
         "Remove this xfail when fixed."

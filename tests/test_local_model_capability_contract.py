@@ -26,7 +26,7 @@ Two kinds of test here:
            CI job. The reasoning-kwarg test below is the one that found a real
            defect: the planner selects `reasoning_effort` from its PRIMARY model
            and `with_fallbacks` forwards the same kwargs to the backup, so a
-           local Gemma or Qwen was being handed a gpt-oss-only parameter.
+           local Gemma or Granite was being handed a gpt-oss-only parameter.
 
   LIVE     probes an actual endpoint, skipped unless INFERENCE_LOCAL_BASE_URL is
            set. These check what the SERVER does.
@@ -35,7 +35,7 @@ Running the live half::
 
     kubectl port-forward -n avaloka svc/avaloka-local-llm 11434:11434 &
     set INFERENCE_LOCAL_BASE_URL=http://localhost:11434/v1
-    set INFERENCE_LOCAL_MODEL_LARGE=qwen3.8:27b
+    set INFERENCE_LOCAL_MODEL_LARGE=granite4:3b
     pytest tests/test_local_model_capability_contract.py -v
 
 A skipped live half is not a pass. It means nothing has verified the model, and
@@ -72,9 +72,8 @@ class _Recorder:
 
 @pytest.mark.parametrize(
     "backup_model",
-    ["qwen3.8:27b", "gemma3:27b", "qwen2.5:3b-instruct",
-     "qwen3:4b-instruct-2507-q4_K_M"],
-    ids=["qwen-27b", "gemma-27b", "qwen-3b", "qwen3-4b-default"],
+    ["granite4:3b", "gemma3:27b", "gemma3:4b"],
+    ids=["granite-3b-fallback", "gemma-27b", "gemma-4b"],
 )
 def test_gpt_oss_reasoning_kwargs_never_reach_a_local_model(backup_model):
     """A local model must not be handed `reasoning_effort`.
@@ -86,7 +85,7 @@ def test_gpt_oss_reasoning_kwargs_never_reach_a_local_model(backup_model):
 
     `with_fallbacks` then hands the fallback the same kwargs the primary was
     called with. Nothing in that path reconsiders the decision, so a chain
-    ending at Qwen or Gemma forwards a parameter those models do not know --
+    ending at Granite or Gemma forwards a parameter those models do not know --
     and the failover dies at the exact moment it existed to save the turn.
     """
     from app.core.model_fallback import _OpenRouterCompat
@@ -124,13 +123,12 @@ def test_every_local_model_is_declared_non_reasoning():
     """`supports_reasoning` gates the kwargs at the build_agent_llm seam too."""
     from app.core.agent_llm import supports_reasoning
 
-    for model in ("qwen3.8:27b", "gemma3:27b", "qwen2.5:3b-instruct",
-                  "qwen3:4b-instruct-2507-q4_K_M",
-                  "gemma-3-27b-it", "llama3.1:8b"):
+    for model in ("granite4:3b", "gemma3:27b", "gemma-3-27b-it", "llama3.1:8b"):
         assert not supports_reasoning(model), (
             f"{model} is treated as gpt-oss-compatible; reasoning kwargs would be sent"
         )
     assert supports_reasoning("openai/gpt-oss-120b")
+    assert supports_reasoning("gpt-oss:20b")   # the local tag, which has no vendor prefix
 
 
 # ---------------------------------------------------------------------------

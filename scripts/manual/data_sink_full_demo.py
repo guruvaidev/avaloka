@@ -11,6 +11,7 @@ Step 7: checking if the output is correct
 '''
 
 from pathlib import Path
+import app  # noqa: F401  third-party usage beacons off before daft
 import daft
 import os
 

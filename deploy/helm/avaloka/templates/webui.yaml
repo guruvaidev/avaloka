@@ -42,6 +42,10 @@ spec:
             # 127.0.0.1:8010, which nothing listens on here.
             - name: API_BASE
               value: {{ .Values.webui.apiBase | default (printf "http://%s.%s.svc.cluster.local:9000" (include "avaloka.fullname" .) .Release.Namespace) | quote }}
+            # Published into the page for the copyable API snippets, so it must
+            # be an address users can call -- never the in-cluster one above.
+            - name: PUBLIC_API_BASE
+              value: {{ .Values.webui.publicApiBase | default "" | quote }}
             # Browser-reachable Supabase (in-cluster NodePort when supabase.enabled,
             # else the explicit URL). The supabase-js client talks to it directly.
             - name: SUPABASE_URL
@@ -60,6 +64,11 @@ spec:
               value: {{ include "avaloka.webuiMcpApiBase" . | quote }}
             - name: MCP_TOOL_BASE
               value: {{ include "avaloka.webuiMcpToolBase" . | quote }}
+            # Used when MCP_TOOL_BASE is empty: the MCP server the API calls. A
+            # separate name so that a UI image older than this chart, which
+            # would publish MCP_TOOL_BASE into the page, never reads it.
+            - name: MCP_TOOL_BASE_DEFAULT
+              value: {{ include "avaloka.mcpServerUrl" . | quote }}
             # Payment provider credentials (SSR webhook/billing handlers).
             # Supplied at deploy time via --set-string secrets.*; empty by default.
             - name: STRIPE_TEST_API_KEY

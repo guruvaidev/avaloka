@@ -460,7 +460,7 @@ losing uploaded datasets and trained models, not just a cache.
 
 ## Optional data stack
 
-Postgres/Kafka/Milvus/Neo4j/OpenSearch are opt-in (disabled by default). A minimal
+Postgres/Kafka/Neo4j/OpenSearch are opt-in (disabled by default). A minimal
 postgres example is wired up:
 
 ```bash

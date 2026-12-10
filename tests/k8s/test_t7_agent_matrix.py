@@ -905,7 +905,7 @@ def test_t7e_route_in_openapi(method, path):
 CORE_MODULES = ["agent_llm", "cache", "celery_app", "log_utils", "model_config",
                 "model_fallback", "settings", "storage", "task_metadata"]
 SERVICE_MODULES = ["embedding_utils", "mcp_cache_loader", "memory_plane", "memory_runtime",
-                   "milvus_recorder", "persistence_service", "session_service", "storage_service"]
+                   "episodic_recorder", "persistence_service", "session_service", "storage_service"]
 INFRA_MODULES = ["cloud_provisioner", "cluster_bootstrap", "deploy_stack", "install_k8s",
                  "k8s_invoker", "k8s_secrets", "ray_job_runner", "ray_manager",
                  "rayjob_renderer", "rayjob_submitter", "workflow"]

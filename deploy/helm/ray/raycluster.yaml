@@ -9,12 +9,12 @@ metadata:
   labels:
     app.kubernetes.io/part-of: avaloka
 spec:
-  rayVersion: "2.49.2"
+  rayVersion: "2.56.0"
   enableInTreeAutoscaling: true
   # Keep the autoscaler sidecar small so head+sidecar fit on modest nodes.
   autoscalerOptions:
     resources:
-      requests: { cpu: "150m", memory: "256Mi" }
+      requests: { cpu: "50m", memory: "256Mi" }
       limits: { cpu: "300m", memory: "512Mi" }
   headGroupSpec:
     rayStartParams:
@@ -43,6 +43,31 @@ spec:
             # driver, which Ray runs on the head. A job's own connection keys
             # reach it per job (app/infra/ray_job_runner.py), not through the pod.
             env:
+              # Third-party usage beacons off (app/core/thirdparty_optout.py).
+              - name: DO_NOT_TRACK
+                value: "true"
+              - name: SCARF_NO_ANALYTICS
+                value: "true"
+              - name: ORT_DISABLE_TELEMETRY
+                value: "1"
+              - name: ANONYMIZED_TELEMETRY
+                value: "False"
+              - name: MLFLOW_DISABLE_TELEMETRY
+                value: "true"
+              - name: HF_HUB_DISABLE_TELEMETRY
+                value: "1"
+              - name: DVC_NO_ANALYTICS
+                value: "1"
+              - name: RAY_USAGE_STATS_ENABLED
+                value: "0"
+              - name: RAY_USAGE_STATS_REPORT_URL
+                value: "http://127.0.0.1:9/"
+              - name: STREAMLIT_BROWSER_GATHER_USAGE_STATS
+                value: "false"
+              - name: LANGGRAPH_CLI_NO_ANALYTICS
+                value: "1"
+              - name: LANGGRAPH_NO_VERSION_CHECK
+                value: "true"
               - name: AWS_ACCESS_KEY_ID
                 valueFrom:
                   secretKeyRef: { name: avaloka-secrets, key: AWS_ACCESS_KEY_ID, optional: true }
@@ -104,6 +129,31 @@ spec:
               # Named keys only, as on the head: the object-store keys. The PII
               # key reaches the workers as a task argument from the driver.
               env:
+                # Third-party usage beacons off (app/core/thirdparty_optout.py).
+                - name: DO_NOT_TRACK
+                  value: "true"
+                - name: SCARF_NO_ANALYTICS
+                  value: "true"
+                - name: ORT_DISABLE_TELEMETRY
+                  value: "1"
+                - name: ANONYMIZED_TELEMETRY
+                  value: "False"
+                - name: MLFLOW_DISABLE_TELEMETRY
+                  value: "true"
+                - name: HF_HUB_DISABLE_TELEMETRY
+                  value: "1"
+                - name: DVC_NO_ANALYTICS
+                  value: "1"
+                - name: RAY_USAGE_STATS_ENABLED
+                  value: "0"
+                - name: RAY_USAGE_STATS_REPORT_URL
+                  value: "http://127.0.0.1:9/"
+                - name: STREAMLIT_BROWSER_GATHER_USAGE_STATS
+                  value: "false"
+                - name: LANGGRAPH_CLI_NO_ANALYTICS
+                  value: "1"
+                - name: LANGGRAPH_NO_VERSION_CHECK
+                  value: "true"
                 - name: AWS_ACCESS_KEY_ID
                   valueFrom:
                     secretKeyRef: { name: avaloka-secrets, key: AWS_ACCESS_KEY_ID, optional: true }

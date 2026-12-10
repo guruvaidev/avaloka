@@ -474,3 +474,42 @@ def test_c8_17_an_optional_row_may_be_absent_but_not_miscounted(source_repo, tmp
     run = _run_generator(src, {**env, "OSS_OUT_DIR": str(tmp_path / "twice")})
     assert run.returncode != 0, run.stdout
     assert "FAIL row 2: NOTES.md -- text occurs 2 times, expected 0|1" in run.stdout, run.stdout
+
+
+def test_c8_18_a_row_can_drop_a_whole_list_item(source_repo, tmp_path: Path) -> None:
+    """A backslash-n in a row is a line break, so one row removes a multi-line bullet."""
+    src, env = source_repo
+    table = "NOTES.md\t- **Gone** item\\n  that spans lines.\\n\t\n"
+    _commit_text_source(src, env, table,
+                        "# Notes\n\n- **Gone** item\n  that spans lines.\n- Kept item.\n")
+    out_dir = tmp_path / "kept"
+    run = _run_generator(src, {**env, "OSS_OUT_DIR": str(out_dir)})
+    assert run.returncode == 0, f"{run.stdout}\n{run.stderr}"
+    assert (out_dir / "NOTES.md").read_text() == "# Notes\n\n- Kept item.\n"
+
+
+def test_c8_19_the_publish_message_names_no_branch_and_no_commit(source_repo, tmp_path: Path) -> None:
+    """The squash commit is public history: no internal branch name, no source sha."""
+    src, env = source_repo
+    pub = tmp_path / "published"
+    pub.mkdir()
+    _git(pub, env, "init", "-q", "-b", "main")
+    _write(pub, "unchanged.txt", "same on both sides\n")
+    _git(pub, env, "add", "-A")
+    _git(pub, env, "commit", "-q", "-m", "published")
+    _git(src, env, "remote", "add", "github", str(pub))
+    _write(src, "VERSION", "1.0.1\n")
+    _git(src, env, "add", "-A")
+    _git(src, env, "commit", "-q", "-m", "version")
+    _git(src, env, "update-ref", "refs/remotes/origin/develop-1.6", "HEAD")
+    source_sha = _git(src, env, "rev-parse", "HEAD").strip()
+
+    publish = _run_generator(src, env, "--publish")
+    assert publish.returncode == 0, f"{publish.stdout}\n{publish.stderr}"
+    commit = re.search(r"git push github ([0-9a-f]{40}):refs/heads/main", publish.stdout).group(1)
+    message = _git(src, env, "log", "-1", "--format=%B", commit)
+
+    assert message.startswith("Sync from the internal development line (Avaloka 1.0.1)"), message
+    assert not re.search(r"develop-|release/|hotfix/|integration/", message), message
+    assert not re.search(r"\b[0-9a-f]{8,40}\b", message), message
+    assert source_sha[:8] not in message

@@ -50,6 +50,8 @@ spec:
                 --workers "$MLFLOW_WORKERS" \
                 --allowed-hosts "$MLFLOW_ALLOWED_HOSTS"
           env:
+            # The tracking server's own usage telemetry, off (thirdPartyTelemetryEnv).
+            {{- include "avaloka.thirdPartyOptoutEnv" . | nindent 12 }}
             - name: MLFLOW_BACKEND_STORE_URI
               valueFrom:
                 secretKeyRef:

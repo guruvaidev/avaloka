@@ -61,6 +61,12 @@ os.environ.setdefault("DB_ENCRYPTION_KEY", "pytest-" + _secrets.token_hex(32))
 # (app/core/provisioning.py). The suite never writes the repository's .env.
 os.environ["AVALOKA_ENV_FILE"] = os.path.join(_LINEAGE_TEST_DIR, "avaloka-test.env")
 
+# ---------------------------------------------------------------------------
+# Third-party usage beacons off for the whole test session, including a test
+# that imports daft or mlflow before anything under app/.
+# ---------------------------------------------------------------------------
+import app  # noqa: E402,F401  (app/__init__.py sets the switches)
+
 import pytest
 
 
@@ -141,6 +147,13 @@ def _no_live_ray_env(monkeypatch):
     needs DIRECT mode sets the variable itself."""
     for var in ("RAY_DASHBOARD_URL", "RAY_API_SERVER_ADDRESS", "RAY_ADDRESS"):
         monkeypatch.delenv(var, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _no_registry_lookups(monkeypatch):
+    """The image-exists preflight (app/core/image_check.py) asks a registry over the
+    network. No test may do that unless it hands the check a fake transport."""
+    monkeypatch.setenv("RAY_IMAGE_PREFLIGHT", "0")
 
 
 def _wants_integration_marker(relpath: str) -> bool:

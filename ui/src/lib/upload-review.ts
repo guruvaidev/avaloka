@@ -2,9 +2,55 @@
 export const CLEANING_DISCLOSURE = "No cleaning options are sent by this action. The backend has not supplied its cleaning rules.";
 export const CLEANING_TOOLTIP = "Starts with the uploaded dataset; no cleaning options are sent and backend cleaning rules are unavailable.";
 
+const isDigit = (c: string) => c >= "0" && c <= "9";
+const isSep = (c: string) => c === " " || c === "_" || c === "-";
+const isSpace = (c: string) => /\s/.test(c);
+
+/** Start of the separators before a trailing "copy" in name[0, end), or -1 when there is none. */
+function copyWordStart(name: string, end: number): number {
+  if (end < 5 || name.slice(end - 4, end) !== "copy") return -1;
+  let j = end - 4;
+  while (j > 0 && isSep(name[j - 1])) j--;
+  return j === end - 4 ? -1 : j;
+}
+
+/** Start of one trailing duplicate marker in name[0, end) -- "(2)", "__2", " copy", "_copy-2" -- or end when there is none. */
+function copyMarkerStart(name: string, end: number): number {
+  let i = end;
+  if (i > 0 && name[i - 1] === ")") {
+    let j = i - 1, digits = 0;
+    while (j > 0 && isDigit(name[j - 1])) { j--; digits++; }
+    if (digits && j > 0 && name[j - 1] === "(") {
+      j--;
+      while (j > 0 && isSpace(name[j - 1])) j--;
+      return j;
+    }
+  }
+  let digits = 0;
+  while (i > 0 && isDigit(name[i - 1])) { i--; digits++; }
+  if (digits) {
+    let j = i, unders = 0;
+    while (j > 0 && name[j - 1] === "_") { j--; unders++; }
+    if (unders >= 2) return j;
+    while (i > 0 && isSep(name[i - 1])) i--;
+    const c = copyWordStart(name, i);
+    if (c >= 0) return c;
+  }
+  const c = copyWordStart(name, end);
+  return c >= 0 ? c : end;
+}
+
+/** Strips every trailing duplicate marker: "sales (2)", "sales__2", "sales copy", "sales - copy 3".
+ *  A scan from the end, not a regex: the former /(?:\s*\(\d+\)|__+\d+|[ _-]+copy(?:[ _-]*\d+)?)+$/
+ *  doubled its work per repeat of "__0 copy" and hung the tab at ~30 repeats (CodeQL js/redos). */
+export function stripCopyMarkers(name: string): string {
+  let end = name.length;
+  for (let start = copyMarkerStart(name, end); start < end; start = copyMarkerStart(name, end)) end = start;
+  return name.slice(0, end);
+}
+
 export function readableDatasetName(filename: string): string {
-  return filename.replace(/\.(csv|xlsx?|json)$/i, "")
-    .replace(/(?:\s*\(\d+\)|__+\d+|[ _-]+copy(?:[ _-]*\d+)?)+$/, "")
+  return stripCopyMarkers(filename.replace(/\.(csv|xlsx?|json)$/i, ""))
     .replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim()
     .split(" ").map((word) => /^(AI|SQL|API|USA|UK)$/i.test(word) ? word.toUpperCase() : /^youtube$/i.test(word) ? "YouTube" : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()).join(" ")
     .slice(0, 80) || "Dataset";

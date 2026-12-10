@@ -186,7 +186,6 @@ test_plan.md
 
 # Debug scripts belong under scripts/, reading keys from the environment.
 /test.py
-/test_milvus_integration.py
 
 # Default output directories created by the avaloka CLI.
 /avaloka-analysis/

@@ -20,7 +20,9 @@
 #   MCP_API_KEY                      – Auth token sent to the MCP server
 #   REDIS_SCHEMA_TTL                 – TTL (s) used when hot-loading schema into Redis
 #                                      (default: 86400)
-#   MILVUS_TOP_K                     – Episodic memory top-k for similarity search
+#   MEMORY_L4_BACKEND                – Layer 4 episodic store: "none" (default) or a
+#                                      backend registered in db/episodic_backend.py
+#   MEMORY_L4_TOP_K                  – Episodic memory top-k for similarity search
 #                                      (default: 5)
 #   MEMORY_BACKGROUND_LEARNING       – "0" turns off the per-turn LLM learner (kill
 #                                      switch; retrieval keeps working). Default: on.
@@ -45,7 +47,7 @@
 #   * Every stage shared one 20s breaker, so one hung store discarded everything
 #     and the log never said which -> now each stage has its own timeout and is
 #     skipped on its own; "[memory] retrieval Xs stages={...}" logs every turn.
-#   * LLM extraction + Milvus/Chroma writes ran inside the request -> now a
+#   * LLM extraction + Layer 4/Chroma writes ran inside the request -> now a
 #     background thread. This is a contract, not only a speed-up: what the LLM
 #     learns from a query reaches the planner on the NEXT turn of that session
 #     (as session history), never the turn that produced it. The planner
@@ -114,7 +116,7 @@ _MCP_FALLBACK_URL         = (
     or "http://localhost:8080/sse"
 )
 _REDIS_SCHEMA_TTL         = int(os.environ.get("REDIS_SCHEMA_TTL", "86400"))
-_MILVUS_TOP_K             = int(os.environ.get("MILVUS_TOP_K", "5"))
+_L4_TOP_K                 = int(os.environ.get("MEMORY_L4_TOP_K", "5"))
 # Durable context-memory TTL (Redis write-through of session hints/preferences).
 # Defaults to the session lifetime (7 days) so a remembered preference lives at
 # least as long as the session it belongs to.
@@ -365,7 +367,7 @@ if memory_llm is None:
 class MemoryOrchestrator:
     """
     Orchestrates memory storage and retrieval for the Avaloka ETL workflow
-    across four persistent tiers: Redis (L1), ChromaDB (L2), Postgres (L3), Milvus (L4).
+    across four persistent tiers: Redis (L1), ChromaDB (L2), Postgres (L3), and an optional episodic backend (L4, off by default).
     """
 
     # Simple list of past queries for LLM context, since this doesn't strictly
@@ -411,12 +413,12 @@ class MemoryOrchestrator:
         from app.services.db.redis_client import redis_client
         from app.services.db.chroma_client import chroma_client
         from app.services.db.postgres_client import postgres_client
-        from app.services.db.milvus_client import milvus_client
+        from app.services.db.episodic_backend import get_episodic_backend
 
         self.redis = redis_client
         self.chroma = chroma_client
         self.postgres = postgres_client
-        self.milvus = milvus_client
+        self.episodic = get_episodic_backend()
 
         self._init_runtime_state()
 
@@ -428,9 +430,9 @@ class MemoryOrchestrator:
         rather than copying the fields, so adding one here cannot strand them.
         """
         # Connect once per process, not once per request -- and each store on
-        # its own. One store that hangs on connect (Milvus collection.load())
+        # its own. One store that hangs on connect (a Layer 4 store loading its index)
         # must not block the other three: before, warm-up held a single lock
-        # while Milvus hung, so every request's "connect" stage waited 5s and
+        # while one store hung, so every request's "connect" stage waited 5s and
         # Redis/Chroma/Postgres were treated as down too.
         self._store_ready: Dict[str, bool] = {n: False for n in self._STORES}
         self._store_locks: Dict[str, threading.Lock] = {n: threading.Lock() for n in self._STORES}
@@ -443,18 +445,20 @@ class MemoryOrchestrator:
     # Connections and warm-up
     # ------------------------------------------------------------------
 
-    _STORES = ("postgres", "redis", "chroma", "milvus")
+    _STORES = ("postgres", "redis", "chroma", "episodic")
     # Which store each retrieval stage reads, so a failing stage marks only
     # that store for reconnect. "mcp_schema" is deliberately absent: the MCP
     # server failing says nothing about Redis.
     _STAGE_STORE = {"hydrate": "redis", "artifact": "postgres", "schema_cache": "redis",
-                    "signature": "chroma", "milvus": "milvus"}
+                    "signature": "chroma", "episodic": "episodic"}
 
     def _connect_store(self, name: str) -> bool:
         """Connect one store if needed. Never waits on another thread that is
         already connecting it (e.g. a slow warm-up): returns False instead."""
         if self._store_ready.get(name):
             return True
+        if name == "episodic" and not self._episodic_enabled():
+            return False
         lock = self._store_locks[name]
         if not lock.acquire(blocking=False):
             return False
@@ -472,10 +476,16 @@ class MemoryOrchestrator:
         finally:
             lock.release()
 
+    def _episodic_enabled(self) -> bool:
+        """False when no Layer 4 backend is configured (MEMORY_L4_BACKEND=none):
+        the tier is skipped outright, which is a choice, not a store being down."""
+        return bool(getattr(self.episodic, "enabled", True))
+
     def _connect_all(self, timeout: float) -> Dict[str, bool]:
         """Connect every store in parallel, each bounded by `timeout`.
         A store still connecting when the time is up is simply not ready yet."""
-        pending = [n for n in self._STORES if not self._store_ready.get(n)]
+        pending = [n for n in self._STORES if not self._store_ready.get(n)
+                   and (n != "episodic" or self._episodic_enabled())]
         threads = []
         for name in pending:
             threads.append(_spawn(self._connect_store, f"memory-connect-{name}", (name,)))
@@ -499,7 +509,8 @@ class MemoryOrchestrator:
         start = time.monotonic()
         emb = _spawn(self._warm_embedding, "memory-warm-embed")
         ready = self._connect_all(timeout=60.0)
-        slow = [n for n, ok in ready.items() if not ok]
+        slow = [n for n, ok in ready.items()
+                if not ok and (n != "episodic" or self._episodic_enabled())]
         if slow:
             logger.warning(
                 "[memory] warm-up: %s not connected after %.0fs; retrieval will skip "
@@ -548,7 +559,7 @@ class MemoryOrchestrator:
         WARNING: do not point REDIS_URL at a shared/production Redis while
         running the test suite — this wipes all users' remembered
         preferences there. Other live infra data (schema cache, Chroma,
-        Postgres, Milvus) is not affected.
+        Postgres, Layer 4) is not affected.
         """
         from app.services.db.redis_client import redis_client
         from app.services.db.chroma_client import chroma_client
@@ -578,7 +589,7 @@ class MemoryOrchestrator:
 
     def _embed(self, text: str) -> Optional[List[float]]:
         """
-        Embed text to the Milvus vector dimension so L4 inserts/searches run
+        Embed text to the Layer 4 vector dimension so L4 inserts/searches run
         against real vectors, not the zero vector (which is degenerate under a
         COSINE index). Returns None on failure so the client keeps its existing
         zero-vector fallback rather than raising inside a memory operation.
@@ -586,9 +597,9 @@ class MemoryOrchestrator:
         try:
             from app.services.embedding_utils import embed_text
             with _embed_lock:
-                return embed_text(text, target_dim=self.milvus._vector_dim)
+                return embed_text(text, target_dim=self.episodic.vector_dim)
         except Exception as e:
-            logger.warning(f"Memory embedding failed ({e}); Milvus op will fall back to zero-vector.")
+            logger.warning(f"Memory embedding failed ({e}); Layer 4 op will fall back to zero-vector.")
             return None
 
     def _extract_context_with_llm(self, query: str, past_queries: List[str]) -> Dict:
@@ -704,7 +715,7 @@ If the query is too simple to extract anything meaningful, return {"new_hints": 
                              already_surfaced: Tuple[str, ...] = (),
                              dataset: Optional[str] = None,
                              columns: Tuple[str, ...] = ()) -> None:
-        """LLM extraction + Milvus/Chroma/Redis writes. Never raises.
+        """LLM extraction + Layer 4/Chroma/Redis writes. Never raises.
 
         Runs off the request path: what is learned here is served from the
         NEXT turn of this thread (`session_id` is the thread scope), as
@@ -743,14 +754,14 @@ If the query is too simple to extract anything meaningful, return {"new_hints": 
                         prefs = set(self._session_preferences_store.get(session_id, []))
                         old = [h for h in hints[:-_SESSION_HINTS_MAX] if h in prefs]
                         hints[:] = old + hints[-_SESSION_HINTS_MAX:]
-                if not self._store_ready.get("milvus"):
-                    continue  # Milvus not connected: keep the hint in session memory only
+                if not self._store_ready.get("episodic"):
+                    continue  # Layer 4 off or not connected: keep the hint in session memory only
                 key = scope_rule.storage_key(scope_rule.classify(hint, columns),
                                              memory_scope, session_id, dataset)
                 try:
-                    self.milvus.insert_insight(key, hint, "memory_llm", vector=self._embed(hint))
+                    self.episodic.insert_insight(key, hint, "memory_llm", vector=self._embed(hint))
                 except Exception as exc:  # noqa: BLE001
-                    logger.warning("[memory] Milvus insert failed: %s", exc)
+                    logger.warning("[memory] Layer 4 insert failed: %s", exc)
             new_sig = strip_write_actions(extracted.get("logic_signature"))
             if new_sig and self._store_ready.get("chroma"):
                 # A signature mixes style ("concise answers") with what this
@@ -789,7 +800,7 @@ If the query is too simple to extract anything meaningful, return {"new_hints": 
         if state is None:
             state = {}
         user_id = state.get("user_id", "default")
-        # Cross-session tiers (Chroma L2, Milvus L4) key off this rather than the
+        # Cross-session tiers (Chroma L2, Layer 4) key off this rather than the
         # session, so a returning user reaches what an earlier session learned.
         memory_scope = _memory_scope(user_id, session_id)
         # ...but only what is not specific to the thread that learned it
@@ -834,7 +845,7 @@ If the query is too simple to extract anything meaningful, return {"new_hints": 
             if err is None:
                 logger.warning("[memory] stage %s timed out after %.1fs; skipped", name, allowed)
                 # Not marked for reconnect: a slow answer is not a broken
-                # connection, and reconnecting Milvus reloads its collection.
+                # connection, and reconnecting a Layer 4 store may reload its index.
                 # "connect" bounds itself (it joins with a timeout), so it is
                 # never left running long enough to be worth remembering.
                 if name != "connect":
@@ -942,16 +953,16 @@ If the query is too simple to extract anything meaningful, return {"new_hints": 
         # user's preferences, and facts about this dataset. Rows written before
         # the rule (bare user or session key) are not read.
         query_vec = (run("embed", lambda: self._embed(query), timeout=_EMBED_TIMEOUT)
-                     if ok("milvus") else None)
+                     if ok("episodic") else None)
 
         def _similar():
             rows: List[Any] = []
             for key in readable:
-                rows.extend(self.milvus.search_similar_insights(
-                    key, query_vector=query_vec, top_k=_MILVUS_TOP_K) or [])
+                rows.extend(self.episodic.search_similar_insights(
+                    key, query_vector=query_vec, top_k=_L4_TOP_K) or [])
             return rows
 
-        similar_rows = run("milvus", _similar, default=[]) if ok("milvus") else []
+        similar_rows = run("episodic", _similar, default=[]) if ok("episodic") else []
         for record in similar_rows or []:
             if isinstance(record, dict):
                 _add_hint("similar", record.get("content"))
@@ -1033,8 +1044,8 @@ If the query is too simple to extract anything meaningful, return {"new_hints": 
         Direct write path behind the planner's `store_user_preference` tool —
         requires no LLM and never raises. The preference goes into the session
         stores that retrieval serves from (with reserved top-3 slots); the
-        Layer 4 Milvus write is best-effort in a background thread so a slow or
-        down Milvus can never block the planner turn. Returns True when the
+        Layer 4 write is best-effort in a background thread so a slow or
+        down Layer 4 store can never block the planner turn. Returns True when the
         session-store write succeeded — the tier retrieval actually reads.
 
         `session_id` is the thread scope. Other threads see the preference only
@@ -1069,33 +1080,35 @@ If the query is too simple to extract anything meaningful, return {"new_hints": 
             # Write-through to Redis so the preference survives restarts.
             self._persist_session_memory(session_id)
 
-        if is_new:
+        if is_new and self._episodic_enabled():
             key = scope_rule.storage_key(scope_rule.classify(preference, columns),
                                          scope_id or session_id, session_id, dataset)
-            _spawn(self._persist_preference_to_milvus, "memory-pref-milvus",
+            _spawn(self._persist_preference_to_episodic, "memory-pref-episodic",
                    (key, preference))
 
         if stored:
             logger.info(f"🧠 AVALOKA CONTEXT MEMORY STORED (session={session_id}): {preference}")
         return stored
 
-    def _persist_preference_to_milvus(self, scope_id: str, preference: str) -> None:
+    def _persist_preference_to_episodic(self, scope_id: str, preference: str) -> None:
         """Best-effort durable write for an explicit preference. Never raises.
 
         scope_id is the key from memory_scope.storage_key: a preference is filed
         under the user (it should still hold next time they log in), anything
         else under its thread.
         """
+        if not self._episodic_enabled():
+            return  # no Layer 4 backend: nothing to embed or write
         try:
-            self.milvus.insert_insight(scope_id, preference, "user_explicit", vector=self._embed(preference))
+            self.episodic.insert_insight(scope_id, preference, "user_explicit", vector=self._embed(preference))
         except Exception as e:
-            logger.error(f"Failed to persist user preference to Milvus: {e}")
+            logger.error(f"Failed to persist user preference to Layer 4: {e}")
 
     # ------------------------------------------------------------------
     # Deletion (forget)
     # ------------------------------------------------------------------
     # Memory is filed by the keys of memory_scope.py, so deleting it is a key
-    # operation in each store: Milvus insights and Chroma signatures by key or
+    # operation in each store: Layer 4 insights and Chroma signatures by key or
     # id, the Redis write-through copy and the in-process stores by thread.
     # Each method returns {store: rows removed, or "failed: <error type>"} and
     # never raises: it runs inside thread and dataset deletion, which must not
@@ -1103,6 +1116,11 @@ If the query is too simple to extract anything meaningful, return {"new_hints": 
     # named, so it can be retried. Only ids and counts are logged, never text.
 
     def _forget_in(self, store: str, fn: Callable[[], Any], result: Dict[str, Any]) -> None:
+        if store == "episodic" and not self._episodic_enabled():
+            result[store] = "skipped: no Layer 4 backend configured"
+            logger.info("[memory] forget: no Layer 4 backend configured (MEMORY_L4_BACKEND=none); "
+                        "nothing to delete there")
+            return
         try:
             if not self._connect_store(store):
                 raise RuntimeError(f"{store} is not connected")
@@ -1136,7 +1154,7 @@ If the query is too simple to extract anything meaningful, return {"new_hints": 
     def forget_thread(self, user_id: str, thread_id: str,
                       session_id: Optional[str] = None) -> Dict[str, Any]:
         """Delete everything one thread learned: its task hints and signature
-        parts (Milvus, Chroma), and its session hints, explicit preferences and
+        parts (Layer 4, Chroma), and its session hints, explicit preferences and
         past queries (Redis, in-process). What it filed as the user's
         preference or a dataset fact is shared with the user's other threads
         and stays until the user or the dataset is deleted."""
@@ -1147,7 +1165,7 @@ If the query is too simple to extract anything meaningful, return {"new_hints": 
         # A learner still running for this thread would write after the delete.
         self.wait_for_learning(timeout=_FORGET_LEARNER_WAIT)
         result: Dict[str, Any] = {}
-        self._forget_in("milvus", lambda: self.milvus.delete_thread(scope, thread_id), result)
+        self._forget_in("episodic", lambda: self.episodic.delete_thread(scope, thread_id), result)
         self._forget_in("chroma", lambda: self.chroma.delete_thread(scope, thread_id), result)
         self._forget_threads_local([thread_id], result)
         logger.info("[memory] forgot thread %s: %s", thread_id, result)
@@ -1155,7 +1173,7 @@ If the query is too simple to extract anything meaningful, return {"new_hints": 
 
     def forget_user(self, user_id: str, thread_ids: Iterable[str] = (),
                     session_ids: Iterable[str] = ()) -> Dict[str, Any]:
-        """Delete all of a user's memory: every Milvus insight and Chroma
+        """Delete all of a user's memory: every Layer 4 insight and Chroma
         signature filed under the user (threads, preferences, dataset facts,
         and rows written before the thread scope under the bare user), rows
         filed under the user's session ids (before user scoping; execution
@@ -1167,7 +1185,7 @@ If the query is too simple to extract anything meaningful, return {"new_hints": 
         sessions = [str(s) for s in session_ids if s]
         self.wait_for_learning(timeout=_FORGET_LEARNER_WAIT)
         result: Dict[str, Any] = {}
-        self._forget_in("milvus", lambda: self.milvus.delete_user(user_id, sessions), result)
+        self._forget_in("episodic", lambda: self.episodic.delete_user(user_id, sessions), result)
         self._forget_in("chroma", lambda: self.chroma.delete_user(user_id, sessions), result)
         self._forget_threads_local(list(thread_ids) + sessions, result)
         logger.info("[memory] forgot user %s: %s", user_id, result)
@@ -1179,21 +1197,21 @@ If the query is too simple to extract anything meaningful, return {"new_hints": 
         if not user_id or user_id == "default" or not dataset_id:
             return {}
         result: Dict[str, Any] = {}
-        self._forget_in("milvus", lambda: self.milvus.delete_keys(
+        self._forget_in("episodic", lambda: self.episodic.delete_keys(
             [scope_rule.dataset_key(user_id, dataset_id)]), result)
         logger.info("[memory] forgot dataset %s: %s", dataset_id, result)
         return result
 
-    def forget_items(self, user_id: str, milvus_ids: Iterable[int] = (),
+    def forget_items(self, user_id: str, episodic_ids: Iterable[int] = (),
                      chroma_ids: Iterable[str] = ()) -> Dict[str, Any]:
         """Delete single items by id -- only those that belong to the user."""
         user_id = str(user_id or "").strip()
         if not user_id or user_id == "default":
             return {}
         result: Dict[str, Any] = {}
-        milvus_ids, chroma_ids = list(milvus_ids), list(chroma_ids)
-        if milvus_ids:
-            self._forget_in("milvus", lambda: self.milvus.delete_by_ids(milvus_ids, user_id), result)
+        episodic_ids, chroma_ids = list(episodic_ids), list(chroma_ids)
+        if episodic_ids:
+            self._forget_in("episodic", lambda: self.episodic.delete_by_ids(episodic_ids, user_id), result)
         if chroma_ids:
             self._forget_in("chroma", lambda: self.chroma.delete_by_ids(chroma_ids, user_id), result)
         logger.info("[memory] forgot items of user %s: %s", user_id, result)
@@ -1288,7 +1306,7 @@ If the query is too simple to extract anything meaningful, return {"new_hints": 
 
     # Relevance order for the non-preference top-3 slots. "artifact" (L3 hit
     # for this exact query), "domain" (semantic schema match) and "similar"
-    # (vector-ranked Milvus results) are query-filtered at their origin.
+    # (vector-ranked Layer 4 results) are query-filtered at their origin.
     # Session history fills last, newest first -- and that is where LLM
     # extractions live: they are learned in the background and appended to the
     # session, so they are unranked and can never evict a tier above. There is
@@ -1461,7 +1479,7 @@ def forget_dataset_memory(user_id: str, dataset_id: str) -> Dict[str, Any]:
     return _orchestrator.forget_dataset(user_id, dataset_id)
 
 
-def forget_memory_items(user_id: str, milvus_ids: Iterable[int] = (),
+def forget_memory_items(user_id: str, episodic_ids: Iterable[int] = (),
                         chroma_ids: Iterable[str] = ()) -> Dict[str, Any]:
     """Delete single memory items of a user by id. Never raises."""
-    return _orchestrator.forget_items(user_id, milvus_ids, chroma_ids)
+    return _orchestrator.forget_items(user_id, episodic_ids, chroma_ids)

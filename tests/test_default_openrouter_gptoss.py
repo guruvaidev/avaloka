@@ -23,6 +23,17 @@ import httpx
 import pytest
 import yaml
 
+# The openai SDK moved to httpx2 (a fork of httpx) in 3.x, so the ChatOpenAI client
+# sends through httpx2.Client, not httpx.Client. Patching only httpx let every request
+# in this file reach openrouter.ai for real (401, "Missing Authentication header")
+# when langchain-openai 1.x pulled openai 3.60. Intercept both; the response has to
+# be built from the module the request came from, or the SDK rejects it.
+try:
+    import httpx2
+except ImportError:  # pragma: no cover - openai <3 still on httpx
+    httpx2 = None
+HTTP_MODULES = [m for m in (httpx, httpx2) if m is not None]
+
 from app.core import inference
 
 ROOT = __import__("pathlib").Path(__file__).resolve().parents[1]
@@ -68,6 +79,7 @@ class _Transport:
     barrier_models: set = set()
 
     def __call__(self, client, request, *args, **kwargs):
+        mod = _module_of(request)
         body = json.loads(request.content or b"{}")
         if self.barrier is not None and body.get("model") in self.barrier_models:
             self.barrier_models = self.barrier_models - {body.get("model")}
@@ -81,11 +93,11 @@ class _Transport:
         status, message = rule if isinstance(rule, tuple) else (rule, "There is no available model "
                                                                 "provider that meets your routing requirements")
         if status is None:
-            raise httpx.ConnectError("connection refused", request=request)
+            raise mod.ConnectError("connection refused", request=request)
         if status != 200:
-            return httpx.Response(status, request=request,
-                                  json={"error": {"message": message, "code": status}})
-        return httpx.Response(200, request=request, json={
+            return mod.Response(status, request=request,
+                                json={"error": {"message": message, "code": status}})
+        return mod.Response(200, request=request, json={
             "id": "gen-test", "object": "chat.completion", "created": 0, "model": body.get("model"),
             "choices": [{"index": 0, "finish_reason": "stop",
                          "message": {"role": "assistant", "content": "ok"}}],
@@ -93,29 +105,38 @@ class _Transport:
         })
 
 
+def _module_of(request):
+    """httpx or httpx2, whichever built *request*."""
+    for mod in HTTP_MODULES:
+        if isinstance(request, mod.Request):
+            return mod
+    return httpx
+
+
 @pytest.fixture
 def transport(monkeypatch):
     t = _Transport()
-    real_send = httpx.Client.send
+    for mod in HTTP_MODULES:
+        real_send = mod.Client.send
 
-    def send(self, request, **kw):
-        # Only the model calls are ours. Anything else in the process (an embedding
-        # model fetching its config, in the full suite) goes to the real transport,
-        # or it would be recorded as if it were the agent's request.
-        if request.url.path.endswith("/chat/completions"):
-            return t(self, request, **kw)
-        return real_send(self, request, **kw)
+        def send(self, request, _real=real_send, **kw):
+            # Only the model calls are ours. Anything else in the process (an embedding
+            # model fetching its config, in the full suite) goes to the real transport,
+            # or it would be recorded as if it were the agent's request.
+            if request.url.path.endswith("/chat/completions"):
+                return t(self, request, **kw)
+            return _real(self, request, **kw)
 
-    monkeypatch.setattr(httpx.Client, "send", send)
-    real_asend = httpx.AsyncClient.send
+        monkeypatch.setattr(mod.Client, "send", send)
+        real_asend = mod.AsyncClient.send
 
-    async def asend(self, request, **kw):
-        if request.url.path.endswith("/chat/completions"):
-            # in a worker thread, so a barrier wait does not block the event loop
-            return await asyncio.to_thread(t, self, request)
-        return await real_asend(self, request, **kw)
+        async def asend(self, request, _real=real_asend, **kw):
+            if request.url.path.endswith("/chat/completions"):
+                # in a worker thread, so a barrier wait does not block the event loop
+                return await asyncio.to_thread(t, self, request)
+            return await _real(self, request, **kw)
 
-    monkeypatch.setattr(httpx.AsyncClient, "send", asend)
+        monkeypatch.setattr(mod.AsyncClient, "send", asend)
     monkeypatch.setattr("time.sleep", lambda *_a, **_k: None)   # the SDK's retry back-off
     return t
 

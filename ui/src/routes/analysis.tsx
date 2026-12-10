@@ -194,7 +194,6 @@ import { supabase } from "@/integrations/supabase/client";
 import { displayNameOf, fetchDisplayProfiles, indexDisplayProfiles } from "@/lib/display-profiles";
 import { getCurrentProfileId } from "@/lib/current-profile";
 
-import { BACKEND_API_BASE as BACKEND_CODE_BASE } from "@/lib/api/backend-config";
 import { VERSION_RESTORED_EVENT, type VersionRestoredDetail } from "@/lib/api/analysis-versions";
 import {
   analysisDashboardTab,
@@ -1404,7 +1403,6 @@ function AnalysisPage() {
         headers: {
           Authorization: `Bearer ${token}`,
           "X-Backend-Path": `/analysis/${aid}/versions`,
-          "X-Backend-Base": BACKEND_CODE_BASE,
         },
       });
       if (!res.ok) {
@@ -1436,7 +1434,6 @@ function AnalysisPage() {
         headers: {
           Authorization: `Bearer ${token}`,
           "X-Backend-Path": `/analysis/${aid}/restore`,
-          "X-Backend-Base": BACKEND_CODE_BASE,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ prompt_ts: promptTs }),
@@ -1535,7 +1532,7 @@ function AnalysisPage() {
     try {
       const res = await fetch("/api/public/backend-proxy", {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "X-Backend-Path": path, "X-Backend-Base": BACKEND_CODE_BASE },
+        headers: { Authorization: `Bearer ${token}`, "X-Backend-Path": path },
       });
       if (res.status === 404) {
         toast.message("No code to refresh for this analysis.");
@@ -1619,7 +1616,6 @@ function AnalysisPage() {
         headers: {
           Authorization: `Bearer ${token}`,
           "X-Backend-Path": `/analysis/${aid}/save-and-execute`,
-          "X-Backend-Base": BACKEND_CODE_BASE,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ code: codeText }),
@@ -1754,7 +1750,6 @@ function AnalysisPage() {
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
           "X-Backend-Path": path,
-          "X-Backend-Base": BACKEND_CODE_BASE,
         },
         body: JSON.stringify(body),
       });
@@ -1826,7 +1821,7 @@ function AnalysisPage() {
     setOriginalCodeText("");
     try {
       const res = await fetch("/api/public/backend-proxy", {
-        headers: { Authorization: `Bearer ${token}`, "X-Backend-Path": path, "X-Backend-Base": BACKEND_CODE_BASE },
+        headers: { Authorization: `Bearer ${token}`, "X-Backend-Path": path },
       });
       if (res.status === 404) {
         if (!opts?.silent) toast.message("No code available for this result yet.");

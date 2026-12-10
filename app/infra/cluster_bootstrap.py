@@ -176,7 +176,7 @@ def main(argv: List[str] | None = None) -> int:
     p.add_argument("--ray-address", default=None, help="Existing Ray address for connect mode (or set RAY_ADDRESS).")
     p.add_argument("--service-type", default=None, help="Override avaloka Service type (ClusterIP/NodePort/LoadBalancer).")
     p.add_argument("--skip-serve", action="store_true", help="Skip deploying the Ray Serve inference app.")
-    p.add_argument("--data-stack", nargs="*", default=[], help="Optional data-stack components (postgres kafka milvus neo4j opensearch).")
+    p.add_argument("--data-stack", nargs="*", default=[], help="Optional data-stack components (postgres kafka neo4j opensearch).")
     args = p.parse_args(argv)
 
     return connect(args) if args.mode == "connect" else provision(args)

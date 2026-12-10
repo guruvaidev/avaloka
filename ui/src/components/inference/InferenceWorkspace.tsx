@@ -8,7 +8,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { asRecord, inferenceApi, InferenceApiError, modelQuery, modelsQuery, normalizeResult, type InferenceModel, type InputRow } from "@/api/inference";
 import { chunksOf, keepRecent, recentSummary, rowWarnings, safeErrorDetails, type InferenceRun } from "@/lib/inference";
-import { BACKEND_API_BASE } from "@/lib/api/backend-config";
+import { publicApiBase } from "@/lib/api/public-api-base";
 import { ModelSummary, ServiceBadge, copyText } from "./ModelSummary";
 import { InferenceInput, emptyInput, type InputState } from "./InferenceInput";
 import { InferenceResults } from "./InferenceResults";
@@ -161,7 +161,8 @@ export function InferenceWorkspace({ runId }: { runId: string }) {
   }
 
   const starting = autoStarting || (service.isPending && service.variables?.start === true);
-  const endpoint = `${BACKEND_API_BASE}/api/models/${encodeURIComponent(runId || "<run_id>")}/inference`;
+  const apiBase = publicApiBase();
+  const endpoint = `${apiBase || "<YOUR_API_URL>"}/api/models/${encodeURIComponent(runId || "<run_id>")}/inference`;
   const sample = Object.fromEntries(features.map((f) => [f.name, f.numeric ? f.min ?? 0 : f.categories?.[0] ?? "value"]));
   const curl = `curl -X POST '${endpoint}' \\\n  -H 'Authorization: Bearer <YOUR_TOKEN>' \\\n  -H 'Content-Type: application/json' \\\n  --data '${JSON.stringify(sample).replace(/'/g, "'\\''")}'`;
   const python = `import requests\n\nresponse = requests.post(\n    ${JSON.stringify(endpoint)},\n    headers={"Authorization": "Bearer <YOUR_TOKEN>"},\n    json=${JSON.stringify(sample)},\n)\nresponse.raise_for_status()\nprint(response.json()["result"])`;
@@ -254,6 +255,7 @@ export function InferenceWorkspace({ runId }: { runId: string }) {
       <Sheet open={apiOpen} onOpenChange={setApiOpen}>
         <SheetContent className="inference-page w-full overflow-y-auto sm:max-w-xl">
           <SheetHeader><SheetTitle>Inference API</SheetTitle><SheetDescription>POST /api/models/{runId || "<run_id>"}/inference</SheetDescription></SheetHeader>
+          {!apiBase && <p className="mt-4 text-sm text-muted-foreground">This server has not declared a public API address. Replace &lt;YOUR_API_URL&gt; with the address of your Avaloka API, or ask your administrator to set PUBLIC_API_BASE.</p>}
           {([["cURL", curl], ["Python", python]] as const).map(([label, code]) => (
             <div key={label} className="mt-6">
               <div className="mb-2 flex items-center justify-between"><h3 className="font-semibold">{label}</h3><Button variant="outline" className="min-h-11" onClick={() => copyText(code, `${label} copied`)}><Copy />Copy</Button></div>

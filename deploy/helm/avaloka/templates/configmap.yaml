@@ -1,5 +1,6 @@
 {{- include "avaloka.checkSupabaseCredentials" . -}}
 {{- include "avaloka.checkLineageDatabaseUrl" . -}}
+{{- include "avaloka.checkPgvectorExternalUrl" . -}}
 {{- include "avaloka.checkAdminAutoconfirm" . -}}
 apiVersion: v1
 kind: ConfigMap
@@ -11,6 +12,10 @@ data:
   # The deployment signal (app/core/editions.declared_deployment). Always set, so
   # no install runs undeclared; the default covers --reuse-values of older installs.
   AVALOKA_DEPLOYMENT: {{ .Values.config.deployment | default "self_hosted" | quote }}
+  # Third-party usage beacons off (thirdPartyTelemetryEnv overrides).
+  {{- include "avaloka.thirdPartyOptout" . | nindent 2 }}
+  # LangSmith tracing off by default (config.langsmithTracing turns it on).
+  {{- include "avaloka.tracing" . | nindent 2 }}
   {{- with .Values.config.gcpProjectId }}
   CLOUD_PROVIDER: "gcp"
   GCP_PROJECT_ID: {{ . | quote }}
@@ -91,12 +96,13 @@ data:
   # the Secret). Stated explicitly so "off" is a decision, not a missing URL.
   AVALOKA_LINEAGE: "off"
   {{- end }}
-  {{- if .Values.milvus.enabled }}
-  # Point at the in-chart Milvus when one is deployed, unless an external host
-  # is named explicitly. Previously this was whatever `milvus.host` said, which
-  # defaulted to "" -- so even a running Milvus went unused.
-  MILVUS_HOST: {{ .Values.milvus.host | default (ternary (printf "%s-milvus" (include "avaloka.fullname" .)) "" .Values.milvus.enabled) | quote }}
-  MILVUS_PORT: {{ .Values.milvus.port | quote }}
+  # Layer 4 episodic memory backend. "none" is the only one this chart ships: recall
+  # returns nothing and a live analysis comes back with memory_hints=None.
+  MEMORY_L4_BACKEND: {{ .Values.memory.l4Backend | default "none" | quote }}
+  {{- if include "avaloka.pgvectorDeployed" . }}
+  # The chart's own pgvector Postgres (templates/pgvector.yaml), for Layer 4 only.
+  MEMORY_L4_PGVECTOR_URL: {{ include "avaloka.pgvectorUrl" . | quote }}
+  {{- end }}
   # Hard timeout for a memory retrieval. A successful one measures 4-6s on a
   # healthy deployment, so the previous 3s default aborted every call and made
   # the learning loop look empty rather than slow.
@@ -105,7 +111,6 @@ data:
   # huggingface.co at query time is both slow and impossible in an air-gapped
   # install.
   HF_HUB_OFFLINE: {{ .Values.memory.offlineEmbeddings | ternary "1" "0" | quote }}
-  {{- end }}
   # Memory embeddings stay in the cluster unless the operator opts in to OpenAI
   # (memory.embeddingProvider=openai plus EMBEDDING_OPENAI_API_KEY in the Secret).
   EMBEDDING_PROVIDER: {{ .Values.memory.embeddingProvider | default "local" | quote }}
@@ -151,6 +156,21 @@ data:
   {{- with .Values.config.rayTrainingDockerUri }}
   # Standalone image executed by Ray-on-GKE for MTA training jobs.
   RAY_TRAINING_DOCKER_URI: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.rayCost }}
+  # Cost controls for per-job / per-user RayClusters (values.yaml: rayCost).
+  RAY_MAX_CLUSTERS_PER_USER: {{ .maxClustersPerUser | quote }}
+  RAY_MAX_CLUSTERS_TOTAL: {{ .maxClustersTotal | quote }}
+  RAY_CLUSTER_MAX_AGE_H: {{ .maxAgeHours | quote }}
+  RAY_CLUSTER_STUCK_MINUTES: {{ .stuckMinutes | quote }}
+  RAY_CLUSTER_TTL_SECONDS: {{ .ttlSeconds | quote }}
+  RAY_CLUSTER_READY_TIMEOUT_S: {{ .readyTimeoutSeconds | quote }}
+  RAY_CLUSTER_PULL_BACKOFF_S: {{ .pullBackoffSeconds | quote }}
+  RAY_TRAINER_MIN_WORKERS: {{ .minWorkers | quote }}
+  RAY_LEGACY_REAPER_DRY_RUN: {{ .legacyReaperDryRun | ternary "1" "0" | quote }}
+  RAY_IMAGE_PREFLIGHT: {{ .imagePreflight | ternary "1" "0" | quote }}
+  RAY_USER_CLUSTER_MAX_TOTAL: {{ .userClusterMaxTotal | quote }}
+  RAY_USER_CLUSTER_STUCK_MINUTES: {{ .userClusterStuckMinutes | quote }}
   {{- end }}
   {{- with .Values.config.celerySshServers }}
   CELERY_SSH_SERVERS: {{ . | quote }}

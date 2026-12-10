@@ -69,13 +69,14 @@ SERVING_CHART_COMPONENTS = frozenset({"model-server", "model-server-gpu"})
 # Background execution. E6.08 was the defect that none of this shipped; celery.yaml
 # now runs a worker and a beat/RedBeat scheduler, so these are expected workloads.
 EXECUTOR_CHART_COMPONENTS = frozenset({"celery", "celery-executor", "celery-redbeat"})
-# Opt-in tiers, all disabled by default: the layer-4 vector store and its etcd,
-# the local inference server, the remaining Supabase pieces, the /execute
+# Opt-in tiers, all disabled by default: the local inference server, the remaining Supabase pieces, the /execute
 # service for the k8s execution path (executeService.enabled), and the one-shot
 # Celery result backfill Job (ops.backfillCeleryResults).
 OPTIONAL_CHART_COMPONENTS = frozenset(
-    {"milvus", "etcd", "local-llm", "supabase-storage", "supabase-email-templates", "execute-service",
-     "ops-backfill-celery-results"}
+    {"local-llm", "supabase-storage", "supabase-email-templates", "execute-service",
+     "ops-backfill-celery-results",
+     # Layer 4's own Postgres, rendered only with memory.l4Backend=pgvector
+     "pgvector"}
 )
 
 _CELERY_WORKER_RE = re.compile(r"celery[^\n]{0,120}\b(worker|beat)\b", re.IGNORECASE)
@@ -409,7 +410,7 @@ def test_e6_09_pins_which_templates_claim_durable_storage() -> None:
 
     redis/chroma/postgres moved to volumeClaimTemplates and no longer appear
     here. mcp, seaweedfs and minio keep standalone claims on purpose -- see
-    DURABLE_STANDALONE_PVCS. milvus is off by default and brings its own.
+    DURABLE_STANDALONE_PVCS.
 
     seaweedfs is the in-cluster object store; minio is the same store it replaced,
     retained values-gated for one release so an on-prem install can roll back.
@@ -421,10 +422,10 @@ def test_e6_09_pins_which_templates_claim_durable_storage() -> None:
         for p in _chart_files()
         if re.search(r"^\s*kind:\s*PersistentVolumeClaim\s*$", _read(p), re.MULTILINE)
     }
-    # milvus, supabase and local-llm are all off by default and bring their own
-    # claims; they are listed so enabling one is not mistaken for drift.
+    # supabase and local-llm are off by default and bring their own claims;
+    # they are listed so enabling one is not mistaken for drift.
     expected = DURABLE_STANDALONE_PVCS | {
-        "templates/milvus.yaml", "templates/supabase.yaml", "templates/local-llm.yaml",
+        "templates/supabase.yaml", "templates/local-llm.yaml",
     }
     assert with_pvc == expected, (
         f"the set of templates claiming durable storage changed: {sorted(with_pvc)} -- "
@@ -835,14 +836,22 @@ def test_celery_role_can_run_scheduled_rayjobs_and_the_switch_removes_it() -> No
                                   ("ray.io", "rayjobs", "get"), ("", "configmaps", "create"),
                                   ("", "configmaps", "delete"), ("", "pods/log", "get")]:
         assert _grants(rules, group, resource, verb), (group, resource, verb)
-    assert not _grants(rules, "ray.io", "rayjobs", "delete"), "the worker never deletes a RayJob"
-    assert not any("rayclusters" in r.get("resources", []) or "rayservices" in r.get("resources", [])
-                   for r in rules)
+    # Training on the shared RayCluster runs from the worker too
+    # (app/infra/ray_training_job.py, ray_reaper.py): it deletes finished and
+    # cancelled RayJobs (no TTL is allowed on a job that keeps its cluster), and
+    # lists, re-applies, scales and deletes the shared RayCluster. The first live
+    # run (2026-11-28) stopped at 403 "cannot list resource rayclusters" without
+    # these. The RayService stays the API's alone.
+    assert _grants(rules, "ray.io", "rayjobs", "delete"), "the worker reaps finished training RayJobs"
+    for verb in ("get", "list", "watch", "create", "patch", "delete"):
+        assert _grants(rules, "ray.io", "rayclusters", verb), ("rayclusters", verb)
+    assert not any("rayservices" in r.get("resources", []) for r in rules), "the worker never manages the RayService"
 
     code, docs, err = _render("--set", "celery.rbac.rayJobs=false")
     assert code == 0, err
     rules = _celery_rules(docs)
     assert not _grants(rules, "ray.io", "rayjobs", "create")
+    assert not any("rayclusters" in r.get("resources", []) for r in rules), "the switch removes the cluster grant too"
     assert not _grants(rules, "", "configmaps", "create")
     assert _grants(rules, "", "pods/exec", "create"), "the executor-pod grant must survive the switch"
 
@@ -969,3 +978,24 @@ def test_the_readme_self_hosted_gke_command_declares_self_hosted() -> None:
     code, docs, err = _render(*args)
     assert code == 0, err
     assert _one(docs, "ConfigMap", "-config")["data"]["AVALOKA_DEPLOYMENT"] == "self_hosted", args
+
+
+def _container_env(docs, suffix: str) -> dict:
+    """name -> env entry of the first container of Deployment avaloka<suffix>."""
+    spec = _one(docs, "Deployment", suffix)["spec"]["template"]["spec"]
+    return {e["name"]: e for e in spec["containers"][0].get("env", [])}
+
+
+def test_api_and_worker_pods_know_their_namespace() -> None:
+    """model_server_scaler.py reads POD_NAMESPACE and otherwise assumes "default";
+    the chart never set it, so on a release installed anywhere else the worker's
+    model-server scale and idle-reap calls answered 403 and a served model stayed
+    "pending" forever (first live run, namespace avaloka, 2026-11-28). The value
+    comes from the downward API, not from a template constant, so a renamed
+    release namespace needs no values change."""
+    code, docs, err = _render()
+    assert code == 0, err
+    for suffix in ("", "-celery"):
+        env = _container_env(docs, suffix)
+        assert "POD_NAMESPACE" in env, f"Deployment avaloka{suffix} does not set POD_NAMESPACE"
+        assert env["POD_NAMESPACE"].get("valueFrom", {}).get("fieldRef", {}).get("fieldPath") == "metadata.namespace", env["POD_NAMESPACE"]

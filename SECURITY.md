@@ -12,6 +12,80 @@ release line and published on `main`. Older versions are not maintained.
 
 ## Advisories
 
+### ChromaDB: no fixed release
+
+**Open.** Applies to every release and every platform. ChromaDB 1.5.9 is the
+latest release, and the advisories below list it as affected with no fixed
+version.
+
+| Advisory | Severity | What it allows |
+| -------- | -------- | -------------- |
+| GHSA-f4j7-r4q5-qw2c (CVE-2026-45829) | Critical | Code execution on a ChromaDB server without authentication |
+| GHSA-36p7-vc44-83pf (CVE-2026-45833) | Critical | Code execution on the server by an authenticated user who may update a collection |
+| GHSA-2wm9-hf6c-p5cr (CVE-2026-45830) | High | Any authenticated user can read, change or delete any tenant's data |
+| GHSA-xph7-9rjv-w5fr (CVE-2026-45831) | High | The RBAC provider does not check which tenant, database or collection a permission covers |
+
+**Where ChromaDB runs as a server in this repository:**
+
+- **Helm chart, by default** (`chroma.enabled: true`): a StatefulSet running
+  ChromaDB 1.5.9, pinned by digest, behind a `ClusterIP` Service on port 8000,
+  with no authentication. The chart ships a NetworkPolicy that admits only this
+  release's API and LangGraph pods to that port (plus any peer you add under
+  `chroma.extraIngressFrom`).
+- **`deploy/compose/docker-compose.staging.yml`** runs the same image and
+  publishes port 8000 on the host's loopback address only.
+
+We have not tested whether the server image can be exploited through these
+advisories. Treat it as affected. Neither the NetworkPolicy nor the pinned
+image fixes any of them; they only limit who can reach the server.
+
+**What the NetworkPolicy does not do:**
+
+- It is enforced by the cluster's network plugin. On a plugin that does not
+  enforce NetworkPolicy it changes nothing, and any pod that can reach the
+  Service can call the API. Check yours.
+- The admitted pods can still call the whole API, and so can any code running
+  inside them, including generated code that Avaloka executes inside one of
+  those pods.
+- It admits by pod label, so anyone who may create pods in the release's
+  namespace can create one that is admitted.
+- It restricts traffic into ChromaDB only. A compromised ChromaDB pod can still
+  open connections to other things.
+- Other policies in the namespace add to it: one that admits more sources to the
+  ChromaDB pod widens access.
+- `kubectl port-forward` and processes on the node are not blocked by it.
+
+**Without a server** (`CHROMA_HOST` unset, as in a local install) ChromaDB runs
+inside the Avaloka process; in our check, that opened no listening network port.
+The advisories describe the server API. We have not audited the embedded library
+beyond that.
+
+**To reduce the risk:**
+
+1. If you do not need a shared store, install the chart with
+   `--set chroma.enabled=false` and leave `chroma.externalHost` empty. No server
+   is deployed, `CHROMA_HOST` is not set, and each pod keeps its own embedded
+   store.
+2. If you keep the server, run a network plugin that enforces NetworkPolicy,
+   add as few `chroma.extraIngressFrom` peers as you can, and never expose port
+   8000 outside the cluster. For a server you run yourself
+   (`chroma.externalHost`), the chart adds no policy: restrict it there.
+3. With the staging compose file, remember that every user and process on that
+   host can reach the port. Do not widen the loopback binding.
+
+**Upgrading:** `helm upgrade --reuse-values` keeps the image your release
+already has, such as `chromadb/chroma:latest`; the NetworkPolicy is added
+either way. Use `--reset-then-reuse-values`, or set `chroma.image`, to take the
+pin. A client of your own that reached this ChromaDB from another pod is now
+blocked until you add it to `chroma.extraIngressFrom`. An API or LangGraph pod
+that starts while ChromaDB is restarting logs `Failed to bootstrap ChromaDB`
+and keeps that memory layer inside its own process; once ChromaDB is Ready,
+restart those two Deployments.
+
+The staging compose file does not keep ChromaDB data across a re-created
+container: it mounts `/chroma/chroma`, and the server writes to `/data`. Copy
+`/data` out of the running container first if you need it.
+
 ### 2026-11: The /execute service ran code without authentication
 
 **Affected:** every build of `main` published from 2026-09-15 until 1.0.0, and the images built from them. Those builds carried no release tag and report their version as `1.6.0`. **1.0.0 is not affected.**

@@ -46,7 +46,7 @@ spec:
               downscale_delay_s: 7200
             max_ongoing_requests: 8
   rayClusterConfig:
-    rayVersion: "2.49.2"
+    rayVersion: "2.56.0"
     # The Ray autoscaler adds/removes worker pods as Serve asks for replicas.
     enableInTreeAutoscaling: true
     autoscalerOptions:
@@ -70,6 +70,31 @@ spec:
               # Named keys only, never the whole avaloka-secrets: the Serve app
               # loads model artifacts from the object store and needs nothing else.
               env:
+                # Third-party usage beacons off (app/core/thirdparty_optout.py).
+                - name: DO_NOT_TRACK
+                  value: "true"
+                - name: SCARF_NO_ANALYTICS
+                  value: "true"
+                - name: ORT_DISABLE_TELEMETRY
+                  value: "1"
+                - name: ANONYMIZED_TELEMETRY
+                  value: "False"
+                - name: MLFLOW_DISABLE_TELEMETRY
+                  value: "true"
+                - name: HF_HUB_DISABLE_TELEMETRY
+                  value: "1"
+                - name: DVC_NO_ANALYTICS
+                  value: "1"
+                - name: RAY_USAGE_STATS_ENABLED
+                  value: "0"
+                - name: RAY_USAGE_STATS_REPORT_URL
+                  value: "http://127.0.0.1:9/"
+                - name: STREAMLIT_BROWSER_GATHER_USAGE_STATS
+                  value: "false"
+                - name: LANGGRAPH_CLI_NO_ANALYTICS
+                  value: "1"
+                - name: LANGGRAPH_NO_VERSION_CHECK
+                  value: "true"
                 - name: RAY_DASHBOARD_SUBPROCESS_MODULE_WAIT_READY_TIMEOUT
                   value: "180"
                 - name: AWS_ACCESS_KEY_ID
@@ -104,6 +129,31 @@ spec:
                       name: avaloka-config
                       optional: true
                 env:
+                  # Third-party usage beacons off (app/core/thirdparty_optout.py).
+                  - name: DO_NOT_TRACK
+                    value: "true"
+                  - name: SCARF_NO_ANALYTICS
+                    value: "true"
+                  - name: ORT_DISABLE_TELEMETRY
+                    value: "1"
+                  - name: ANONYMIZED_TELEMETRY
+                    value: "False"
+                  - name: MLFLOW_DISABLE_TELEMETRY
+                    value: "true"
+                  - name: HF_HUB_DISABLE_TELEMETRY
+                    value: "1"
+                  - name: DVC_NO_ANALYTICS
+                    value: "1"
+                  - name: RAY_USAGE_STATS_ENABLED
+                    value: "0"
+                  - name: RAY_USAGE_STATS_REPORT_URL
+                    value: "http://127.0.0.1:9/"
+                  - name: STREAMLIT_BROWSER_GATHER_USAGE_STATS
+                    value: "false"
+                  - name: LANGGRAPH_CLI_NO_ANALYTICS
+                    value: "1"
+                  - name: LANGGRAPH_NO_VERSION_CHECK
+                    value: "true"
                   - name: AWS_ACCESS_KEY_ID
                     valueFrom:
                       secretKeyRef: { name: avaloka-secrets, key: AWS_ACCESS_KEY_ID, optional: true }

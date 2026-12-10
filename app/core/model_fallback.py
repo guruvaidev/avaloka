@@ -7,7 +7,9 @@ fixes today's outage; it does nothing for the next deprecation, a rate limit,
 or a regional outage.
 
 This module adds a second place to ask. It is deliberately **opt-in**: without
-``OPENROUTER_API_KEY`` set, behaviour is exactly as before.
+``OPENROUTER_API_KEY`` set, behaviour is exactly as before. It is never added
+to a model the operator runs: ``app.core.inference.serves_locally`` decides
+that before :func:`attach_fallback` is reached.
 
 Two things make this more than a try/except:
 
@@ -252,13 +254,12 @@ _GROQ_ONLY_INVOKE_KWARGS = frozenset({"reasoning_format", "service_tier"})
 #: Kwargs only the gpt-oss family understands. Unlike the set above these are
 #: dropped CONDITIONALLY: when the backup is the same gpt-oss model on another
 #: host it must keep them, and when the backup is a different family — a local
-#: Gemma or Qwen — it cannot accept them at all.
+#: Gemma or Granite — it cannot accept them at all.
 _REASONING_ONLY_INVOKE_KWARGS = frozenset({"reasoning_effort"})
 
-#: Duplicated from app.core.agent_llm.REASONING_MODEL_PREFIXES rather than
-#: imported: agent_llm imports attach_fallback from this module, so importing it
-#: back would be a cycle. One tuple of one prefix is the cheaper of the two evils.
-_REASONING_MODEL_PREFIXES = ("openai/gpt-oss",)
+#: The gpt-oss prefixes live in app.core.reasoning_models, a leaf module, so
+#: importing them here cannot form a cycle with agent_llm.
+from app.core.reasoning_models import REASONING_MODEL_PREFIXES as _REASONING_MODEL_PREFIXES  # noqa: E402
 
 #: Backups that reason, but under OpenRouter's field name rather than gpt-oss's.
 #: Verified against the live OpenRouter catalogue: these list "reasoning" in
@@ -516,8 +517,8 @@ def describe_backup() -> Dict[str, object]:
 # is exactly the kind of thing that gets debugged for an afternoon.
 #
 # Model ids verified against the live OpenRouter catalogue on 2026-08-22
-# (google/gemma-4-31b-it, google/gemma-4-26b-a4b-it, qwen/qwen3.8-27b). The
-# laptop default is the product's default local model instead (see below). The
+# (google/gemma-4-31b-it, google/gemma-4-26b-a4b-it). The
+# laptop default is the product's small local model instead (see below). The
 # ids your vLLM/Ollama actually serves may differ —
 # every default below is env-overridable, and the serving manifest decides
 # what exists.
@@ -526,14 +527,17 @@ def describe_backup() -> Dict[str, object]:
 LOCAL_BASE_URL = os.getenv("AVALOKA_LOCAL_LLM_URL", "http://avaloka-local-llm:8000/v1")
 
 #: Cluster-profile local models: a GPU deployment can hold a real model.
-#: gemma-4-31b is the strongest open-weight fit; qwen3.8-27b the alternate.
+#: gemma-4-31b is the strongest open-weight fit; gpt-oss-20b (the product's
+#: quality option, Apache-2.0, the same family the hosted paths default to) the
+#: alternate. A GPU holds it comfortably, so the alternate is not Granite.
 LOCAL_MODEL_CLUSTER = os.getenv("AVALOKA_LOCAL_MODEL_CLUSTER", "google/gemma-4-31b-it")
-LOCAL_MODEL_CLUSTER_ALT = os.getenv("AVALOKA_LOCAL_MODEL_CLUSTER_ALT", "qwen/qwen3.8-27b")
+LOCAL_MODEL_CLUSTER_ALT = os.getenv("AVALOKA_LOCAL_MODEL_CLUSTER_ALT", "openai/gpt-oss-20b")
 
 #: Laptop-profile local model: small enough to serve on CPU/metal without
 #: making the fallback slower than the outage it papers over. It is the
-#: product's default local model (Qwen3-4B-Instruct-2507, Apache-2.0), which is
-#: what deploy/inference/ollama-cpu.yaml serves. It was google/gemma-3-4b-it,
+#: product's default local model (Granite 4.0 3B, ``granite4:3b``, Apache-2.0,
+#: 2.1 GB), not the 13 GB quality option: a fallback that has to load a 20B model
+#: on a laptop is the hang this paragraph warns about. It was google/gemma-3-4b-it,
 #: whose weights are under the Gemma Terms of Use rather than a permissive
 #: licence; tests/test_local_model_licence.py now holds these defaults to the
 #: same licence allowlist as every other shipped local model.

@@ -89,8 +89,8 @@ $ grep -c '>=3.10,<3.13' pyproject.toml
 
 So the invariant **fails and generation refuses to write** until the manifest is
 updated to `">=3.11,<3.13"`. This is the mechanism working — the assertion
-exists because `pyarrow==16.1.0` ships cp38–cp312 wheels only and an uncapped
-floor sends a 3.13+ interpreter into an Arrow C++ source build — but it is also
+exists because the CI matrix and the images run 3.11 and 3.12 only, and an
+uncapped floor offers an untested interpreter — but it is also
 the mechanism's cost: a substring assertion has to be maintained alongside the
 file it guards. Fix the manifest, do not delete the assertion.
 
@@ -268,15 +268,25 @@ what is spliced, what is asserted. Change the manifest, not the output.
 
 ### The public tree numbers its own releases
 
-The public repository's first tagged release is 1.0.0; `develop-1.6` keeps the
-1.6 line. The public number is set only in the manifest: `VERSION` is an
-overlay, and splices set `pyproject.toml`, the chart's `version` and
-`appVersion`, the release entry at the top of `CHANGELOG.md`, the advisory in
-`SECURITY.md`, and the docs that name image tags or the chart version. The
-version lines are matched by pattern, so a bump on `develop-1.6` leaves the
-public number alone. `assert_present` requires `1.0.0` in each of those files
-and `assert_absent` refuses `1.6.0` in `VERSION`, `pyproject.toml` and
+The public repository's first tagged release is 1.0.0 and its releases are
+numbered from there (1.0.1 is the security patch of 1.0.0); `develop-1.6`
+keeps the 1.6 line and its own `VERSION` stays 1.6.0. The public number is set
+only in the manifest: `VERSION` is an overlay, and splices set
+`pyproject.toml`, the chart's `version` and `appVersion`, the CLI's fallback
+number, the release entries at the top of `CHANGELOG.md` (one overlay file per
+release, newest first), the advisory in `SECURITY.md`, and the docs that name
+image tags or the chart version. The version lines are matched by pattern, so a
+bump on `develop-1.6` leaves the public number alone. `assert_present` requires
+the current public number in each of those files and `assert_absent` refuses
+both `1.6.0` and the previous public number in `VERSION`, `pyproject.toml` and
 `Chart.yaml`.
+
+A public release is therefore one change to `oss/`: a new
+`oss/overlay/CHANGELOG.<version>.md`, the new number in `oss/overlay/VERSION`,
+the splices, the invariants and the replacement table, and nothing on the
+source branch itself. `GET /version` reads the `VERSION` file in every edition
+for the same reason: a number written into the code would not move with the
+overlay.
 
 A splice names one anchor (`section`, `line`, `match` or `before`) and one
 replacement (`with` or `from`). An anchor that matches no line, or more than

@@ -42,6 +42,10 @@ spec:
         - name: vllm
           image: {{ .Values.localLLM.vllm.image | quote }}
           imagePullPolicy: {{ .Values.localLLM.vllm.pullPolicy }}
+          env:
+            # vLLM's usage reporting, off.
+            - name: VLLM_NO_USAGE_STATS
+              value: {{ dig "VLLM_NO_USAGE_STATS" "1" (.Values.thirdPartyTelemetryEnv | default dict) | toString | quote }}
           args:
             - "--model"
             - {{ .Values.localLLM.model | quote }}
@@ -91,6 +95,9 @@ spec:
               value: "0.0.0.0:11434"
             - name: OLLAMA_KEEP_ALIVE
               value: "-1"
+            # The model allows 128k of context; Ollama sizes its cache to it.
+            - name: OLLAMA_CONTEXT_LENGTH
+              value: {{ .Values.localLLM.ollama.contextLength | quote }}
             - name: MODEL
               value: {{ .Values.localLLM.model | quote }}
           command: ["/bin/sh", "-c"]

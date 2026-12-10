@@ -1,5 +1,7 @@
 version: "3.9"
 
+# CPU torch and xgboost-cpu are installed first in both Python services: PyPI's Linux
+# wheels bring ~20 NVIDIA packages (docs/INSTALL.md, "Linux without a GPU").
 services:
   redis:
     image: redis:7
@@ -17,6 +19,19 @@ services:
       # pseudonymisation/tokenisation. Compose does not inherit host variables
       # unless they are declared here.
       AVALOKA_PII_KEY: ${AVALOKA_PII_KEY:-}
+      # Third-party usage beacons off (app/core/thirdparty_optout.py).
+      DO_NOT_TRACK: "true"
+      SCARF_NO_ANALYTICS: "true"
+      ORT_DISABLE_TELEMETRY: "1"
+      ANONYMIZED_TELEMETRY: "False"
+      MLFLOW_DISABLE_TELEMETRY: "true"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      DVC_NO_ANALYTICS: "1"
+      RAY_USAGE_STATS_ENABLED: "0"
+      RAY_USAGE_STATS_REPORT_URL: "http://127.0.0.1:9/"
+      STREAMLIT_BROWSER_GATHER_USAGE_STATS: "false"
+      LANGGRAPH_CLI_NO_ANALYTICS: "1"
+      LANGGRAPH_NO_VERSION_CHECK: "true"
     command: >
       bash -c "
         chown -R root:root /root/.config &&
@@ -26,7 +41,9 @@ services:
         curl -fsSL -o /usr/local/bin/kubectl https://dl.k8s.io/release/$(curl -fsSL https://dl.k8s.io/release/stable.txt)/bin/linux/$(dpkg --print-architecture)/kubectl &&
         chmod +x /usr/local/bin/kubectl &&
         cd /app &&
-        pip install -r requirements.txt &&
+        pip install --prefer-binary --index-url https://download.pytorch.org/whl/cpu 'torch>=2.0.0' torchvision &&
+        sed -E 's/^xgboost([<>=!~ ;#]|$$)/xgboost-cpu\\1/' requirements.txt > /tmp/requirements-cpu.txt &&
+        pip install -r /tmp/requirements-cpu.txt &&
         celery -A app.core.celery_app worker -l info
       "
     volumes:
@@ -42,10 +59,25 @@ services:
     image: python:3.11-slim
     environment:
       AVALOKA_DEPLOYMENT: ${AVALOKA_DEPLOYMENT:-self_hosted}
+      # Third-party usage beacons off (app/core/thirdparty_optout.py).
+      DO_NOT_TRACK: "true"
+      SCARF_NO_ANALYTICS: "true"
+      ORT_DISABLE_TELEMETRY: "1"
+      ANONYMIZED_TELEMETRY: "False"
+      MLFLOW_DISABLE_TELEMETRY: "true"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      DVC_NO_ANALYTICS: "1"
+      RAY_USAGE_STATS_ENABLED: "0"
+      RAY_USAGE_STATS_REPORT_URL: "http://127.0.0.1:9/"
+      STREAMLIT_BROWSER_GATHER_USAGE_STATS: "false"
+      LANGGRAPH_CLI_NO_ANALYTICS: "1"
+      LANGGRAPH_NO_VERSION_CHECK: "true"
     command: >
       bash -c "
         cd /app &&
-        pip install -r requirements.txt &&
+        pip install --prefer-binary --index-url https://download.pytorch.org/whl/cpu 'torch>=2.0.0' torchvision &&
+        sed -E 's/^xgboost([<>=!~ ;#]|$$)/xgboost-cpu\\1/' requirements.txt > /tmp/requirements-cpu.txt &&
+        pip install -r /tmp/requirements-cpu.txt &&
         celery -A app.core.celery_app beat -S app.core.celery_app.AvalokaScheduler -l info
       "
     volumes:

@@ -263,7 +263,7 @@ def test_t1_8_api_port_probes_and_nodeport(rendered_chart):
 
 # --------------------------------------------------------------------------- T1.9
 def test_t1_9_single_source_ray_version():
-    """D2 guard: ray image tag == both CR rayVersion == requirements ray pin == 2.49.2."""
+    """D2 guard: ray image tag == both CR rayVersion == requirements ray pin == RAY_VERSION."""
     dockerfile = (REPO_ROOT / "deploy/docker/Dockerfile.ray").read_text()
     m = re.search(r"FROM rayproject/ray:([0-9.]+)-py311", dockerfile)
     assert m, "could not find ray base image tag"
@@ -278,14 +278,39 @@ def test_t1_9_single_source_ray_version():
     rs_ver = rs["spec"]["rayClusterConfig"]["rayVersion"]
 
     req = (REPO_ROOT / "requirements.txt").read_text()
-    rm = re.search(r"ray\[ml\]==([0-9.]+)", req)
-    assert rm, "could not find ray[ml] pin in requirements.txt"
+    # The extras changed from [ml] to [air,serve]; match the pin, not the extras.
+    rm = re.search(r"^ray\[[a-z,]+\]==([0-9.]+)", req, re.M)
+    assert rm, "could not find the ray pin in requirements.txt"
     req_ver = rm.group(1)
 
     assert img_tag == rc_ver == rs_ver == req_ver == RAY_VERSION, (
         f"ray version mismatch: image={img_tag} raycluster={rc_ver} "
         f"rayservice={rs_ver} requirements={req_ver} expected={RAY_VERSION}"
     )
+
+    # The per-job templates and the Python-built clusters carry their own copies.
+    # Every analysis RayJob ran rayproject/ray:2.10.0 from app/infra/rayjob.yaml
+    # long after the app moved on, because nothing compared it with anything
+    # (found on the 1.0.1 live run, 2026-11-29). The templates hold render
+    # placeholders, so they are read as text, not parsed as YAML.
+    others = {}
+    for rel in ("app/infra/rayjob.yaml", "app/infra/rayjob_data_transfer.yaml"):
+        text = (REPO_ROOT / rel).read_text()
+        others[f"{rel} rayVersion"] = set(re.findall(r'rayVersion:\s*"([0-9.]+)"', text))
+        images = re.findall(r"rayproject/ray:([0-9.]+)-py311", text)
+        if images:
+            others[f"{rel} image"] = set(images)
+        pip = re.findall(r"^\s+- ([A-Za-z0-9_.\[\]-]+)==", text, re.M)
+        assert "ray" not in {p.split("[")[0].lower() for p in pip}, f"{rel}: a runtime_env must never reinstall Ray"
+    for rel in ("app/agents/mta_v2/gcp/create_ray_cluster.py",
+                "app/agents/mta_v2/inference_service_image/gcp/create_ray_cluster.py"):
+        text = (REPO_ROOT / rel).read_text()
+        others[f"{rel} image"] = set(re.findall(r'"rayproject/ray:([0-9.]+)-py311"', text))
+        others[f"{rel} rayVersion"] = set(re.findall(r'"rayVersion":\s*"([0-9.]+)"', text))
+    inf = (REPO_ROOT / "app/agents/mta_v2/inference_docker_image/requirements.txt").read_text()
+    others["inference_docker_image ray pin"] = set(re.findall(r"^ray(?:\[[^\]]*\])?==([0-9.]+)", inf, re.M))
+    wrong = {k: sorted(v) for k, v in others.items() if v != {RAY_VERSION}}
+    assert not wrong, f"these per-job Ray pins differ from {RAY_VERSION}: {wrong}"
 
 
 # --------------------------------------------------------------------------- T1.10
@@ -294,7 +319,7 @@ def test_t1_10_rbac_rayservices_and_ray_serve_url(rendered_chart):
     """D3 guard: rbac grants rayservices patch verbs; ConfigMap carries RAY_SERVE_URL."""
     docs = [d for d in yaml.safe_load_all(rendered_chart) if d]
     role = next(d for d in docs if d.get("kind") == "Role")
-    ray_rules = [r for r in role["rules"] if "ray.io" in r.get("apiGroups", [])]
+    ray_rules = [r for r in role["rules"] if any(g == "ray.io" for g in r.get("apiGroups", []))]
     assert ray_rules, "no ray.io rules in Role"
     rule = ray_rules[0]
     assert "rayservices" in rule["resources"]

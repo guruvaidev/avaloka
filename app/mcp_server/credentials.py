@@ -33,6 +33,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import threading
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import unquote, urlparse
@@ -248,3 +249,45 @@ def open_credential_handle(handle: Any) -> Optional[str]:
     if not isinstance(handle, dict) or handle.get("scheme") != HANDLE_SCHEME:
         return None
     return decrypt_secret({"ciphertext": handle.get("ciphertext"), "iv": handle.get("iv")})
+
+
+# ---------------------------------------------------------------------------
+# What of a failed connection may be shown
+# ---------------------------------------------------------------------------
+#
+# A driver's error text is written for the operator holding the DSN, not for
+# an HTTP reply: SQLAlchemy's ArgumentError quotes the whole URL, password
+# included, when it cannot parse one; pymongo's InvalidURI does the same; a
+# refused login names the host and the user. A reply gets the exception class
+# and one of a few plain reasons. The text itself belongs in the server log,
+# with the credentials of any URL in it masked.
+
+_DSN_CREDENTIALS_RE = re.compile(r"\b([A-Za-z][A-Za-z0-9+.\-]*://)[^/\s]*@")
+
+
+def redact_dsn(text: Optional[str]) -> str:
+    """``text`` with the ``user:password@`` of every URL-shaped DSN masked."""
+    return _DSN_CREDENTIALS_RE.sub(r"\1***@", text or "")
+
+
+_CONNECTION_FAILURE_REASONS = (
+    ("authentication failed", ("authentication", "password", "access denied", "login failed", "sasl")),
+    ("database not found", ("does not exist", "unknown database", "no such database", "not found")),
+    ("database driver not installed", ("no module named", "can't load plugin", "nosuchmodule", "not installed")),
+    ("invalid connection string", ("could not parse", "invalid uri", "invaliduri", "invalid connection",
+                                   "must include a database name")),
+    ("server unreachable", ("timed out", "timeout", "could not connect", "connection refused", "not known",
+                            "nodename nor servname", "no route", "unreachable", "connection reset",
+                            "closed the connection", "getaddrinfo")),
+)
+
+
+def connection_error_summary(exc: BaseException) -> str:
+    """A reply-safe line for a failed connection: the exception class and a plain reason."""
+    low = str(exc).lower()
+    reason = "connection failed"
+    for label, cues in _CONNECTION_FAILURE_REASONS:
+        if any(cue in low for cue in cues):
+            reason = label
+            break
+    return f"{type(exc).__name__}: {reason}"

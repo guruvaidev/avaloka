@@ -9,12 +9,26 @@
 #
 # Use the official Ray image as the base.
 #
-# 2.49.2 matches the app env (requirements.txt pins ray==2.49.2), so the injection
+# 2.56.0 matches the app env (requirements.txt pins ray==2.56.0), so the injection
 # scripts the planner generates and validates run on the same ray/daft/pyarrow stack
 # inside this container. The old 2.10.0 base broke against modern daft: daft's
 # flotilla error handler references ray.exceptions.ActorDiedError (added after 2.10),
 # so any task failure crashed with AttributeError instead of surfacing the real error.
-FROM rayproject/ray:2.49.2-py311
+FROM rayproject/ray:2.56.0-py311
+# Third-party usage beacons off by default (app/core/thirdparty_optout.py says
+# what each switch silences). Override with `-e` or the pod spec to opt back in.
+ENV DO_NOT_TRACK=true \
+    SCARF_NO_ANALYTICS=true \
+    ORT_DISABLE_TELEMETRY=1 \
+    ANONYMIZED_TELEMETRY=False \
+    MLFLOW_DISABLE_TELEMETRY=true \
+    HF_HUB_DISABLE_TELEMETRY=1 \
+    DVC_NO_ANALYTICS=1 \
+    RAY_USAGE_STATS_ENABLED=0 \
+    RAY_USAGE_STATS_REPORT_URL=http://127.0.0.1:9/ \
+    STREAMLIT_BROWSER_GATHER_USAGE_STATS=false \
+    LANGGRAPH_CLI_NO_ANALYTICS=1 \
+    LANGGRAPH_NO_VERSION_CHECK=true
 
 # Switch to root to install system dependencies
 USER root

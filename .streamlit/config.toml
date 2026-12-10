@@ -1,0 +1,4 @@
+# `streamlit run` reads its settings before app code runs, so the usage-stats
+# switch for a source checkout is set here (images set it in their ENV).
+[browser]
+gatherUsageStats = false

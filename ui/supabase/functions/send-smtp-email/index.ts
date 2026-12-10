@@ -182,7 +182,7 @@ Deno.serve(async (req) => {
         port: cfg.port,
         user: cfg.username,
         stage: e.stage ?? "unknown",
-        serverReply: e.reply ?? String(err),
+        serverReply: e.reply ?? (err instanceof Error ? err.message : "SMTP handshake failed"),
         transcript: client.transcript,
       }, 200);
     }

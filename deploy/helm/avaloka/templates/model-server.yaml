@@ -61,6 +61,7 @@ spec:
           # The object-store NetworkPolicy (seaweedfs.yaml) therefore does not
           # admit it, and must not (contract c6_18).
           env:
+            {{- include "avaloka.thirdPartyOptoutEnv" . | nindent 12 }}
             - name: MLFLOW_TRACKING_URI
               valueFrom:
                 configMapKeyRef: { name: {{ $fullname }}-config, key: MLFLOW_TRACKING_URI, optional: true }
@@ -231,6 +232,7 @@ spec:
               containerPort: {{ .Values.modelServer.port }}
           # Same rule as the CPU server: MLflow settings by key, no store address or keys.
           env:
+            {{- include "avaloka.thirdPartyOptoutEnv" . | nindent 12 }}
             - name: MLFLOW_TRACKING_URI
               valueFrom:
                 configMapKeyRef: { name: {{ $fullname }}-config, key: MLFLOW_TRACKING_URI, optional: true }

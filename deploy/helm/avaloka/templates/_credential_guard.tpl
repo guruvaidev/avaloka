@@ -63,3 +63,14 @@ a hosted Supabase project's setting is not visible to the chart.
 {{- end -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Refuse memory.pgvector.externalUrl together with existingSecret: with existingSecret
+the chart renders no Secret, so the URL would reach no pod and Layer 4 would quietly
+use POSTGRES_URL instead.
+*/}}
+{{- define "avaloka.checkPgvectorExternalUrl" -}}
+{{- if and .Values.existingSecret (eq ((.Values.memory).l4Backend | default "none") "pgvector") (dig "externalUrl" "" ((.Values.memory).pgvector | default dict)) -}}
+{{- fail (printf "memory.pgvector.externalUrl is set but existingSecret=%q means this chart renders no Secret to carry it. Add the key MEMORY_L4_PGVECTOR_URL to that Secret yourself and leave memory.pgvector.externalUrl empty." .Values.existingSecret) -}}
+{{- end -}}
+{{- end -}}

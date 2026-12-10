@@ -1,5 +1,4 @@
 import { supabase } from "@/integrations/supabase/external-client";
-import { BACKEND_API_BASE as API_BASE } from "@/lib/api/backend-config";
 
 /**
  * Integrations API client.
@@ -37,7 +36,6 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
   const accessToken = await getAccessToken();
   const headers = new Headers(init.headers as HeadersInit | undefined);
   headers.set("X-Backend-Path", path);
-  headers.set("X-Backend-Base", API_BASE);
   headers.set("Authorization", `Bearer ${accessToken}`);
   if (init.body) headers.set("Content-Type", "application/json");
   return fetch(proxyUrl(), { ...init, headers });

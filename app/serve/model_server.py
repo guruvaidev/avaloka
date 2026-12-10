@@ -21,16 +21,25 @@ when the API passes the registry record, else the run's ONNX artifact) and
 live in an LRU bounded by bytes (``MODEL_SERVER_MEMORY_BUDGET_BYTES``) and by
 count (``MODEL_SERVER_MAX_MODELS``). Credentials come from the environment;
 nothing in a request body is a credential. No cloud SDK is imported here.
+
+Everything in the path and body is caller data. ``run_id``, ``registered_name``
+and ``version`` must be plain MLflow identifiers, and a ``model_uri`` that names
+the local filesystem (a bare path or ``file://``) is served only from under
+``MODEL_SERVER_LOCAL_MODEL_ROOT``; with that unset, local URIs are refused. A
+request that fails these checks is a 400 and never touches a path.
 """
 from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
+from urllib.parse import unquote, urlparse
 
 from app.serve.inference import _Model, _materialize, _to_vector
 
@@ -139,6 +148,71 @@ class ModelCache:
 
 
 # --------------------------------------------------------------------------- #
+# Request validation
+# --------------------------------------------------------------------------- #
+
+class ModelRequestError(ValueError):
+    """The request names something the server refuses to load (a 400, not a 422)."""
+
+
+LOCAL_MODEL_ROOT_ENV = "MODEL_SERVER_LOCAL_MODEL_ROOT"
+# What MLflow / gcsfs materialise for us; anything else names the local filesystem.
+_REMOTE_SCHEMES = ("runs:/", "models:/", "mlflow-artifacts:/", "http://", "https://", "gs://")
+# MLflow identifiers: no separators, so a value cannot reshape the URI it is placed in.
+_IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$")
+
+
+def check_identifier(value: Any, what: str) -> str:
+    text = str(value)
+    if not _IDENTIFIER.match(text):
+        raise ModelRequestError(f"invalid {what}: {text[:80]!r}")
+    return text
+
+
+def local_model_root() -> Optional[Path]:
+    root = os.getenv(LOCAL_MODEL_ROOT_ENV, "").strip()
+    return Path(root).resolve() if root else None
+
+
+def local_source(model_uri: str, root: Optional[Path] = None) -> Optional[str]:
+    """``None`` for a remote URI; for a filesystem URI, the resolved path under the
+    local model root. Refuses (``ModelRequestError``) a ``..`` segment anywhere, a
+    NUL byte, a local URI when no root is configured, and any path -- absolute,
+    relative or via a symlink -- that resolves outside the root."""
+    if not isinstance(model_uri, str) or not model_uri or "\x00" in model_uri:
+        raise ModelRequestError("model_uri must be a non-empty string")
+    if ".." in model_uri.replace("\\", "/").split("/"):
+        raise ModelRequestError("model_uri must not contain a '..' segment")
+    if model_uri.startswith(_REMOTE_SCHEMES):
+        return None
+    raw = unquote(urlparse(model_uri).path) if model_uri.startswith("file://") else model_uri
+    if ".." in raw.replace("\\", "/").split("/"):
+        raise ModelRequestError("model_uri must not contain a '..' segment")
+    root = root if root is not None else local_model_root()
+    if root is None:
+        raise ModelRequestError(f"local model paths are not served ({LOCAL_MODEL_ROOT_ENV} is unset)")
+    candidate = Path(raw) if os.path.isabs(raw) else root / raw
+    try:
+        resolved = candidate.resolve()
+    except (OSError, RuntimeError) as exc:  # unreadable or looping symlink chain
+        raise ModelRequestError(f"model path cannot be resolved: {exc.__class__.__name__}") from exc
+    if not resolved.is_relative_to(root):
+        raise ModelRequestError("model path is outside the local model root")
+    return str(resolved)
+
+
+def check_request(run_id: str, body: Dict[str, Any]) -> None:
+    """Validate the caller-controlled parts of a load/predict request before any
+    URI is built or any path touched."""
+    check_identifier(run_id, "run_id")
+    for key in ("registered_name", "version"):
+        if body.get(key) not in (None, ""):
+            check_identifier(body[key], key)
+    if body.get("model_uri") is not None:
+        local_source(body["model_uri"])
+
+
+# --------------------------------------------------------------------------- #
 # Loading
 # --------------------------------------------------------------------------- #
 
@@ -159,8 +233,11 @@ def resolve_model_uri(run_id: str, *, model_uri: Optional[str] = None,
 def load_model(run_id: str, model_uri: str, tracking_uri: Optional[str] = None) -> CacheEntry:
     """Materialise and open the artifact. ONNX by default; a registry ``models:/`` URI that
     resolves to an MLflow model directory is loaded through onnxruntime when it holds an
-    ONNX file, else through ``mlflow.pyfunc`` (1.7's scikit-learn families)."""
-    local = _materialize(model_uri, tracking_uri or os.getenv("MLFLOW_TRACKING_URI") or None)
+    ONNX file, else through ``mlflow.pyfunc`` (1.7's scikit-learn families). A filesystem
+    URI is only ever opened from under the local model root (``local_source``)."""
+    local = local_source(model_uri)
+    if local is None:
+        local = _materialize(model_uri, tracking_uri or os.getenv("MLFLOW_TRACKING_URI") or None)
     path = local
     if os.path.isdir(local):
         onnx_candidates = [os.path.join(r, f) for r, _, fs in os.walk(local) for f in fs if f.endswith(".onnx")]
@@ -219,6 +296,10 @@ def create_app(cache: Optional[ModelCache] = None, loader: Optional[Callable[...
     load_lock = threading.Lock()
 
     def _ensure(run_id: str, body: Dict[str, Any]) -> CacheEntry:
+        try:
+            check_request(run_id, body)
+        except ModelRequestError as exc:
+            raise HTTPException(status_code=400, detail={"error": str(exc)})
         entry = cache.get(run_id)
         if entry is not None:
             return entry
@@ -230,6 +311,8 @@ def create_app(cache: Optional[ModelCache] = None, loader: Optional[Callable[...
                 return entry
             try:
                 entry = loader(run_id, uri)
+            except ModelRequestError as exc:
+                raise HTTPException(status_code=400, detail={"error": str(exc), "model_uri": uri})
             except ModelLoadError as exc:
                 raise HTTPException(status_code=422, detail={"error": str(exc), "model_uri": uri})
             except Exception as exc:  # noqa: BLE001 - the reason goes back to the worker, not a stack

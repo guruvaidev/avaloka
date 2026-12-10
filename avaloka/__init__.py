@@ -9,6 +9,10 @@ automation, and economics over agent theatre. Every mission reports the time
 spent, the money spent, the quality achieved and the human effort it replaced.
 """
 
+from avaloka.thirdparty_optout import disable_thirdparty_telemetry as _disable_thirdparty_telemetry
 from avaloka.version import __version__
+
+# Before anything here imports ray or mlflow.
+_disable_thirdparty_telemetry()
 
 __all__ = ["__version__"]

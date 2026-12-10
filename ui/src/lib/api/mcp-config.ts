@@ -1,24 +1,25 @@
 /**
- * MCP service base URLs — SEPARATE services from BACKEND_API_BASE.
- *  - MCP_API_BASE : onboarding/registration service (local port 8081)
- *  - MCP_TOOL_BASE: MCP tool server, /call_tool     (local port 8082)
- * Each has its own tunnel; they are NOT the backend tunnel.
- * Change these ONE place when the tunnel URLs rotate.
+ * The MCP services as the browser names them in X-Backend-Base: names, not
+ * addresses. The UI server resolves each from its own environment
+ * (routes/api/public/backend-proxy.ts), so no in-cluster address reaches the page.
+ *  - mcp-api  : onboarding/registration service (server: MCP_API_BASE)
+ *  - mcp-tool : MCP tool server (server: MCP_TOOL_BASE)
  */
-// export const MCP_API_BASE =
-//   (import.meta.env.VITE_MCP_API_BASE as string | undefined)?.replace(/\/$/, "") ||
-//   "https://participants-one-tmp-scene.trycloudflare.com";
+export const MCP_API_TARGET = "mcp-api";
+export const MCP_TOOL_TARGET = "mcp-tool";
 
-// export const MCP_TOOL_BASE =
-//   (import.meta.env.VITE_MCP_TOOL_BASE as string | undefined)?.replace(/\/$/, "") ||
-//   "https://broad-sophisticated-select-turned.trycloudflare.com";
-
-import { runtimeEnv } from "@/lib/runtime-env";
-
-export const MCP_API_BASE =
-  runtimeEnv.MCP_API_BASE?.replace(/\/$/, "") ||
-  "http://127.0.0.1:8081";
-
-export const MCP_TOOL_BASE =
-  runtimeEnv.MCP_TOOL_BASE?.replace(/\/$/, "") ||
-  "http://127.0.0.1:8082";
+/**
+ * Every call the app makes to those services, and nothing else: the proxy
+ * forwards exactly these method + path pairs.
+ */
+export const MCP_CALLS: Record<string, readonly string[]> = {
+  // Saving a new database connection (DatabaseConnectModal).
+  [MCP_API_TARGET]: ["POST /customers/register"],
+  [MCP_TOOL_TARGET]: [
+    // The connections pill (backendApi.checkMcpHealth).
+    "GET /health",
+    // List tables / describe table (DatabaseQueryModal); the server
+    // authenticates each call by the connection's api_key.
+    "POST /call_tool",
+  ],
+};

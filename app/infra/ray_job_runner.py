@@ -35,6 +35,8 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Mapping, Optional, Tuple
 from contextlib import contextmanager
 
+from app.core.thirdparty_optout import disable_thirdparty_telemetry
+
 logger = logging.getLogger(__name__)
 
 
@@ -308,19 +310,40 @@ def _parse_rfc3339(dt_str: Optional[str]) -> Optional[datetime]:
         return None
 
 
+_KIND_RAYJOB_LINE_RE = re.compile(r"^[ \t]*kind:[ \t]*RayJob[ \t]*$")
+_METADATA_LINE_RE = re.compile(r"^[ \t]*metadata:[ \t]*$")
+_NAME_LINE_RE = re.compile(r"^[ \t]+name:[ \t]*([A-Za-z0-9\-\.]+)[ \t]*$")
+
+
+def _first_metadata_name(lines: list[str]) -> Optional[str]:
+    """The first indented ``name:`` after the first ``metadata:`` line, or None.
+
+    A line scan, not a regex: the old ``metadata:\\s*\\n(?:\\s+.*\\n)*?\\s+name:``
+    (with DOTALL) backtracked exponentially on a run of blank indented lines
+    (CodeQL py/redos), and with DOTALL its ``.*`` reached past the block anyway,
+    so this is what it matched.
+    """
+    for i, line in enumerate(lines):
+        if _METADATA_LINE_RE.match(line):
+            for later in lines[i + 1:]:
+                m = _NAME_LINE_RE.match(later)
+                if m:
+                    return m.group(1)
+            return None
+    return None
+
+
 def _extract_rayjob_name_from_yaml(yaml_text: str) -> Optional[str]:
     if not yaml_text:
         return None
-    kind_idx = [m.start() for m in re.finditer(r"(?m)^\s*kind:\s*RayJob\s*$", yaml_text)]
-    for idx in kind_idx:
-        tail = yaml_text[idx: idx + 2000]
-        m = re.search(r"(?ms)^\s*metadata:\s*\n(?:\s+.*\n)*?\s+name:\s*([A-Za-z0-9\-\.]+)\s*$", tail)
-        if m:
-            return m.group(1).strip()
-    m2 = re.search(r"(?ms)^\s*metadata:\s*\n(?:\s+.*\n)*?\s+name:\s*([A-Za-z0-9\-\.]+)\s*$", yaml_text)
-    if m2:
-        return m2.group(1).strip()
-    return None
+    lines = yaml_text.splitlines()
+    for i, line in enumerate(lines):
+        if _KIND_RAYJOB_LINE_RE.match(line):
+            # The RayJob's own metadata, not a ConfigMap's earlier in the stream.
+            name = _first_metadata_name(lines[i:])
+            if name:
+                return name
+    return _first_metadata_name(lines)
 
 
 def _literal_block(yaml_text: str, key: str) -> Optional[str]:
@@ -653,6 +676,9 @@ def _run_ray_job_direct(
             "working_dir": tmpdir,
             "pip": pip_packages,
             "env_vars": {
+                # Third-party beacons off on the workers, as this process has
+                # the switches; the job's own env wins.
+                **disable_thirdparty_telemetry(),
                 **runtime_env.get("env_vars", {}),
                 **gcp_env,
             },

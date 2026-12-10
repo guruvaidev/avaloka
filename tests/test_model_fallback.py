@@ -252,7 +252,7 @@ def test_explicit_profile_beats_detection(cluster, monkeypatch):
 def test_laptop_gets_the_small_model(laptop):
     """A laptop asked to serve 27B+ turns a fallback into a hang."""
     assert local_fallback_model() == LOCAL_MODEL_LAPTOP
-    assert "4b" in LOCAL_MODEL_LAPTOP.lower()
+    assert LOCAL_MODEL_LAPTOP == "granite4:3b"   # 2.1 GB, not the 13 GB quality option
 
 
 def test_cluster_gets_the_large_model(cluster):

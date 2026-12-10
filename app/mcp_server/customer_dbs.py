@@ -29,6 +29,8 @@ from fastapi.responses import JSONResponse
 from urllib.parse import urlparse, unquote
 
 from app.mcp_server.credentials import (
+    connection_error_summary,
+    redact_dsn,
     CredentialKeyMissing, NEEDS_REREGISTERING, WRONG_KEY_MESSAGE, credential_handle, load_registry,
     load_unreadable, read_raw, save_registry,
 )
@@ -349,7 +351,8 @@ class DatabaseConnectionManager:
                     "database_type": "mongodb",
                 }
             except Exception as e:
-                return {"success": False, "error": str(e), "error_type": type(e).__name__}
+                logger.warning(f"Connection test failed for {conn.customer_id}: {type(e).__name__}: {redact_dsn(str(e))}")
+                return {"success": False, "error": connection_error_summary(e), "error_type": type(e).__name__}
             finally:
                 if client is not None:
                     client.close()
@@ -402,7 +405,10 @@ class DatabaseConnectionManager:
                     if conn.database_type == 'postgresql':
                         result = connection.execute(text("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public'"))
                     elif conn.database_type in ['mysql', 'mariadb']:
-                        result = connection.execute(text(f"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '{conn.database_name}'"))
+                        result = connection.execute(
+                            text("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = :schema"),
+                            {"schema": conn.database_name},
+                        )
                     elif conn.database_type == 'sqlite':
                         result = connection.execute(text("SELECT COUNT(*) FROM sqlite_master WHERE type='table'"))
                     elif conn.database_type == 'mssql':
@@ -426,9 +432,10 @@ class DatabaseConnectionManager:
             }
 
         except Exception as e:
+            logger.warning(f"Connection test failed for {conn.customer_id}: {type(e).__name__}: {redact_dsn(str(e))}")
             return {
                 "success": False,
-                "error": str(e),
+                "error": connection_error_summary(e),
                 "error_type": type(e).__name__
             }
 
@@ -865,7 +872,8 @@ async def test_customer_connection(customer_id: str, caller: Caller = Depends(re
                     "database_type": "mongodb",
                 }
             except Exception as e:
-                connection_test = {"success": False, "error": str(e), "database_type": "mongodb"}
+                logger.warning(f"test-connection failed for {customer_id}: {type(e).__name__}: {redact_dsn(str(e))}")
+                connection_test = {"success": False, "error": connection_error_summary(e), "database_type": "mongodb"}
             finally:
                 if client is not None:
                     client.close()
@@ -909,9 +917,12 @@ async def test_customer_connection(customer_id: str, caller: Caller = Depends(re
         }
 
     except Exception as e:
+        # The driver's text names hosts and users and, for a URL it could not
+        # parse, quotes the whole DSN; the reply gets the class and a reason.
+        logger.warning(f"test-connection failed for {customer_id}: {type(e).__name__}: {redact_dsn(str(e))}")
         connection_test = {
             "success": False,
-            "error": str(e),
+            "error": connection_error_summary(e),
             "database_type": db_type
         }
 

@@ -122,7 +122,7 @@ def test_t2_rbac_grants_rayjobs_and_rayservices(deployed):
     live `kubectl auth can-i` needs the ray.io CRDs installed (that's T3, which
     validates it end-to-end); here we assert the RBAC rule the chart ships."""
     role = k8s.get_json("get", "role", "avaloka")
-    ray_rules = [r for r in role["rules"] if "ray.io" in r.get("apiGroups", [])]
+    ray_rules = [r for r in role["rules"] if any(g == "ray.io" for g in r.get("apiGroups", []))]
     assert ray_rules, "no ray.io rules in the chart Role"
     rule = ray_rules[0]
     assert "rayjobs" in rule["resources"] and "rayservices" in rule["resources"]

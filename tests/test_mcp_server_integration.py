@@ -194,7 +194,7 @@ class MultiDatabaseIntegrationTest:
             }
             
             self.registered_customers[db_type] = customer_info
-            logger.info(f"✓ {db_type.upper()} customer registered successfully with API key: {result['api_key'][:8]}...")
+            logger.info(f"✓ {db_type.upper()} customer registered successfully (API key received, {len(result['api_key'])} chars)")
             return customer_info
 
     async def test_mcp_connection_for_database(self, db_type: str):

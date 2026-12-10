@@ -308,16 +308,19 @@ def _dispatch_execution_memory_record(
 ) -> None:
     """Import the Celery task lazily to avoid a celery_app/execution_agent cycle."""
     try:
-        from app.services.milvus_recorder import record_execution_to_milvus
+        from app.services.db.episodic_backend import get_episodic_backend
+        if not get_episodic_backend().enabled:
+            return  # no Layer 4 store configured: nothing to queue
+        from app.services.episodic_recorder import record_execution_episode
 
-        record_execution_to_milvus.delay(
+        record_execution_episode.delay(
             session_id,
             content[:2000],
             agent_role,
             notebook_id=notebook_id,
         )
     except Exception as e:
-        logger.error(f"Failed to dispatch milvus recording task: {e}")
+        logger.error(f"Failed to dispatch episodic recording task: {e}")
 
 
 def _normalize_secret_provider(raw: str, data_uri: str) -> str:
@@ -924,12 +927,12 @@ def execution_agent_node(state: ETLState) -> ETLState:
         if user_msgs:
             query_intent = str(user_msgs[-1])
 
-        milvus_context_id = new_state.get("milvus_context_id", "default_notebook")
+        episodic_context_id = new_state.get("episodic_context_id", "default_notebook")
         _dispatch_execution_memory_record(
             session_id,
             content_to_embed,
             "assistant",
-            notebook_id=milvus_context_id,
+            notebook_id=episodic_context_id,
         )
 
         try:
@@ -1253,12 +1256,12 @@ def _execution_agent_node_local(state: ETLState) -> ETLState:
         if user_msgs:
             query_intent = str(user_msgs[-1])
 
-        milvus_context_id = new_state.get("milvus_context_id", "default_notebook")
+        episodic_context_id = new_state.get("episodic_context_id", "default_notebook")
         _dispatch_execution_memory_record(
             session_id,
             content_to_embed,
             "assistant",
-            notebook_id=milvus_context_id,
+            notebook_id=episodic_context_id,
         )
 
         try:
@@ -1790,12 +1793,12 @@ def execution_agent_node_ssh(state: ETLState, server: str) -> ETLState:
         if user_msgs:
             query_intent = str(user_msgs[-1])
 
-        milvus_context_id = new_state.get("milvus_context_id", "default_notebook")
+        episodic_context_id = new_state.get("episodic_context_id", "default_notebook")
         _dispatch_execution_memory_record(
             session_id,
             content_to_embed,
             "assistant",
-            notebook_id=milvus_context_id,
+            notebook_id=episodic_context_id,
         )
 
         try:

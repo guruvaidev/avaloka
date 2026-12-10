@@ -20,7 +20,10 @@ pandas and pyarrow cover the rest, and XML uses the standard library's
 
 from __future__ import annotations
 
+import codecs
 import hashlib
+import re
+import zlib
 from dataclasses import dataclass, field
 from typing import Any
 from pathlib import Path
@@ -112,6 +115,199 @@ def _reject_unusable(frame: pd.DataFrame, path: Path, fmt: str) -> None:
             f"{path.name} has column headers but no rows ({_name_preview(names)}). "
             "There is nothing to analyse. Check the export actually wrote its rows."
         )
+
+
+#: Leading bytes of the containers most often handed over under a text name.
+#: Each holds a byte or a shape that a text export does not begin with.
+_BINARY_SIGNATURES = (
+    (b"\x1f\x8b\x08", "gzip-compressed data"),
+    (b"PK\x03\x04", "a zip archive (an .xlsx workbook is one)"),
+    (b"PK\x05\x06", "an empty zip archive"),
+    (b"\xfd7zXZ\x00", "xz-compressed data"),
+    (b"\x28\xb5\x2f\xfd", "zstd-compressed data"),
+    (b"\x04\x22\x4d\x18", "LZ4-compressed data"),
+    (b"\xff\x06\x00\x00sNaPpY", "snappy-compressed data"),
+    (b"7z\xbc\xaf\x27\x1c", "a 7-Zip archive"),
+    (b"Rar!\x1a\x07", "a RAR archive"),
+    (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1", "a legacy Office file (.xls or .doc)"),
+    (b"Obj\x01", "an Avro container"),
+    (b"ARROW1\x00\x00", "an Arrow (Feather) file"),
+    (b"SQLite format 3\x00", "a SQLite database"),
+    (b"\x89PNG\r\n\x1a\n", "a PNG image"),
+)
+#: Signatures that need more than a fixed prefix, because the prefix alone is
+#: printable and could open a header row.
+_BINARY_PATTERNS = (
+    # bzip2: the block (or end-of-stream) marker after the level digit.
+    (re.compile(rb"BZh[1-9](?:1AY&SY|\x17rE8P\x90)"), "bzip2-compressed data"),
+    (re.compile(rb"[\x50-\x5f]\x2a\x4d\x18"), "zstd-compressed data"),
+    # GIF: a NUL or control byte in the screen descriptor.
+    (re.compile(rb"GIF8[79]a.{0,6}?[\x00-\x08\x0e-\x1f]", re.DOTALL), "a GIF image"),
+    (re.compile(rb"\xff\xd8\xff[\xc0-\xfe]"), "a JPEG image"),
+    (re.compile(rb"%PDF-[12]\.[0-9][\r\n%]"), "a PDF document"),
+    # tar: the magic sits after the first member's name and sizes.
+    (re.compile(rb".{257}ustar(?:\x00|  \x00)", re.DOTALL), "a tar archive"),
+)
+_ZLIB_HEADERS = (b"x\x01", b"x\x5e", b"x\x9c", b"x\xda")
+#: Control bytes counted as evidence of binary. Left out: NUL (judged by its
+#: pattern), backspace (overstrike), tab, line breaks, vertical tab, form
+#: feed, the DOS end-of-file mark, escape, and the 0x1C-0x1F field separators.
+_CONTROL_BYTES = bytes([*range(1, 8), *range(14, 26)])
+#: Never evidence on their own. Both groups together are: binary spreads over
+#: all control bytes, where text with a control-byte delimiter uses one group.
+_SEPARATOR_BYTES = bytes([8, *range(28, 32)])
+_BINARY_SAMPLE_BYTES = 64 * 1024
+_FOOTER_BYTES = 8
+
+
+def _pandas_compression(path: Path) -> str | None:
+    """The decompression ``pd.read_csv`` applies to this name (``x.csv.gz``)."""
+    from pandas.io.common import infer_compression
+
+    return infer_compression(str(path), "infer")
+
+
+def _is_zlib(head: bytes) -> bool:
+    """A zlib header that really inflates: ``x`` plus a high byte can be text."""
+    if not head.startswith(_ZLIB_HEADERS):
+        return False
+    stream = zlib.decompressobj()
+    try:
+        stream.decompress(head, _BINARY_SAMPLE_BYTES)
+    except zlib.error:
+        return False
+    return bool(stream.eof or stream.unconsumed_tail or len(head) >= _BINARY_SAMPLE_BYTES)
+
+
+def _signature_kind(head: bytes) -> str | None:
+    for signature, kind in _BINARY_SIGNATURES:
+        if head.startswith(signature):
+            return kind
+    for pattern, kind in _BINARY_PATTERNS:
+        if pattern.match(head):
+            return kind
+    return "zlib-compressed data" if _is_zlib(head) else None
+
+
+def _footer_kind(head: bytes, tail: bytes, size: int) -> str | None:
+    """Parquet and ORC, whose leading magic is printable: judged with the end
+    of the file too. A large ORC file can be mostly readable bytes."""
+    if head.startswith(b"PAR1") and tail.endswith(b"PAR1") and size >= 12:
+        footer = int.from_bytes(tail[-8:-4], "little")
+        if 0 < footer <= size - 12:
+            return "a Parquet file"
+    # The ORC postscript closes with its own magic field, then its length.
+    if head.startswith(b"ORC") and tail[-8:-1] == b"\x82\xf4\x03\x03ORC":
+        return "an ORC file"
+    return None
+
+
+def _nul_alternates(body: bytes) -> bool:
+    """NULs on one side of every byte pair, as UTF-16 and UTF-32 write ASCII.
+    NUL padding and NUL null-markers fall on both sides about equally."""
+    shares = [half.count(0) / len(half) for half in (body[0::2], body[1::2]) if half]
+    return len(shares) == 2 and max(shares) > 0.8 and min(shares) < 0.6
+
+
+def _binary_kind(head: bytes) -> str | None:
+    """What ``head`` is, when it is not delimited text; ``None`` when it may be."""
+    if head.startswith((b"\x00\x00\xfe\xff", b"\xff\xfe\x00\x00")):
+        return "UTF-32 text"
+    if head.startswith((b"\xff\xfe", b"\xfe\xff")):
+        # UTF-16 by its byte-order mark, if what follows decodes as such.
+        codec = "utf-16-le" if head.startswith(b"\xff\xfe") else "utf-16-be"
+        kind = _signature_kind(head[2:])
+        if kind:
+            return kind
+        # Unpaired surrogates mark what is not UTF-16. They are passed through
+        # to be counted, so a U+FFFD the file really holds is not one.
+        text = codecs.getincrementaldecoder(codec)("surrogatepass").decode(head[2:], False)
+        bad = sum(0xD800 <= ord(ch) <= 0xDFFF or (ord(ch) < 32 and ord(ch) in _CONTROL_BYTES)
+                  for ch in text)
+        return "binary data" if bad >= 4 and bad > len(text) * 0.01 else None
+    head = head.removeprefix(codecs.BOM_UTF8)
+    kind = _signature_kind(head)
+    if kind:
+        return kind
+    # Padding after the last row, in any mix, is harmless.
+    body = head.rstrip(b"\x00\r\n\x1a")
+    if b"\x1b$)" in body:  # ISO-2022 text switches sets with shift out / in
+        body = body.translate(None, b"\x0e\x0f")
+    controls = len(body) - len(body.translate(None, _CONTROL_BYTES))
+    nuls = body.count(0)
+    separators = len(body) - len(body.translate(None, _SEPARATOR_BYTES))
+    if controls >= 4 and (
+        (controls > len(body) * 0.01 and controls + nuls > len(body) * 0.05)
+        or min(controls, separators) > len(body) * 0.03
+    ):
+        return "binary data"
+    if nuls >= 4 and _nul_alternates(body):
+        return "UTF-16 or UTF-32 text without a byte-order mark"
+    return None
+
+
+def refuse_binary_bytes(head: bytes, name: str, fmt: str = "csv", *,
+                        tail: bytes = b"", size: int = 0) -> None:
+    """:func:`refuse_binary_text` for a caller holding the bytes: ``head`` is
+    the first 64 KiB; ``tail`` (last 8 bytes) and ``size`` let Parquet and ORC
+    be recognised."""
+    kind = _footer_kind(head, tail, size) or _binary_kind(head)
+    if kind is not None:
+        raise UnusableDataset(
+            f"{name} is unreadable as {fmt.upper()} text: it holds {kind}. "
+            f"Decompress it or re-export it as UTF-8 {fmt.upper()}; a spreadsheet "
+            "or Parquet file needs its own extension."
+        )
+
+
+def refuse_binary_text(path: Path, fmt: str | None = None, name: str | None = None) -> None:
+    """Refuse content recognised as compressed or binary before it is parsed.
+
+    Judged on the bytes, because latin-1 decodes anything: what a gzip stream
+    parsed into depended on the timestamp in its header -- usually mojibake
+    column names, sometimes a tokenizer error, sometimes an accepted table.
+
+    This is a heuristic, not a proof that a file is text: it looks at container
+    signatures and the share of control bytes in the first 64 KiB, and at the
+    last bytes for Parquet and ORC. Binary data further in, or a format with no
+    signature and few control bytes, passes.
+
+    A name pandas decompresses (``.csv.gz``) is judged on what it
+    decompresses to. ``name`` is what the message calls the file, for a caller
+    holding it under a temporary one.
+    """
+    from pandas.io.common import get_handle
+
+    name = name or path.name
+    if fmt is None:
+        fmt = "tsv" if ".tsv" in (suffix.lower() for suffix in path.suffixes) else "csv"
+    compression = _pandas_compression(path)
+    try:
+        with get_handle(path, "rb", compression=compression, is_text=False) as handles:
+            head = handles.handle.read(_BINARY_SAMPLE_BYTES)
+    except (FileNotFoundError, PermissionError, IsADirectoryError):
+        raise
+    except ImportError as exc:  # .zst without the zstandard package
+        raise UnusableDataset(f"{name} cannot be decompressed here. {str(exc)[:200]}") from exc
+    except Exception as exc:
+        if not compression:
+            raise
+        if "Multiple files found" in str(exc):
+            reason = "the archive holds more than one file; a compressed CSV must hold exactly one"
+        else:
+            reason = (f"its name says {compression} but it does not decompress "
+                      f"({type(exc).__name__})")
+        raise UnusableDataset(f"{name} is unreadable: {reason}.") from exc
+    if not compression:
+        size = path.stat().st_size
+        with path.open("rb") as fh:
+            fh.seek(max(0, size - _FOOTER_BYTES))
+            tail = fh.read(_FOOTER_BYTES)
+    elif len(head) < _BINARY_SAMPLE_BYTES:  # the whole content is in hand
+        size, tail = len(head), head[-_FOOTER_BYTES:]
+    else:
+        size, tail = 0, b""
+    refuse_binary_bytes(head, name, fmt, tail=tail, size=size)
 
 
 def _sha256(path: Path, limit: int = 64 * 1024 * 1024) -> str:
@@ -427,8 +623,17 @@ def _read_avro(path: Path) -> pd.DataFrame:
 
 def _sniff_delimiter(path: Path) -> str:
     """Pick the most likely delimiter from the header line (',', ';', '\\t', '|')."""
-    with path.open("r", errors="replace") as fh:
-        header = fh.readline()
+    compression = _pandas_compression(path)
+    if compression:
+        # The header pandas will parse, not the compressed bytes: sniffing
+        # those gave a different delimiter from one write to the next.
+        from pandas.io.common import get_handle
+
+        with get_handle(path, "r", compression=compression, errors="replace") as handles:
+            header = handles.handle.readline()
+    else:
+        with path.open("r", errors="replace") as fh:
+            header = fh.readline()
     candidates = {d: header.count(d) for d in [",", ";", "\t", "|"]}
     best = max(candidates, key=candidates.get)
     return best if candidates[best] > 0 else ","
@@ -565,6 +770,7 @@ def load_dataset(source: str) -> DatasetHandle:
         frame = pd.read_parquet(path)
         fmt = "parquet"
     elif suffix in {".csv", ".tsv", ".txt"}:
+        refuse_binary_text(path)
         delimiter = "\t" if suffix == ".tsv" else _sniff_delimiter(path)
         frame = _read_csv(path, delimiter)
         fmt = "csv"
@@ -584,6 +790,7 @@ def load_dataset(source: str) -> DatasetHandle:
         frame, fmt = _read_excel(path), "excel"
     else:
         # Last-ditch attempt: try CSV, then parquet.
+        refuse_binary_text(path)
         try:
             delimiter = _sniff_delimiter(path)
             frame = _read_csv(path, delimiter)

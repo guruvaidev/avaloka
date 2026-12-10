@@ -2,11 +2,26 @@
 # Ray worker/head image for avaloka: Ray runtime + avaloka compute deps + app code,
 # so RayCluster nodes can run sampling/transform/training and the Serve app.
 # Build context = repo root:  docker build -f deploy/docker/Dockerfile.ray -t avaloka-ray:latest .
+# The default build is GPU-free (--build-arg ACCELERATOR=gpu for GPU workers).
 #
 # Pin the Ray base image to the Ray version compatible with the KubeRay operator
 # installed by app/infra/ray_manager.py (KUBERAY_OPERATOR_VERSION=1.4.2, which
 # supports Ray 2.38.0+ per the KubeRay compatibility matrix; 2.9.3 predated it).
-FROM rayproject/ray:2.49.2-py311
+FROM rayproject/ray:2.56.0-py311
+# Third-party usage beacons off by default (app/core/thirdparty_optout.py says
+# what each switch silences). Override with `-e` or the pod spec to opt back in.
+ENV DO_NOT_TRACK=true \
+    SCARF_NO_ANALYTICS=true \
+    ORT_DISABLE_TELEMETRY=1 \
+    ANONYMIZED_TELEMETRY=False \
+    MLFLOW_DISABLE_TELEMETRY=true \
+    HF_HUB_DISABLE_TELEMETRY=1 \
+    DVC_NO_ANALYTICS=1 \
+    RAY_USAGE_STATS_ENABLED=0 \
+    RAY_USAGE_STATS_REPORT_URL=http://127.0.0.1:9/ \
+    STREAMLIT_BROWSER_GATHER_USAGE_STATS=false \
+    LANGGRAPH_CLI_NO_ANALYTICS=1 \
+    LANGGRAPH_NO_VERSION_CHECK=true
 
 USER root
 
@@ -15,7 +30,21 @@ USER root
 # exact training environment used by the standalone training image.  The MTA
 # entrypoint itself is copied below as part of ``COPY app ./app``.
 COPY app/agents/mta_v2/training_docker_image/requirements.txt /tmp/mta-requirements.txt
-RUN pip install --no-cache-dir -r /tmp/mta-requirements.txt tabulate
+# cpu (default) or gpu. The requirements file names the CPU wheel index, so the
+# gpu build drops that line. The Ray base image carries cupy-cuda12x even in its
+# CPU variant; the cpu build removes it (its bytes stay in the base layer).
+# cpu (default) or gpu: docs/deployment.md, "CPU and GPU images".
+ARG ACCELERATOR=cpu
+LABEL ai.avaloka.accelerator="${ACCELERATOR}"
+RUN case "$ACCELERATOR" in cpu|gpu) ;; \
+      *) echo "ACCELERATOR must be cpu or gpu, not '$ACCELERATOR'" >&2; exit 1 ;; esac
+RUN if [ "$ACCELERATOR" = gpu ]; then sed -i '/^--extra-index-url/d' /tmp/mta-requirements.txt; fi \
+    && pip install --no-cache-dir -r /tmp/mta-requirements.txt tabulate \
+    && if [ "$ACCELERATOR" = cpu ]; then \
+        pip uninstall --yes cupy-cuda12x \
+        && found="$(pip list --format=freeze | grep -iE '^(nvidia-|cuda-|cupy|triton==)' || true)" \
+        && { [ -z "$found" ] || { echo "CPU image, but GPU packages are installed: $found" >&2; exit 1; }; }; \
+    fi
 
 WORKDIR /home/ray/app
 COPY app ./app
