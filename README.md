@@ -1,3 +1,8 @@
+> [!NOTE]
+> **Avaloka 2.0.0 is in development. This branch is not a release.** It is
+> published to show progress: things here may change or break, and there is no
+> 2.0.0 tag or image to install yet.
+
 <!-- LOGO SLOT: docs/images/avaloka-logo.svg is a placeholder, not the Avaloka logo.
      Replace that one file (same name) with the real logo, then update the alt text. -->
 <p align="center">
