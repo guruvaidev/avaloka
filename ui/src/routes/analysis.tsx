@@ -4536,12 +4536,12 @@ function AnalysisPage() {
     );
   };
 
-  const renderChatSlot = (): ReactNode => renderChatPanel();
-
   return (
-    <div className="flex h-screen w-full bg-primary text-primary">
+    <div className="flex h-screen w-full gap-3 bg-primary p-3 text-primary dark:bg-[#131316]">
+      {pane === "workspace" && chatOpen && effectiveChatDock === "left" && renderChatPanel()}
+      <div className="flex min-w-0 flex-1 rounded-xl border border-secondary bg-primary dark:border-(--chat-sidebar-border) dark:bg-(--chat-sidebar-bg)">
       {projectContextLoading ? (
-        <aside className="flex h-full w-[64px] shrink-0 flex-col items-center gap-3 border-r border-secondary bg-primary py-3">
+        <aside className="flex w-[64px] shrink-0 flex-col items-center gap-3 border-r border-secondary py-3 dark:border-(--chat-sidebar-border)">
           <div className="mb-1 size-9 animate-pulse rounded-lg bg-tertiary" />
           {Array.from({ length: 6 }).map((_, i) => (
             <div key={`rail-skel-${i}`} className="size-10 animate-pulse rounded-lg bg-tertiary" />
@@ -4549,6 +4549,7 @@ function AnalysisPage() {
         </aside>
       ) : (
         <IconRail
+          integrated
           variant={resolvedProjectId ? "analysis-project" : "default"}
           active={
             resolvedProjectId
@@ -4609,9 +4610,9 @@ function AnalysisPage() {
           }
         />
       )}
-      <div className="analysis-workspace-layout flex min-h-0 min-w-0 flex-1 flex-col bg-secondary">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3">
         {resolvedProjectId && !hydrating ? (
-          <div className="rounded-xl bg-primary">
+          <div className="border-b border-secondary dark:border-(--chat-sidebar-border)">
             <div className="flex items-center gap-3 px-5 py-3">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-md font-semibold text-primary">{workspaceHeading || "New Analysis"}</p>
@@ -4630,7 +4631,7 @@ function AnalysisPage() {
             </div>
           </div>
         ) : null}
-        <div className="analysis-workspace-row flex min-h-0 flex-1 overflow-hidden">
+        <div className="relative flex min-h-0 flex-1 gap-3 overflow-hidden">
           {restorePanelOpen && pane === "workspace" && (
             <aside className="flex h-full w-[300px] shrink-0 flex-col overflow-hidden rounded-xl border border-secondary bg-primary">
               <div className="flex items-start justify-between gap-2 border-b border-secondary px-4 py-3">
@@ -4765,9 +4766,7 @@ function AnalysisPage() {
             </Button>
           ) : null}
           {/* Main canvas */}
-          {/* Chat panel (left dock: icon rail | Chat | data area) */}
-          {pane === "workspace" && chatOpen && effectiveChatDock === "left" && renderChatSlot()}
-          <main className="analysis-data-area relative flex flex-col overflow-hidden rounded-xl bg-primary">
+          <main className="analysis-data-area relative flex flex-col overflow-hidden rounded-lg">
             {hydrating ? (
               <AnalysisSkeleton />
             ) : (
@@ -5260,11 +5259,6 @@ function AnalysisPage() {
               </>
             )}
           </main>
-
-          {/* Chat panel (right dock) */}
-          {pane === "workspace" && chatOpen && effectiveChatDock === "right" && renderChatSlot()}
-          {/* Floating "pop out" card: position:fixed, so the data area keeps its full width */}
-          {pane === "workspace" && chatOpen && effectiveChatDock === "float" && renderChatSlot()}
         </div>
 
         {upgradeDialog}
@@ -5579,6 +5573,8 @@ function AnalysisPage() {
           onOpenSharing={() => setShareCollaboratorsOpen(true)}
         />
       </div>
+      </div>
+      {pane === "workspace" && chatOpen && effectiveChatDock !== "left" && renderChatPanel()}
     </div>
   );
 }
