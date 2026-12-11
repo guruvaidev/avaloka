@@ -1,0 +1,25 @@
+{
+ "reference": {
+  "cohens_dz": 1.067913,
+  "direction": "after > before",
+  "dropped_ids": 5,
+  "dropped_share": 0.04,
+  "headline_test": "wilcoxon",
+  "interval": [
+   1.82,
+   3.165375
+  ],
+  "mean_difference": 3.43475,
+  "median_difference": 2.5,
+  "paired_t_p": 0.0,
+  "pairs": 120,
+  "wilcoxon_p": 0.0
+ },
+ "seed": 20261129,
+ "skill": "statistics/paired-comparison",
+ "truth": {
+  "direction": "after > before",
+  "headline_test": "wilcoxon",
+  "median_difference": 2.5
+ }
+}

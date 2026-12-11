@@ -98,14 +98,7 @@ from src.evaluation import (
 )
 from loader.sql import load_dataset_from_sql
 from loader.url import load_dataset_from_url
-
-try:
-    from pyarrow.fs import GcsFileSystem
-    _GCS_FS_AVAILABLE = True
-except ImportError:
-    GcsFileSystem = None  # type: ignore[assignment,misc]
-    _GCS_FS_AVAILABLE = False
-
+from ray_storage import resolve_train_storage
 
 os.environ["RAY_SCHEDULER_SPREAD_THRESHOLD"] = "0.0"
 
@@ -1275,6 +1268,16 @@ def train_loop_per_worker(config: Dict[str, Any]) -> None:
 # =========================================================
 
 
+def require_gpu_build(use_gpu: bool) -> None:
+    """Stop, before any data is read, when a GPU is asked of a CPU-only image."""
+    if use_gpu and not (torch.version.cuda or getattr(torch.version, "hip", None)):
+        raise RuntimeError(
+            "USE_GPU=true, but this image has CPU-only PyTorch. Build it with "
+            "--build-arg ACCELERATOR=gpu and run the GPU workers from that image "
+            "(docs/deployment.md, CPU and GPU images), or train with use_gpu off."
+        )
+
+
 def training_main() -> None:
     start_time = time.time()
 
@@ -1310,6 +1313,7 @@ def training_main() -> None:
     early_stopping_pat = int(os.getenv("EARLY_STOPPING_PATIENCE", 5))
     early_stopping_min_delta = float(os.getenv("EARLY_STOPPING_MIN_DELTA", 1e-4))
     use_gpu            = os.getenv("USE_GPU", "false").lower() == "true"
+    require_gpu_build(use_gpu)
     hidden_sizes       = parse_int_list_env("HIDDEN_SIZES") or [128, 64]
     activation         = os.getenv("ACTIVATION", "relu").lower().strip()
     dropout            = float(os.getenv("DROPOUT", 0.2))
@@ -1603,35 +1607,17 @@ def training_main() -> None:
     ).select_columns(model_feature_cols + ["__label__"]).materialize()
 
     # ---- Ray storage ----
-    # Ray Train checkpoints need a storage path separate from MLflow artifacts.
-    # We derive a sibling path from MLFLOW_DEFAULT_ARTIFACT_ROOT so checkpoints land
-    # in the same GCS bucket as other run outputs — no extra bucket config needed.
-    # For a GCS URI like  gs://bucket/path/to/artifact.json  the ray-results dir
-    # is placed at  bucket/path/to/ray-results  (the filename component is dropped).
-    # Falls back to /tmp/ray-results when MLFLOW_DEFAULT_ARTIFACT_ROOT is not a GCS URI.
-    artifact_root    = os.getenv("MLFLOW_DEFAULT_ARTIFACT_ROOT", "").strip().rstrip("/")
-    gcs_ray_storage  = "/tmp/ray-results"
-    storage_filesystem = None
-
-    if artifact_root.startswith("gs://"):
-        uri_no_scheme = artifact_root[5:]
-        parts         = uri_no_scheme.split("/")
-        bucket        = parts[0]
-        dir_parts     = parts[1:] if len(parts) > 1 else []
-        dir_path      = "/".join(dir_parts)
-        gcs_ray_storage = f"{bucket}/{dir_path}/ray-results" if dir_path else f"{bucket}/ray-results"
-
-        try:
-            if not _GCS_FS_AVAILABLE:
-                raise ImportError("pyarrow.fs.GcsFileSystem not available")
-            storage_filesystem = GcsFileSystem()
-            print("[Ray Storage] GcsFileSystem initialised OK")
-        except Exception as e:
-            print(f"[Ray Storage] GcsFileSystem init failed: {e} — falling back to /tmp")
-            gcs_ray_storage    = "/tmp/ray-results"
-            storage_filesystem = None
-
-    print(f"[Ray Storage] storage_path={gcs_ray_storage}")
+    # Ray Train checkpoints need a storage path every worker can write: an object
+    # store (the GCS bucket beside MLFLOW_DEFAULT_ARTIFACT_ROOT, or the chart's
+    # S3-compatible store) or a shared filesystem. See ray_storage.py; a local
+    # /tmp only works on a single node and the first checkpoint on a multi-pod
+    # cluster fails with "Unable to set up cluster storage".
+    try:
+        gcs_ray_storage, storage_filesystem, storage_rule = resolve_train_storage()
+    except Exception as e:  # noqa: BLE001 - a broken object-store client must not hide behind /tmp silently
+        print(f"[Ray Storage] object-store filesystem init failed: {e} — falling back to /tmp (single node only)")
+        gcs_ray_storage, storage_filesystem, storage_rule = "/tmp/ray-results", None, "fallback after error"
+    print(f"[Ray Storage] storage_path={gcs_ray_storage} ({storage_rule})")
 
     # ---- RunConfig with FailureConfig for autoscaling resilience ----
     run_config = RunConfig(

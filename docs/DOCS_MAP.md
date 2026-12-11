@@ -9,10 +9,12 @@ to start: **[README.md](../README.md)** for what Avaloka is,
 | Document | For | What it is |
 | --- | --- | --- |
 | [README.md](../README.md) | everyone | What Avaloka is, the agent roster, a five-minute quickstart, and what is actually proven about it |
+| [releases/2.0.md](releases/2.0.md) | everyone, upgraders | What is new in 2.0: the swarm in every edition, the agent trace, isolated code execution, local-first memory, and what to know when upgrading from 1.6 |
 | [INSTALL.md](INSTALL.md) | anyone installing | Requirements, `scripts/install.sh`, editions, offline/air-gapped install, and the first-run failures that do not name their own cause |
-| [USER_GUIDE.md](USER_GUIDE.md) | people using the product | Signing in, uploading data, asking questions, reading the trust panel. No Kubernetes, no code |
+| [USER_GUIDE.md](USER_GUIDE.md) | people using the product | What is new in 2.0, then signing in, uploading data, running a swarm, reading the agent trace, connecting your own storage, asking questions. No Kubernetes, no code. Also as a PDF |
 | [README_CLI.md](../README_CLI.md) | terminal users | The `avaloka` command — analyze, train, chat, batch, infer, deploy, coordinate, benchmark |
-| [DEMO_GUIDE.md](DEMO_GUIDE.md) | anyone presenting Avaloka | Step-by-step 5, 15 and 30-minute demos for data scientists, analysts and data engineers, in the web app and the CLI, with what not to claim |
+| [cli-user-guide.html](cli-user-guide.html) | terminal users | Every `avaloka` command and option with worked examples and a `--debug` transcript; generated from the CLI's help by `scripts/gen_cli_guide.py` and checked by `tests/avaloka/test_cli_guide.py` |
+| [DEMO_GUIDE.md](DEMO_GUIDE.md) | anyone presenting Avaloka | Step-by-step 5, 15 and 30-minute demos for data scientists, analysts and data engineers, in the web app (quickstart) and the CLI, with what not to claim |
 
 ## Running it
 
@@ -28,10 +30,12 @@ to start: **[README.md](../README.md)** for what Avaloka is,
 | Document | For | What it is |
 | --- | --- | --- |
 | [architecture.md](architecture.md) | engineers, reviewers | The deepest document here: the LangGraph agent graph node by node, the memory tiers, provider resolution, the dependency matrix, and a changelog of design decisions |
-| [TECHNICAL_USER_GUIDE.md](TECHNICAL_USER_GUIDE.md) | technical users, integrators | The product explained to someone who will push on it — capabilities, the trust chapter, configuration, troubleshooting |
+| [TECHNICAL_USER_GUIDE.md](TECHNICAL_USER_GUIDE.md) | technical users, integrators | The product explained to someone who will push on it — what 2.0 adds and how each piece is reached, capabilities, the trust chapter, configuration, troubleshooting. Also as a PDF |
 | [api.md](api.md) | integrators | The HTTP surface: authentication (and the exact env var it needs), the routes, and how to mint a token that verifies |
 | [cli.md](cli.md) | integrators | The *planning* CLI (`python -m app.interfaces.cli.main`) and the MCP server tools — a different tool from the `avaloka` command above |
+| [skills/README.md](skills/README.md) | developers | The analysis-skills catalogue: what a skill is, the contract, which of the 112 are ready and which are planned. Nothing runs a skill yet |
 | [context-memory.md](context-memory.md) | engineers on the memory plane | Subsystem notes for the four memory layers: modules, configuration, timeouts and their history. Implementation detail, not a user guide |
+| [upgrade-l4-pgvector.md](upgrade-l4-pgvector.md) | operators enabling Layer 4 on pgvector | Why not to swap `postgres:16-alpine` for a pgvector image under an existing volume (measured), the opt-in separate Postgres, dump/restore, Milvus re-embed |
 
 ## Evidence
 
@@ -48,8 +52,8 @@ to start: **[README.md](../README.md)** for what Avaloka is,
 | Document | For | What it is |
 | --- | --- | --- |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | contributors | Environment setup, the house style, how to run the suite, the project layout, and how to sign your work |
-| [CHANGELOG.md](../CHANGELOG.md) | upgraders | What changed in each release, starting with 1.0.0, the first public release, and the breaking changes it carries |
-| [oss-branch-model.md](oss-branch-model.md) | maintainers | How the public `main` is generated from `develop-1.6`, what is withheld, and the invariants that block a bad push |
+| [CHANGELOG.md](../CHANGELOG.md) | upgraders | What changed, release by release; 2.0.0 is the current heading |
+| [oss-branch-model.md](oss-branch-model.md) | maintainers | How the public `main` is generated from the development tree, what is withheld, and the invariants that block a bad push |
 | [SECURITY.md](../SECURITY.md) | everyone | How to report a vulnerability. **Defect status lives in the issue tracker, not in `docs/`** |
 
 ## Proposals, not product
@@ -64,11 +68,14 @@ in that directory describes shipped behaviour.
 
 ## Elsewhere
 
+- **[ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md)** — the people whose work
+  Avaloka's design draws on, with links to their own pages.
 - **[research/](research/)** — the paper and its figures. Maintained separately
   from this set; the PDFs here predate a citation fix noted in its own README.
-- **The PDFs in this directory.** `Avaloka-AI-1.0-User-Guide.pdf` and
-  `Avaloka-AI-1.0-Technical-User-Guide.pdf` are 1.0-era renderings of the two
-  guides; where they disagree with the Markdown above, the Markdown is current.
+- **The PDFs in this directory.** `Avaloka-AI-2.0-User-Guide.pdf` and
+  `Avaloka-AI-2.0-Technical-User-Guide.pdf` are renderings of the two guides,
+  built by `scripts/build_guide_pdfs.sh` (pandoc and headless Chrome); where
+  they disagree with the Markdown above, the Markdown is current.
   `Avaloka-Research-Paper.pdf` is a compiled copy of the paper — see
   `research/README.md` for which revision.
 - **[images/](images/)** — image assets for the docs. The user-guide

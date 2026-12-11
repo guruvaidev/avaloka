@@ -1,0 +1,18 @@
+{
+ "reference": {
+  "baseline_accuracy": 0.7,
+  "baseline_macro_f1": 0.411765,
+  "model_accuracy": 0.856,
+  "model_auc": 0.917452,
+  "model_macro_f1": 0.827242,
+  "n_holdout": 750,
+  "seed": 20261129
+ },
+ "seed": 20261129,
+ "skill": "ml/classification-with-baseline",
+ "truth": {
+  "majority_share": 0.7,
+  "min_auc": 0.8,
+  "min_macro_f1_gain": 0.2
+ }
+}

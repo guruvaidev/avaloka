@@ -1,0 +1,24 @@
+{
+ "reference": {
+  "control_car": 0.000498,
+  "control_ci": [
+   -0.00513,
+   0.006126
+  ],
+  "event_dates": 1,
+  "n_control": 30,
+  "n_treated": 30,
+  "treated_car": 0.021374,
+  "treated_ci": [
+   0.015453,
+   0.027296
+  ],
+  "treated_p": 0.0
+ },
+ "seed": 20261129,
+ "skill": "econometrics/event-study",
+ "truth": {
+  "control_car": 0.0,
+  "treated_car": 0.02
+ }
+}

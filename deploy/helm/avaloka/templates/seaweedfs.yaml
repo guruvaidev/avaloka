@@ -19,7 +19,7 @@
 # community fix to pull even if the registry came back. SeaweedFS ships the same
 # S3 surface from a pullable Apache-2.0 image, and 19/19 of the S3 operations
 # this stack actually performs were exercised against it on Avaloka's exact
-# client pins, including MLflow's artifact store and a Milvus index build.
+# client pins, including MLflow's artifact store.
 #
 # Why NOT Ceph/Rook: every cluster Avaloka provisions has exactly one schedulable
 # node, so a replicated StorageClass has nowhere to put a second replica. Ceph
@@ -266,7 +266,6 @@ spec:
     #   api, langgraph, celery, celery-redbeat  envFrom avaloka-config/-secrets,
     #                                           which carry S3_ENDPOINT_URL + keys
     #   mlflow                                  MLFLOW_S3_ENDPOINT_URL
-    #   milvus                                  MINIO_ADDRESS (when milvus.enabled)
     #   chroma-seed                             S3_ENDPOINT (when chroma.seed.enabled)
     #   seaweedfs-bucket                        the bucket hook below; leave it out
     #                                           and every install fails its hook
@@ -293,7 +292,6 @@ spec:
                   - celery
                   - celery-redbeat
                   - mlflow
-                  - milvus
                   - chroma-seed
                   - seaweedfs-bucket
         - podSelector:

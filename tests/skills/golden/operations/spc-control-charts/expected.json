@@ -1,0 +1,54 @@
+{
+ "reference": {
+  "autocorrelated": false,
+  "centre": 9.995202,
+  "constant_subgroup_size": true,
+  "cp": 1.284829,
+  "cpk": 1.269416,
+  "lag1_acf": 0.35492,
+  "lcl": 9.855925,
+  "rules": [
+   "WE1 beyond 3 sigma",
+   "WE4 eight consecutive one side"
+  ],
+  "shift_start_estimate": 135,
+  "ucl": 10.134478,
+  "we1_subgroups": [
+   60,
+   110,
+   142,
+   150,
+   152,
+   161,
+   165,
+   169,
+   173,
+   175,
+   185,
+   189,
+   195
+  ],
+  "we4_runs": [
+   68,
+   142
+  ],
+  "we4_short_runs": [
+   68
+  ],
+  "we4_sustained_from": 142
+ },
+ "seed": 20261129,
+ "skill": "operations/spc-control-charts",
+ "truth": {
+  "cpk_phase_one_range": [
+   1.1,
+   1.55
+  ],
+  "outlier_subgroups": [
+   60,
+   110
+  ],
+  "shift_at_subgroup": 140,
+  "shift_detect_within": 10
+ }
+}

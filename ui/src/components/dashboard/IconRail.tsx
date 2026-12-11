@@ -16,6 +16,7 @@ import {
   BarChart03,
   ArrowLeft,
   Diamond01,
+  MessageQuestionCircle,
 } from "@untitledui/icons";
 import { useActivePlan } from "@/lib/use-active-plan";
 import { normalizePlan, planIncludes } from "@/lib/edition-comparison";
@@ -35,19 +36,24 @@ import { ConfigurationsIcon } from "./icons/ConfigurationsIcon";
 import { NotificationsPopover } from "./NotificationsPopover";
 import { getCachedAuthUser } from "@/lib/auth-user";
 import { amISupportAdmin } from "@/lib/support-tickets.functions";
-import { LockKeyhole, Server, Zap } from "lucide-react";
+import { LockKeyhole, Network, Server, Zap } from "lucide-react";
 import { useRayDashboardLauncher } from "@/lib/use-ray-dashboard";
 import { Tooltip as RailTooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
 
 type RailItem = { id: string; icon: FC<{ className?: string }>; label: string };
 
 const topItems: RailItem[] = [
+  { id: "ask", icon: MessageQuestionCircle, label: "Ask" },
   { id: "chat", icon: MessageChatCircle, label: "Analysis" },
   { id: "projects", icon: Folder, label: "Projects" },
   { id: "reports", icon: ReportIcon, label: "Reports" },
 ];
 
-const middleItems: RailItem[] = [{ id: "sources", icon: Database01, label: "Data Set" }];
+// The swarm console is open in every edition, so its entry is never locked.
+const middleItems: RailItem[] = [
+  { id: "sources", icon: Database01, label: "Data Set" },
+  { id: "swarm", icon: Network, label: "Swarm" },
+];
 
 const analysisProjectItems: RailItem[] = [
   { id: "chat", icon: MessageChatCircle, label: "Analysis" },
@@ -77,11 +83,13 @@ export function railLockedIds(isFree: boolean, dataTransferUnlocked = true, plan
 // "ray-dashboard" is not here: it opens the Ray dashboard instead of navigating.
 // "inference" is not here either: RailGroup renders it as a <Link to="/inference">.
 const DEFAULT_NAV: Record<string, string> = {
+  ask: "/instant",
   chat: "/proanalysis",
   projects: "/dashboard",
   files: "/dashboard",
   reports: "/reports",
   sources: "/datasets",
+  swarm: "/swarm",
   history: "/scheduled-analysis",
   settings: "/configurations",
   upgrade: "/settings",
@@ -89,6 +97,8 @@ const DEFAULT_NAV: Record<string, string> = {
 };
 
 function activeFromPath(pathname: string): string | undefined {
+  if (pathname.startsWith("/instant")) return "ask";
+  if (pathname.startsWith("/swarm")) return "swarm";
   if (pathname.startsWith("/inference")) return "inference";
   if (pathname.startsWith("/scheduled-analysis") || pathname.startsWith("/proanalysis/scheduled-analysis")) return "history";
   if (pathname.startsWith("/proanalysis")) return "chat";

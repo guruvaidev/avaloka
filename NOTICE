@@ -22,7 +22,9 @@ their licenses are:
   - LangChain, LangGraph .......................... MIT
   - Ray, KubeRay .................................. Apache-2.0
   - Apache Spark (pyspark), Apache Arrow .......... Apache-2.0
-  - Daft (getdaft) ................................ Apache-2.0
+  - pypdf, pypdfium2, Pillow ...................... BSD-3-Clause / Apache-2.0 / MIT-CMU (Ray image)
+  - Tesseract OCR, pytesseract .................... Apache-2.0 (Ray image)
+  - Daft ......................................... Apache-2.0
   - FastAPI, Starlette, Uvicorn, Pydantic ......... MIT / BSD-3-Clause
   - Streamlit ..................................... Apache-2.0
   - pandas, NumPy ................................. BSD-3-Clause
@@ -30,6 +32,9 @@ their licenses are:
   - ONNX / ONNX Runtime ........................... Apache-2.0 / MIT
   - MLflow ........................................ Apache-2.0
   - scikit-learn .................................. BSD-3-Clause
+  - DuckDB ........................................ MIT
+  - SciPy ......................................... BSD-3-Clause
+  - statsmodels ................................... BSD-3-Clause
   - Redis client (redis-py) ....................... MIT
   - Celery, RedBeat ............................... BSD-3-Clause / Apache-2.0
   - Kubernetes Python client ...................... Apache-2.0
@@ -37,13 +42,28 @@ their licenses are:
   - Model Context Protocol SDK (mcp) .............. MIT
   - sqlglot ....................................... MIT
       Copyright (c) 2026 Toby Mao
+  - pypdfium2 (optional: avaloka[documents], [complex]) ... Apache-2.0 OR BSD-3-Clause
+      Renders PDF pages for OCR. Its wheel bundles PDFium (Copyright 2014 The
+      PDFium Authors, BSD-3-Clause) and the notices of PDFium's own dependencies
+      in dist-info/licenses.
+
+  - pgvector (optional: the Helm chart's memory.l4Backend=pgvector runs the
+    pgvector/pgvector:pg16 image) ............... PostgreSQL License
+      Portions Copyright (c) 1996-2026, PostgreSQL Global Development Group;
+      Portions Copyright (c) 1994, The Regents of the University of California.
+      Pulled by the cluster at run time, not redistributed here. Licence text
+      read from /usr/share/doc/pgvector/LICENSE in the image (extension 0.8.7).
 
 Model weights are likewise NOT redistributed here. The local-inference
 manifests (deploy/inference/, the Helm chart's localLLM) download them at run
 time from their publishers. The defaults and their licenses are:
 
-  - Qwen3-4B-Instruct-2507 (Ollama: qwen3:4b-instruct-2507-q4_K_M) . Apache-2.0
-  - Qwen2.5-14B-Instruct (vLLM GPU default) ...................... Apache-2.0
+  - Granite 4.0 3B (Ollama: granite4:3b, the default) ............ Apache-2.0
+  - gpt-oss-20b (Ollama: gpt-oss:20b, the quality option; vLLM GPU) Apache-2.0
+
+The dependencies that are not plainly permissive (LGPL, MPL-2.0, notice-bearing
+Apache-2.0, and the ones that are excluded) are explained in
+`THIRD_PARTY_LICENSES.md`.
 
 For the authoritative and complete list, see `requirements.txt` and the
 metadata of each installed distribution (`pip show <package>`). This NOTICE is

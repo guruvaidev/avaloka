@@ -13,7 +13,7 @@
 # limitations under the License.
 
 """Tests for local execution timeout policy, sample runtime validation,
-O(N^2) loop complexity guardrails, and post-execution retry routing."""
+and O(N^2) loop complexity guardrails."""
 
 import textwrap
 
@@ -21,7 +21,6 @@ import pytest
 
 import app.agents.execution_agent as exec_agent
 from app.agents.validator import static_semantic_validator_node
-from app.api.workflow import route_after_execution
 
 
 def test_local_exec_timeout_defaults_and_env_override(monkeypatch):
@@ -58,26 +57,3 @@ def test_static_semantic_validator_blocks_quadratic_loops_on_entire_dataset():
     })
     assert res["static_semantic_error"] is True
     assert "PerformanceError" in res["code_validation_feedback"]
-
-
-def test_route_after_execution_retries_local_failure_once():
-    failed_local_state = {
-        "execution_mode": "local",
-        "execution_error": "Script execution timed out after 180 seconds",
-        "execution_result": {"status": "failed", "message": "Script execution timed out after 180 seconds"},
-        "coder_definition": {"code": "def main(df): return df"},
-    }
-    assert route_after_execution(failed_local_state) == "retry_code"
-
-    exhausted_local_state = {
-        **failed_local_state,
-        "coder_definition": {"code": "def main(df): return df", "execution_retried": True},
-    }
-    assert route_after_execution(exhausted_local_state) == "end"
-
-    k8s_failed_state = {
-        "execution_error": "Code execution failed",
-        "execution_result": {"status": "failed", "message": "Code execution failed"},
-        "coder_definition": {"code": "def main(df): return df"},
-    }
-    assert route_after_execution(k8s_failed_state) == "end"

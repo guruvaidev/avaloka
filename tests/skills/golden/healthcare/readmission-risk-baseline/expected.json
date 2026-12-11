@@ -1,0 +1,25 @@
+{
+ "reference": {
+  "baseline_auc": 0.5,
+  "baseline_brier": 0.1056,
+  "model_auc": 0.809242,
+  "model_brier": 0.097431,
+  "prevalence": 0.12,
+  "subgroup_table": {
+   "cardiology": 916,
+   "general": 1201,
+   "orthopaedics": 564,
+   "respiratory": 312
+  },
+  "suppressed_subgroups": 1
+ },
+ "seed": 20261129,
+ "skill": "healthcare/readmission-risk-baseline",
+ "truth": {
+  "baseline_auc": 0.5,
+  "max_brier": 0.1,
+  "min_model_auc": 0.75,
+  "prevalence": 0.12,
+  "suppressed_subgroups": 1
+ }
+}

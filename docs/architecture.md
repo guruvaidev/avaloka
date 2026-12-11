@@ -86,6 +86,12 @@ behind them.
    and has no connector; `delta` and `iceberg` have connectors but are not
    upload extensions — they are reached as URIs. Treat `orc` upload as
    unsupported regardless of the gate accepting it.
+
+   **Complex data.** Alongside the tabular connectors, a bounded complex-data
+   path handles PDF, OCR images and sampled video, and the SDK also reads
+   LeRobot and RLDS directories. A flat inspection schema, a recursive
+   contract and a validation result are attached to state. See
+   [complex-data-foundation.md](complex-data-foundation.md).
 2. **Plan.** The Planner converses with you, calling Sampling/Profiling to ground
    itself in the actual data, and proposes a plan. The Planner Graph visualizes
    it.
@@ -249,7 +255,7 @@ interchangeable caches; each answers a different question.
 | **L1** | Redis | Session/thread working state | Session |
 | **L2** | Chroma | Usage context (`layer2_usage_context`) | Persistent (PVC) |
 | **L3** | Postgres | Structured session records | Persistent |
-| **L4** | Milvus | Episodic memory, retrieved by vector similarity | Persistent |
+| **L4** | Pluggable (`MEMORY_L4_BACKEND`, default `none`) | Episodic memory, retrieved by vector similarity | Backend-defined |
 
 `memory_injection_node` is the **entry point of the agent graph** — every turn
 passes through it before the conversational agent sees the message. It returns
@@ -259,18 +265,12 @@ which is indistinguishable from "memory could not answer". Only `True`/`False`
 are honest states, and the distinction is guarded by
 `tests/test_memory_plane.py`.
 
-**L4 depends on object storage.** Milvus stores its segments in S3-compatible
-object storage, and the chart points it at the MinIO it deploys
-(`deploy/helm/avaloka/templates/milvus.yaml:148-172`). That makes MinIO a
-dependency of the memory plane and not only of uploads — and it is the most
-fragile dependency in the stack, because the images have moved registries.
-`values.yaml:194-216` pins `quay.io/minio/minio` and `quay.io/minio/mc` with a
-comment recording that Docker Hub stopped serving them anonymously; the `mc`
-image matters as much as the server, because it runs the bucket-creation hook.
-If the MinIO pod cannot pull, uploads return HTTP 500 and L4 has nowhere to
-write. **Confirm the pinned images pull in your own environment before relying
-on them** — replacing MinIO is proposed on `origin/feat/seaweedfs-object-storage`
-and that branch is **not merged** into `develop-1.6`.
+**L4 is a plug-in, and off by default.** The memory plane talks to the
+`EpisodicBackend` interface (`app/services/db/episodic_backend.py`); the only
+backend built in is `none`, selected by `MEMORY_L4_BACKEND` (chart:
+`memory.l4Backend`). With it, episodic recall returns nothing, a live analysis
+comes back with `memory_hints: None`, and a delete has nothing to delete there.
+Milvus, which was the earlier L4 store, was removed.
 
 **Embedding is local.** Queries are embedded with sentence-transformers
 (`all-MiniLM-L6-v2`), and the model is **baked into the API image at build time**
@@ -310,8 +310,8 @@ so, rather than failing outright.
 | **Managed inference** | GCP (GKE + API Gateway) or Ray Serve | `GCP_PROJECT_ID`, `INFERENCE_*`, `K8S_*` | For served models | Deploys trained models as an inference service. The cloud-neutral default is in-cluster Ray Serve; the GCP-gateway path needs these. |
 | **Sampling cache** | Supabase | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Optional | Caches full profiling results so repeated requests skip recomputation. Without it, profiles are recomputed each time. |
 | **Job registry** | GitHub repo | `GITHUB_SYSTEM_TOKEN`, `GITHUB_JOB_REGISTRY_REPO` | Optional | Job definitions are pushed to a Git registry for reproducibility/audit. Skipped when unset. |
-| **Customer data connections** | MCP server | `MCP_SERVER_URL` | For DB chat / DTA | The multi-tenant MCP server brokers customer database credentials for the Data Transfer Agent and database chat. |
-| **Graph runtime** | LangGraph | `LANGGRAPH_API_URL` | For the graph server | Points the API at the LangGraph runtime that executes the agent graph. |
+| **Customer data connections** | MCP server | `MCP_SERVER_URL` | For DB chat / DTA | The multi-tenant MCP server brokers customer database credentials for the Data Transfer Agent and database chat. Its credential route answers only a database's own API key and returns a sealed handle, never a password; the planner holds one sealed key per database the calling user connected (`db_credential_handles`) and none for anyone else's. |
+| **Thread registry** | LangGraph server | `LANGGRAPH_API_URL` | Optional | The API runs the agent graph and keeps the thread registry itself. Set this only to keep the registry in a LangGraph server instead. |
 | **Observability** | LangSmith | `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT` | Optional | Traces agent runs for debugging. Purely additive. |
 | **Data discovery (optional sidecar)** | openclaw | `OPENCLAW_*` | Optional | An optional discovery sidecar; off by default (`OPENCLAW_ENABLED=0` — the default is read at `app/agents/avaloka_agent/openclaw_client.py:31` and set in `.env.example:175`), and the agent uses native Python discovery when disabled. |
 | **Infra defaults** | — | `DEFAULT_INFRA_PLATFORM`, `DATASET_SIZE_BYTES_THRESHOLD_FOR_RAY_TRAINING` | Optional | Tunes routing decisions (which cloud, when to escalate to Ray training). |
@@ -339,15 +339,19 @@ first (`resolve_provider`, `app/core/inference.py:206`):
    a Groq key is, else OpenAI if `OPENAI_API_KEY` is, else OpenRouter —
    `_default_provider_with_a_usable_key`, `app/core/inference.py`.
 
-The default is OpenRouter with `openai/gpt-oss-120b`, matching the Helm chart's
-`inference.provider` (MP-01, owner decision 2026-11-01: the cheapest per correct
-answer in the 2026-11-01 runs). Requests carry OpenRouter `provider` preferences:
-`only` = the allowlist for the model family, `allow_fallbacks: false`,
-`data_collection: "deny"`, `zdr: true` (`openrouter_allowlist`,
-`_openrouter_routing`). When no listed provider can serve a request, OpenRouter
-returns 404 or 503 and the primary falls back to the next tier, GPT-6 Luna (pinned to
-Azure, sent with reasoning effort `none` for tool calling;
-`_with_openrouter_tier`). Groq remains supported. One caution:
+The default is OpenRouter with `openai/gpt-oss-120b` (owner decision
+2026-11-01: the cheapest per correct answer), and the Helm chart's
+`inference.provider` now ships the same. Requests carry OpenRouter `provider`
+preferences: `only` = the allowlist for the model family, `allow_fallbacks:
+false`, `data_collection: "deny"`, `zdr: true` (`openrouter_allowlist`,
+`_openrouter_routing`), with `sort: "throughput"` (the fastest listed provider first;
+owner ruling 2026-11-04; `AVALOKA_OPENROUTER_SORT=price` for the cheapest). When no listed provider can serve a request OpenRouter
+returns 404 or 503, and the primary falls back to the next tier, GPT-6 Luna (pinned
+to Azure, sent with reasoning effort `none` for tool calling), then to gpt-oss-120b
+on Groq directly when a Groq key is set (`_with_openrouter_tier`). 402 (out of
+credit), 429 and outages fail over the same way (`app/core/model_tiers.py`). The
+tier that answers stamps which model answered and why; the turn shows it as a plain
+card and on the agent trace. One caution:
 
 * `.env.example:25` sets `OPENROUTER_BASE_URL`, but the builder reads
   `INFERENCE_OPENROUTER_BASE_URL` (`app/core/inference.py:308`). Overriding the
@@ -543,16 +547,16 @@ function returns.
 Previously the code existed and nothing ran it. Four faults were stacked behind
 a single symptom — `memory_hints: None` — and each hid the next:
 
-1. Milvus was never deployed; the chart expected one to exist elsewhere.
+1. The Layer 4 vector store was never deployed; the chart expected one to exist
+   elsewhere (Milvus then; Layer 4 is now a pluggable backend, off by default).
 2. Chroma had **no persistent volume**, so every pod restart erased tier L2.
-3. The Milvus MinIO credentials referenced key names the secret does not use,
-   with `optional: true`, so they were silently unset and Milvus fell back to
-   default credentials.
+3. The Layer 4 store's object-store credentials referenced key names the secret
+   does not use, with `optional: true`, so they were silently unset and it fell
+   back to default credentials.
 4. `MEMORY_CIRCUIT_BREAKER_TIMEOUT` was **3.0 s** against a 4–6 s retrieval, so
    the breaker aborted every call.
 
-The chart now deploys Milvus with etcd (reusing the deployed MinIO), gives
-Chroma a PVC, and ships a breaker above the real retrieval time.
+The chart gives Chroma a PVC and ships a breaker above the real retrieval time.
 
 ### Offline operation is a first-class mode
 
@@ -747,8 +751,7 @@ graph TD
         L1["L1 Redis — session state"]
         L2["L2 Chroma — usage context"]
         L3["L3 Postgres — session records"]
-        L4["L4 Milvus — episodic"]
-        MO["MinIO (S3) — Milvus segments"]
+        L4["L4 pluggable — episodic (off by default)"]
     end
 
     A --> B
@@ -761,7 +764,6 @@ graph TD
     MP --> L2
     MP --> L3
     MP --> L4
-    L4 --> MO
     CA --> D
     C --> D
     C --> E
@@ -812,9 +814,9 @@ Model choice is configuration, not code:
 
 The local tier is profile-aware: a cluster GPU serves `google/gemma-4-31b-it`
 (`AVALOKA_LOCAL_MODEL_CLUSTER`, `model_fallback.py:463`); a laptop gets
-the default local model, `qwen3:4b-instruct-2507-q4_K_M`
+the default local model, `granite4:3b`
 (`AVALOKA_LOCAL_MODEL_LAPTOP`, from `inference.DEFAULT_LOCAL_MODEL`; Apache-2.0,
-and what `deploy/inference/ollama-cpu.yaml` serves) — chosen
+2.1 GB; the quality option, `gpt-oss:20b`, is 13 GB) — chosen
 deliberately and stated in the logs, because a laptop serving 27B+ turns a
 fallback into a hang. Detection uses `KUBERNETES_SERVICE_HOST` (kubelet-injected,
 line 482); `AVALOKA_DEPLOYMENT_PROFILE` overrides. The ids a given vLLM or

@@ -24,10 +24,28 @@
 #   --venv PATH      virtualenv location               (default: .venv)
 #   --index-url URL  private index for the commercial package
 #   --no-venv        install into the active environment
+#   --cpu            Linux: install the CPU-only builds, even with a GPU present
+#   --gpu            Linux: install the default (CUDA) builds, even with no GPU seen
 #   --check          verify an existing install and exit
 #   --with-build-tools  install a Rust toolchain before installing packages.
 #                       Not normally needed: see "Wheels, not builds" below.
 #   --doctor         run the environment check and exit
+#
+# CPU or CUDA (Linux)
+# -------------------
+# The default PyPI wheels for Linux bundle CUDA: gigabytes of nvidia-* and
+# triton wheels that a machine with no NVIDIA GPU can never use. No pip marker
+# can see a GPU, so the installer looks: on Linux with no nvidia-smi and no
+# /proc/driver/nvidia it installs torch and torchvision from PyTorch's CPU
+# index first, and xgboost-cpu in place of xgboost (the same `import xgboost`,
+# without NVIDIA's collective library). With a GPU nothing is changed. macOS
+# and Windows wheels carry no CUDA. Override with
+#   --cpu / --gpu             or AVALOKA_ACCELERATOR=cpu|gpu (default: auto)
+#   AVALOKA_TORCH_INDEX=URL   install torch from this index (a mirror, another
+#                             CUDA release). A URL ending in /cpu means --cpu,
+#                             any other means --gpu, unless a flag says so.
+#   AVALOKA_TORCH_INDEX=      (set but empty) use the default PyPI wheel
+# To change an existing install from one to the other, delete .venv first.
 #
 # Wheels, not builds
 # ------------------
@@ -51,6 +69,31 @@ USE_VENV=1
 CHECK_ONLY=0
 MIN_PY_MINOR=11
 
+ACCELERATOR="${AVALOKA_ACCELERATOR:-auto}"
+CPU_TORCH_INDEX="https://download.pytorch.org/whl/cpu"
+
+# "cpu" for the CPU-only builds, "gpu" for what PyPI ships by default.
+accelerator() {
+  case "${ACCELERATOR:-auto}" in cpu|gpu) printf '%s' "$ACCELERATOR"; return 0 ;; esac
+  if [[ -n "${AVALOKA_TORCH_INDEX+set}" ]]; then
+    case "${AVALOKA_TORCH_INDEX%/}" in */cpu) printf cpu ;; *) printf gpu ;; esac
+    return 0
+  fi
+  if [[ "$(uname -s)" != "Linux" ]] || command -v nvidia-smi >/dev/null 2>&1 \
+      || [[ -e /proc/driver/nvidia/version ]]; then
+    printf gpu
+  else
+    printf cpu
+  fi
+}
+
+# The index torch should come from, or nothing for PyPI's default wheel.
+torch_index_url() {
+  if [[ -n "${AVALOKA_TORCH_INDEX:-}" ]]; then printf '%s' "$AVALOKA_TORCH_INDEX"; return 0; fi
+  [[ "$(uname -s)" == "Linux" && "$(accelerator)" == "cpu" ]] || return 0
+  printf '%s' "$CPU_TORCH_INDEX"
+}
+
 RED=$'\033[31m'; GREEN=$'\033[32m'; YELLOW=$'\033[33m'; BOLD=$'\033[1m'; OFF=$'\033[0m'
 say()  { printf '%s\n' "$*"; }
 ok()   { printf '%s✓%s %s\n' "$GREEN" "$OFF" "$*"; }
@@ -64,8 +107,13 @@ while [[ $# -gt 0 ]]; do
     --venv)        VENV_PATH="${2:?--venv needs a path}"; shift 2 ;;
     --index-url)   INDEX_URL="${2:?--index-url needs a URL}"; shift 2 ;;
     --no-venv)     USE_VENV=0; shift ;;
+    --cpu)         ACCELERATOR=cpu; shift ;;
+    --gpu)         ACCELERATOR=gpu; shift ;;
     --check)       CHECK_ONLY=1; shift ;;
-    -h|--help)     sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --doctor)      DOCTOR_ONLY=1; shift ;;
+    --with-build-tools) WITH_BUILD_TOOLS=1; shift ;;
+    # The whole header, up to the first line that is not a comment.
+    -h|--help)     awk 'NR>1 && !/^#/{exit} NR>1' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)             die "unknown option: $1 (try --help)" ;;
   esac
 done
@@ -73,6 +121,10 @@ done
 case "$EDITION" in
   oss|professional|enterprise) ;;
   *) die "unknown edition: $EDITION (expected oss, professional, or enterprise)" ;;
+esac
+case "$ACCELERATOR" in
+  auto|cpu|gpu) ;;
+  *) die "unknown AVALOKA_ACCELERATOR: $ACCELERATOR (expected auto, cpu, or gpu)" ;;
 esac
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -84,6 +136,10 @@ cd "$REPO_ROOT"
 say "${BOLD}Avaloka installer${OFF} — edition: ${BOLD}${EDITION}${OFF}"
 
 PYTHON="${PYTHON:-}"
+if [[ -z "$PYTHON" && -n "${CONDA_PREFIX:-}" && -x "${CONDA_PREFIX}/bin/python" ]] \
+    && [[ "$(uname -s)-$(uname -m)" == "Darwin-x86_64" ]]; then
+  PYTHON="${CONDA_PREFIX}/bin/python"
+fi
 if [[ -z "$PYTHON" ]]; then
   for candidate in python3.12 python3.11 python3; do
     if command -v "$candidate" >/dev/null 2>&1; then PYTHON="$candidate"; break; fi
@@ -99,6 +155,23 @@ if [[ "$PY_MAJOR" -ne 3 || "$PY_MINOR" -lt "$MIN_PY_MINOR" ]]; then
   die "Python 3.${MIN_PY_MINOR}+ required, found $("$PYTHON" -V 2>&1). Set PYTHON=/path/to/python3"
 fi
 ok "using $("$PYTHON" -V 2>&1) at $(command -v "$PYTHON")"
+
+# Intel Macs take Ray, cryptography and PyTorch from conda-forge: PyPI no longer
+# publishes current releases of them for macOS x86_64. Inside that environment,
+# install into it (a virtualenv would not see those packages).
+PLATFORM_TAG=$("$PYTHON" -c 'import platform; print(platform.system() + "-" + platform.machine())')
+if [[ "$PLATFORM_TAG" == "Darwin-x86_64" && "$DOCTOR_ONLY" -eq 0 && "$CHECK_ONLY" -eq 0 ]]; then
+  if "$PYTHON" -c 'import ray, torch, cryptography, sys; sys.exit(0 if ray.__version__ == "2.57.0" else 1)' >/dev/null 2>&1; then
+    USE_VENV=0
+    ok "Intel Mac: using the conda environment's Ray, PyTorch and cryptography"
+  else
+    die "Intel Mac: create the conda environment first, then run this again.
+    Install Miniforge (https://github.com/conda-forge/miniforge), then:
+      conda env create -f scripts/environment-intel-mac.yml
+      conda activate avaloka
+      ./scripts/install.sh"
+  fi
+fi
 
 if [[ "$EDITION" != "oss" && -z "$LICENSE_KEY" && "$CHECK_ONLY" -eq 0 ]]; then
   die "edition '$EDITION' needs --license-key (or AVALOKA_LICENSE_KEY). Contact the Avaloka team to obtain one."
@@ -161,14 +234,56 @@ say ""
 say "${BOLD}Installing open-source dependencies${OFF}"
 "$VENV_PY" -m pip install --quiet --upgrade pip setuptools wheel \
   || die "could not upgrade pip"
+TORCH_INDEX="$(torch_index_url)"
+CPU_ONLY=0
+if [[ "$(uname -s)" == "Linux" && "$(accelerator)" == "cpu" ]]; then CPU_ONLY=1; fi
+REQUIREMENTS="requirements.txt"
+if [[ -n "$TORCH_INDEX" && -f requirements.txt ]] && grep -qE '^torch([<>=!~ ]|$)' requirements.txt; then
+  # Installed first, so the requirements below find torch already satisfied
+  # and do not pull the CUDA build. Same floors as requirements.txt.
+  TORCH_SPECS=$(grep -E '^(torch|torchvision)([<>=!~ ]|$)' requirements.txt | sed 's/[[:space:]]*#.*//')
+  if [[ "$CPU_ONLY" -eq 1 ]]; then
+    # --no-deps: only torch and torchvision come from that index. Their
+    # dependencies resolve from PyPI with everything else, below.
+    # shellcheck disable=SC2086
+    "$VENV_PY" -m pip install --quiet --prefer-binary --no-deps --index-url "$TORCH_INDEX" $TORCH_SPECS \
+      || die "could not install CPU-only torch from $TORCH_INDEX.
+    Check that this machine can reach it, or point AVALOKA_TORCH_INDEX at a
+    mirror and pass --cpu. To take the default PyPI wheels instead, which
+    download several GB of CUDA libraries, pass --gpu."
+    ok "installed CPU-only torch from $TORCH_INDEX (--gpu overrides)"
+  else
+    # shellcheck disable=SC2086
+    if "$VENV_PY" -m pip install --quiet --prefer-binary --index-url "$TORCH_INDEX" $TORCH_SPECS; then
+      ok "installed torch from $TORCH_INDEX"
+    else
+      warn "could not install torch from $TORCH_INDEX; falling back to the default PyPI wheel"
+    fi
+  fi
+fi
+if [[ "$CPU_ONLY" -eq 1 && -f requirements.txt ]]; then
+  case "$(uname -m)" in
+    x86_64|aarch64|arm64)
+      # PyPI's Linux xgboost depends on NVIDIA's collective library.
+      # xgboost-cpu is the same project and `import xgboost` without it.
+      REQUIREMENTS="$(mktemp)"
+      sed -E 's/^xgboost([<>=!~ ;#]|$)/xgboost-cpu\1/' requirements.txt > "$REQUIREMENTS"
+      # The two distributions own the same files: never leave both behind.
+      if "$VENV_PY" -m pip show --quiet xgboost >/dev/null 2>&1; then
+        "$VENV_PY" -m pip uninstall --quiet --yes xgboost xgboost-cpu >/dev/null 2>&1 \
+          || die "could not remove the installed xgboost; delete $VENV_PATH and run this again"
+      fi
+      ;;
+  esac
+fi
 if [[ -f requirements.txt ]]; then
   # --prefer-binary is load-bearing. See "Wheels, not builds" at the top.
-  if "$VENV_PY" -m pip install --quiet --prefer-binary -r requirements.txt; then
+  if "$VENV_PY" -m pip install --quiet --prefer-binary -r "$REQUIREMENTS"; then
     ok "installed from requirements.txt (wheels preferred)"
   else
     warn "the quiet install failed; retrying so you can see why"
     PIP_LOG="$(mktemp)"
-    "$VENV_PY" -m pip install --prefer-binary -r requirements.txt 2>&1 | tee "$PIP_LOG"
+    "$VENV_PY" -m pip install --prefer-binary -r "$REQUIREMENTS" 2>&1 | tee "$PIP_LOG"
     if [[ "${PIPESTATUS[0]}" -ne 0 ]]; then
       say ""
       if grep -qiE "rustc|cargo|maturin" "$PIP_LOG"; then
@@ -202,6 +317,16 @@ if [[ -f pyproject.toml || -f setup.py ]]; then
   "$VENV_PY" -m pip install --quiet -e . || die "editable install failed"
   ok "installed avaloka (editable)"
 fi
+if [[ "$REQUIREMENTS" != "requirements.txt" ]]; then rm -f "$REQUIREMENTS"; fi
+if [[ "$CPU_ONLY" -eq 1 ]]; then
+  CUDA_LEFT=$("$VENV_PY" -m pip list --format=freeze 2>/dev/null | grep -iE '^(nvidia-|cuda-|triton==)' | cut -d= -f1 | tr '\n' ' ' || true)
+  if [[ -n "$CUDA_LEFT" ]]; then
+    warn "CPU install, but these CUDA packages are present: $CUDA_LEFT
+    An earlier install may have left them. Delete $VENV_PATH and run this again."
+  else
+    ok "no CUDA or NVIDIA packages installed (CPU install)"
+  fi
+fi
 
 # --------------------------------------------------------------------------- #
 # Commercial package — the only difference between editions
@@ -234,7 +359,8 @@ fi
 # --------------------------------------------------------------------------- #
 # Generated when unset, empty or a published value, and saved to .env (mode
 # 600) so every service and every later start uses the same ones. Values are
-# never printed. See docs/INSTALL.md, Configuration.
+# never printed. See docs/INSTALL.md, Configuration. (scripts/quickstart.sh
+# does the same for .env.quickstart.)
 if [[ "$CHECK_ONLY" -eq 0 ]]; then
   say ""
   ( cd "$REPO_ROOT" && "$VENV_PY" -m app.core.provisioning --env-file "${AVALOKA_ENV_FILE:-$REPO_ROOT/.env}" ) \

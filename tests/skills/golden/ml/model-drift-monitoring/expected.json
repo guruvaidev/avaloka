@@ -1,0 +1,61 @@
+{
+ "reference": {
+  "drifted": [
+   "f2",
+   "f5"
+  ],
+  "n_current": 2000,
+  "n_reference": 2000,
+  "table": {
+   "f1": {
+    "drifted": false,
+    "ks_p": 0.029034,
+    "psi": 0.013704
+   },
+   "f2": {
+    "drifted": true,
+    "ks_p": 0.0,
+    "psi": 1.088081
+   },
+   "f3": {
+    "drifted": false,
+    "ks_p": 0.103159,
+    "psi": 0.007981
+   },
+   "f4": {
+    "drifted": false,
+    "ks_p": 0.559675,
+    "psi": 0.009089
+   },
+   "f5": {
+    "drifted": true,
+    "ks_p": 0.0,
+    "psi": 0.49953
+   },
+   "f6": {
+    "drifted": false,
+    "ks_p": 0.026468,
+    "psi": 0.010133
+   },
+   "f7": {
+    "drifted": false,
+    "ks_p": 0.902355,
+    "psi": 0.009662
+   },
+   "f8": {
+    "drifted": false,
+    "ks_p": 0.919467,
+    "psi": 0.005238
+   }
+  }
+ },
+ "seed": 20261129,
+ "skill": "ml/model-drift-monitoring",
+ "truth": {
+  "drifted": [
+   "f2",
+   "f5"
+  ],
+  "psi_threshold": 0.2
+ }
+}

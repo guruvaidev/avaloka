@@ -1,0 +1,28 @@
+{
+ "reference": {
+  "drift_machines": [
+   "M07",
+   "M23",
+   "M41"
+  ],
+  "false_machines": [],
+  "spike_machines": [
+   "M12",
+   "M35"
+  ]
+ },
+ "seed": 20261129,
+ "skill": "time_series/sensor-stream-anomalies",
+ "truth": {
+  "drift_machines": [
+   "M07",
+   "M23",
+   "M41"
+  ],
+  "max_false_machines": 2,
+  "spike_machines": [
+   "M12",
+   "M35"
+  ]
+ }
+}

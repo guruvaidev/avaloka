@@ -38,6 +38,10 @@ spec:
         - name: chroma
           image: {{ .Values.chroma.image | quote }}
           imagePullPolicy: {{ .Values.chroma.pullPolicy }}
+          env:
+            # chroma's product telemetry, off (app/core/thirdparty_optout.py).
+            - name: ANONYMIZED_TELEMETRY
+              value: {{ dig "ANONYMIZED_TELEMETRY" "False" (.Values.thirdPartyTelemetryEnv | default dict) | toString | quote }}
           ports:
             - name: http
               containerPort: {{ .Values.chroma.port }}
@@ -108,4 +112,60 @@ spec:
       port: {{ .Values.chroma.port }}
       targetPort: http
       protocol: TCP
+---
+# WHO may reach Chroma. The server runs without authentication, and the open
+# advisories against it have no fixed release (SECURITY.md), so any pod that can
+# open the port can call its API.
+#
+# Admitted: the two workloads that build the Chroma client and use it.
+#   api          the API's graph reads and writes memory, and the delete
+#                endpoints erase from it (app/services/memory_plane.py)
+#   langgraph    runs the same graph (app/api/langgraph_app.py)
+#
+# Not admitted, though several are handed CHROMA_HOST by the shared ConfigMap:
+#   celery, celery-redbeat   scheduled runs call the execution, sampling and
+#                            training code, never the graph's planner, which is
+#                            the only worker-side route to memory
+#   ops-backfill-celery-results, ui   no memory code at all
+#   Ray head + workers       run analysis, training and generated code; nothing
+#                            they run opens Chroma
+#   chroma-seed              copies files onto a volume; it makes no request here
+#   mcp, model-server, execute-service, mlflow, the rest   not Chroma clients
+#
+# tests/contract/test_chart_chroma_isolation.py pins this list.
+#
+# NetworkPolicy is enforced by the CNI (Calico, Cilium, GKE Dataplane V2 do;
+# some do not). Without enforcement this object changes nothing. An admitted
+# pod, including any code running inside it, still reaches the whole API.
+# Egress is left as it was. kubectl port-forward and the kubelet's readiness
+# probe are not affected.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "avaloka.fullname" . }}-chroma
+  labels:
+    {{- include "avaloka.labels" . | nindent 4 }}
+    app.kubernetes.io/component: chroma
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "avaloka.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: chroma
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "avaloka.selectorLabels" . | nindent 14 }}
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values: [api, langgraph]
+        {{- with .Values.chroma.extraIngressFrom }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      ports:
+        - port: {{ .Values.chroma.port }}
+          protocol: TCP
 {{- end }}

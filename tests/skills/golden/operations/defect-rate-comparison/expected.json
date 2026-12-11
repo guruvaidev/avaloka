@@ -1,0 +1,29 @@
+{
+ "reference": {
+  "correction": "holm",
+  "odd_interval": [
+   0.040606,
+   0.059136
+  ],
+  "odd_plant": "P3",
+  "odd_rate": 0.049048,
+  "omnibus_p": 0.0,
+  "pairs_involving_odd": 4,
+  "rates": {
+   "P1": 0.0146,
+   "P2": 0.0193,
+   "P3": 0.049,
+   "P4": 0.0187,
+   "P5": 0.0161
+  },
+  "significant_pairs": 4
+ },
+ "seed": 20261129,
+ "skill": "operations/defect-rate-comparison",
+ "truth": {
+  "base_rate": 0.02,
+  "odd_plant": "P3",
+  "odd_rate": 0.045,
+  "significant_pairs": 4
+ }
+}

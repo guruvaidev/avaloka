@@ -18,8 +18,9 @@ function check(id: string | null) {
   publish("hidden");
   stopRayDashboardSessions();
   if (!id) return;
-  void rayApi.status().then(() => {
-    if (version === revision) publish("allowed");
+  void rayApi.status().then(async (response) => {
+    const body = await response.json().catch(() => null);
+    if (version === revision) publish(body?.dashboard === false ? "hidden" : "allowed");
   }).catch((error) => {
     if (version === revision) publish(error instanceof RayRequestError && error.status === 403 && error.reason === "plan_upgrade_required" ? "locked" : "hidden");
   });

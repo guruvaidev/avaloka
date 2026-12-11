@@ -3,7 +3,7 @@
 -- narrowed the same way. TRUNCATE is revoked from the API roles on every public
 -- table.
 --
--- Reconciled for develop-1.6 (bugfix/1.6-migration-fix-reconciled):
+-- Reconciled for develop-1.6 (the migration-fix reconciliation):
 --   * renumbered from 20261101100000 to run after #649, #650, #661, develop-1.6's
 --     newest (20261103090000) and D-2 (20261103120000); in both the UI and chart copies;
 --   * its own BEGIN/COMMIT removed: the chart's migrate hook runs each file in one

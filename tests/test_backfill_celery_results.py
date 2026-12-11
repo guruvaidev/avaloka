@@ -291,3 +291,36 @@ def test_an_unreachable_store_is_refused_as_unreachable(world, monkeypatch, caps
     assert _main(mod, monkeypatch, r, ["--apply"]) == 2
     err = capsys.readouterr().err
     assert "not reachable" in err and "does not exist" not in err
+
+
+def test_the_default_ttl_is_the_deployments_result_expires(monkeypatch):
+    # No --expire-seconds: the backed-up keys get the same TTL the worker gives
+    # new results, so a backfill never shortens or lengthens retention.
+    mod = _load()
+    monkeypatch.delenv("CELERY_REDIS_URL", raising=False)
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.setenv("CELERY_RESULT_EXPIRES", "86400")
+    seen = {}
+    real = mod._parser
+
+    def spy():
+        p = real()
+        orig = p.parse_args
+        def parse(argv=None):
+            ns = orig(argv)
+            seen["ns"] = ns
+            return ns
+        p.parse_args = parse
+        return p
+
+    monkeypatch.setattr(mod, "_parser", spy)
+    assert mod.main([]) == 2  # refused for the missing Redis URL, after the TTL is resolved
+    assert seen["ns"].expire_seconds == 86400
+
+
+def test_forever_in_redis_needs_an_explicit_ttl(monkeypatch):
+    mod = _load()
+    monkeypatch.setenv("CELERY_RESULT_EXPIRES", "0")
+    with pytest.raises(SystemExit) as exc:
+        mod.main([])
+    assert exc.value.code == 2

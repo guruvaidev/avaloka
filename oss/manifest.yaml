@@ -1,7 +1,7 @@
-# How the public tree is produced from develop-1.6.
+# How the public tree is produced from the internal development line.
 #
 # The public tree is GENERATED, not maintained by hand. Every change lands on
-# develop-1.6; this manifest says what is withheld from the public tree and
+# the source branch; this manifest says what is withheld from the public tree and
 # what is added to it. Editing the public repository directly will be
 # overwritten. There is no intermediate branch: the generated tree is published
 # as one squash commit on top of the public repository's main.
@@ -9,15 +9,8 @@
 # Dry run with: scripts/generate-oss.sh
 # Publish with: scripts/generate-oss.sh --publish
 
-# Paths on develop-1.6 that must never reach the public tree.
+# Paths on the source branch that must never reach the public tree.
 exclude:
-  # --- public version 1.0.0: begin ---
-  - path: oss/internal/
-    reason: >-
-      The generator's own input for public text: its old column is exactly the
-      text the public tree must not carry. Read from the working tree at
-      generation time, never published.
-  # --- public version 1.0.0: end ---
   - path: deploy/k8s/avaloka-mongo-test.yaml
     reason: >-
       Configuration for one hosted test deployment's namespace. It has no use
@@ -31,7 +24,7 @@ exclude:
   - path: avaloka/arena/
     reason: >-
       Competition-grading tooling, not part of the distributed product.
-      tests/test_oss_readiness.py on oss/1.6 asserts it does not ship.
+      tests/test_oss_readiness.py asserts it does not ship.
   - path: tests/arena/
     reason: Tests for avaloka/arena/, which is withheld above.
   - path: "2.2.0"
@@ -40,6 +33,18 @@ exclude:
       Windows path and username.
   - path: docs/Avaloka-1.6-Master-Test-Plan.xlsx
     reason: Superseded by docs/TEST_PLAN-1.6.md.
+  - path: docs/test-plan/
+    reason: >-
+      Internal test-planning material (the case source and its generator),
+      written for the team running the release pass and not reviewed for
+      publication. This file is itself published, so the reason stays general
+      on purpose.
+  - path: docs/Avaloka-1.7-Master-Test-Plan.xlsx
+    reason: Generated from docs/test-plan/; internal, like the 1.6 workbook above.
+  - path: docs/TEST_PLAN-1.7.md
+    reason: >-
+      The internal plan's summary. Withheld with the plan it summarises; the
+      public summary stays docs/TEST_PLAN-1.6.md.
   - path: research_paper/
     reason: >-
       Pre-move copy of the paper; docs/research/ is the live one.
@@ -56,15 +61,50 @@ exclude:
       Superseded architecture figure. The paper includes
       fig/avaloka-architecture.pdf (avaloka-paper.tex:108); this one predates
       the correction and still draws validation as a gate before execution.
+  - path: benchmarks/results/2.0/dab/
+    keep_globs: ["2.0-*.md", "oneshot-*.md", "noise-*.md", "pilot-*.md"]
+    reason: >-
+      DataAgentBench run records. Each record carries the benchmark's query text in
+      its trajectories, and the run logs and failure notes carry its reference values; we
+      evaluate with the benchmark and do not redistribute any of it. The scorecards (task,
+      pass flag, cost, latency, error kind) are ours and stay.
+  - path: benchmarks/results/2.0-rc7/dab/
+    keep_globs: ["rc7-*.md"]
+    reason: >-
+      DataAgentBench run records and failure notes; see benchmarks/results/2.0/dab/ above.
+      The scorecards stay.
+  - path: benchmarks/results/2.0-dab-phase2/dab/
+    keep_globs: ["p2-*.md"]
+    reason: >-
+      DataAgentBench run record and logs; see benchmarks/results/2.0/dab/ above. The
+      scorecard stays.
+  - path: benchmarks/results/2.0.0/dab/
+    reason: >-
+      DataAgentBench per-cell records; see benchmarks/results/2.0/dab/ above. The
+      totals are in docs/benchmarks/2.0.0-pinned-run.md.
   - path: docs/evaluations/
     reason: >-
       Internal engineering assessments of infrastructure options, written for
       the team deciding between them and not reviewed for publication. Withheld
-      before the directory reaches develop-1.6 rather than after: generation
+      before the directory reaches the source branch rather than after: generation
       publishes whatever the source branch carries, so the first sync after it
       lands would otherwise ship it. This file is itself published, so the
       reason stays general on purpose.
+  - path: docs/defects/
+    reason: >-
+      The team's working defect register. Not reviewed for publication, and it
+      does not record which entries are resolved, so published as it stands it
+      would misstate the project's open defects. Withheld rather than
+      sanitised, because a register edited for publication stops being usable
+      internally. This file is itself published, so the reason stays general
+      on purpose.
   - path: docs/design/1.6-CAPABILITY-GAPS.md
+    reason: >-
+      Internal planning document, written for the team scheduling work and not
+      reviewed for publication. Withheld by path before it reaches a sync; the
+      rest of docs/design/ stays published. This file is itself published, so
+      the reason stays general on purpose.
+  - path: docs/design/1.7-DATA-PLATFORM.md
     reason: >-
       Internal planning document, written for the team scheduling work and not
       reviewed for publication. Withheld by path before it reaches a sync; the
@@ -76,12 +116,91 @@ exclude:
       reviewed for publication. Withheld by path before it reaches a sync; the
       rest of docs/design/ stays published. This file is itself published, so
       the reason stays general on purpose.
+  - path: docs/design/1.7-SUPPORT-AGENT.md
+    reason: >-
+      Internal planning document, written for the team scheduling work and not
+      reviewed for publication. Withheld by path before it reaches a sync; the
+      rest of docs/design/ stays published. This file is itself published, so
+      the reason stays general on purpose.
+  - path: docs/design/DOMAIN-UNDERSTANDING-1.6-1.8.md
+    reason: >-
+      Internal planning document, written for the team scheduling work and not
+      reviewed for publication. Withheld by path before it reaches a sync; the
+      rest of docs/design/ stays published. This file is itself published, so
+      the reason stays general on purpose.
+  - path: docs/design/1.7-INSTANT-ANALYSIS.md
+    reason: >-
+      Internal planning document, written for the team scheduling work and not
+      reviewed for publication. Withheld by path before it reaches a sync; the
+      rest of docs/design/ stays published. This file is itself published, so
+      the reason stays general on purpose.
+  - path: docs/design/1.7-ANALYSIS-SKILLS.md
+    reason: >-
+      Internal planning document, written for the team scheduling work and not
+      reviewed for publication. Withheld by path before it reaches a sync; the
+      rest of docs/design/ stays published. This file is itself published, so
+      the reason stays general on purpose.
+  - path: docs/design/2.0-ADVANCED-PLAN.md
+    reason: >-
+      Internal planning document covering editions and product direction, not
+      reviewed for publication. This file is itself published, so the reason
+      stays general on purpose.
+  - path: docs/design/2.0-OUTCOMES.md
+    reason: >-
+      Internal planning document covering editions and product direction, not
+      reviewed for publication. This file is itself published, so the reason
+      stays general on purpose.
+  - path: docs/design/HINDSIGHT-TELEMETRY-INTELLIGENCE.md
+    reason: >-
+      Internal planning document covering editions and product direction, not
+      reviewed for publication. This file is itself published, so the reason
+      stays general on purpose.
+  - path: docs/design/LICENCE-AUDIT.md
+    reason: >-
+      Internal planning document covering editions and product direction, not
+      reviewed for publication. This file is itself published, so the reason
+      stays general on purpose.
+  - path: docs/design/PERCEPTION-PHYSICAL-AI.md
+    reason: >-
+      Internal planning document covering editions and product direction, not
+      reviewed for publication. This file is itself published, so the reason
+      stays general on purpose.
+  - path: docs/dab-agent-improvement-design.md
+    reason: >-
+      Internal planning document covering editions and product direction, not
+      reviewed for publication. This file is itself published, so the reason
+      stays general on purpose.
+  - path: docs/internal/data-ui-impact.md
+    reason: >-
+      Internal planning document covering editions and product direction, not
+      reviewed for publication. This file is itself published, so the reason
+      stays general on purpose.
+  - path: docs/campaign/
+    reason: >-
+      Internal planning document covering editions and product direction, not
+      reviewed for publication. This file is itself published, so the reason
+      stays general on purpose.
+  - path: docs/papers/submission-plan.md
+    reason: >-
+      Internal planning document covering editions and product direction, not
+      reviewed for publication. This file is itself published, so the reason
+      stays general on purpose.
+  - path: benchmarks.md
+    reason: >-
+      Internal planning document covering editions and product direction, not
+      reviewed for publication. This file is itself published, so the reason
+      stays general on purpose.
   - path: docs/operations/PLATFORM-ADMIN-AND-SUPPORT.md
     reason: >-
       Internal operations runbook, written for the team running the service
       and not reviewed for publication. Withheld by path; the public product
       rules are in docs/EDITIONS.md. This file is itself published, so the
       reason stays general on purpose.
+  - path: docs/operations/PLATFORM-ADMIN-DESIGN.md
+    reason: >-
+      Internal design document, written for the team planning the work and
+      not reviewed for publication. Withheld by path before it reaches a sync.
+      This file is itself published, so the reason stays general on purpose.
   - path: .claude/
     reason: >-
       Local agent tooling configuration; not part of the product. Untracked
@@ -98,12 +217,33 @@ exclude:
       Deployment configuration for the hosted telemetry ingest service. It
       executes nothing for anyone deploying from the public tree; the service
       itself (telemetry_service/) and its tests are published.
+  - path: scripts/dab-bin/
+    reason: >-
+      Shim binaries for an internal benchmark environment; not exercised from
+      the public tree. Withheld until someone has run them from it. This file
+      is itself published, so the reason stays general on purpose.
+  - path: scripts/setup_dab.sh
+    reason: >-
+      Setup helper for the same internal benchmark environment; not exercised
+      from the public tree.
+  - path: deploy/openclaw/skills/
+    reason: >-
+      Agent skill definitions for an internal deployment; not exercised from
+      the public tree. Withheld until someone has run them from it.
+  - path: deploy/gcp/
+    reason: >-
+      Operations tooling for the hosted service's cloud project. It executes
+      nothing for anyone deploying from the public tree; its tests are
+      withheld with it.
+  - path: tests/costguard/
+    reason: >-
+      Tests of the operations tooling withheld above; they import it by path.
   - path: docs/research/
     keep_globs: ["*.pdf", "README.md", "*.png"]
     reason: >-
       The public tree carries the compiled papers and the figure, not the
       sources. The .tex, the .bib and the whole conference bundle stay on
-      develop-1.6, where the paper is actually written and rebuilt for a
+      the source branch, where the paper is actually written and rebuilt for a
       submission. The LaTeX templates (natbib.sty, iclr2026_conference.bst,
       fancyhdr.sty) are third-party licensed on top of that and cannot ship
       under Apache-2.0.
@@ -114,118 +254,87 @@ exclude:
       publication; the public page is docs/privacy-and-egress.md. This file is
       itself published, so the reason stays general on purpose.
 
+# Every top-level file and directory the public tree carries, on purpose.
+# The exclusions above say what is withheld; this says what is published, so a
+# new top-level path cannot slip through by being neither. The generator does
+# not read it: tests/contract/test_c8_public_tree_generator.py computes the
+# top-level entries of the tracked tree that survive the exclusions and holds
+# them to this list exactly. A new directory that is neither listed here nor
+# excluded above fails that test, and so does a listed entry that no longer
+# exists. benchmarks/ and tests/benchmark/ are published on purpose;
+# benchmarks.md (the benchmark strategy) is withheld above.
+top_level:
+  - .dockerignore
+  - .env.example
+  - .gcloudignore
+  - .gitattributes
+  - .github
+  - .gitignore
+  - .streamlit
+  - CHANGELOG.md
+  - CODE_OF_CONDUCT.md
+  - CONTRIBUTING.md
+  - LICENSE
+  - NOTICE
+  - README.md
+  - README_CLI.md
+  - SECURITY.md
+  - THIRD_PARTY_LICENSES.md
+  - VERSION
+  - app
+  - avaloka
+  # the architecture diagram's source, cited by docs/architecture.md and
+  # docs/research/README.md; the rendered PNG ships under docs/images
+  - avaloka-architecture-2026-08.mermaid
+  - benchmarks
+  - deploy
+  # the web quickstart (scripts/quickstart.sh): the documented laptop trial path
+  - docker-compose.quickstart.yml
+  - docs
+  - file_handler
+  - langgraph.json
+  - oss
+  - pyproject.toml
+  - pytest.ini
+  - requirements-cloud-llm.txt
+  - requirements-langgraph-server.txt
+  - requirements.txt
+  - scripts
+  - telemetry_service
+  - tests
+  - ui
+
 # Files that exist only on the public tree, applied after the exclusions.
 overlay:
   - DCO
   - GOVERNANCE.md
   - MAINTAINERS.md
-  # The commercial boundary. develop-1.6 can provision managed GKE/EKS/AKS
+  # The commercial boundary. the source branch can provision managed GKE/EKS/AKS
   # clusters; the public build gates that on cloud_provisioning, which
   # app.core.editions already marks COMMERCIAL but nothing was checking.
-  # Overlaid rather than ported back, because develop-1.6 is where the
+  # Overlaid rather than ported back, because the source branch is where the
   # enterprise capability lives.
   - app/infra/providers/factory.py
   # The internal README documents a LaTeX build against sources the public
   # tree does not carry. This one explains why they are absent instead.
   - docs/research/README.md
-  # The public repository numbers its own releases: its first tagged release
-  # is 1.0.0, while develop-1.6 keeps the 1.6 line. The public number is set
-  # here and by the version splices below, never on develop-1.6.
-  - VERSION
 
 # Sections replaced rather than added wholesale. The public quickstart does
-# not assume SUPABASE_JWT_SECRET or a running redis-server; develop's does.
-# Copying develop's README over the public one silently reverts that.
+# not assume SUPABASE_JWT_SECRET or a running redis-server; the internal one does.
+# Copying the internal README over the public one silently reverts that.
 splice:
   - file: README.md
     section: "## Quickstart"
     from: oss/overlay/README.quickstart.md
-  # --- public version 1.0.0: begin ---
-  # The public version, 1.0.0. Matched by pattern, not by develop's number, so
-  # a version bump on develop-1.6 does not change the public one.
-  - file: pyproject.toml
-    match: 'version = "[^"]*"'
-    with: 'version = "1.0.0"'
-  - file: deploy/helm/avaloka/Chart.yaml
-    match: 'version: \S+'
-    with: "version: 1.0.0"
-  - file: deploy/helm/avaloka/Chart.yaml
-    match: 'appVersion: \S+'
-    with: 'appVersion: "1.0.0"'
-  # The release entry for 1.0.0. The test that compares VERSION with the
-  # newest CHANGELOG heading reads this, so it moves with the version.
-  - file: CHANGELOG.md
-    before: "## [Unreleased]"
-    from: oss/overlay/CHANGELOG.1.0.0.md
-  - file: CHANGELOG.md
-    line: "On `develop-1.6` since 1.6.0, not yet tagged. Every entry below is a change"
-    with: "Made on the 1.6 line after 1.6.0. Everything listed here at the `v1.0.0` tag is in 1.0.0. Every entry below is a change"
-  # The advisory, restated in the public numbering. Builds of main before the
-  # fix were never tagged, and all of them reported 1.6.0, so the affected
-  # builds are named by date and 1.0.0 is stated as not affected.
-  - file: SECURITY.md
-    line: "| 1.6.x (`main`) | ✅ |"
-    with: "| 1.0.x (`main`) | ✅ |"
-  - file: SECURITY.md
-    line: "| < 1.6   | ❌        |"
-    with: "| < 1.0 (untagged builds of `main`) | ❌ |"
-  - file: SECURITY.md
-    line: "**Affected:** every release up to and including 1.6.0, and `main` before the"
-    with: "**Affected:** every build of `main` before the sync of 2026-10-29, and the"
-  - file: SECURITY.md
-    line: "sync of 2026-10-29."
-    with: "images built from it. Those builds carried no release tag and report their version as `1.6.0`, as do later builds of `main` up to 1.0.0, so go by the date, not the number. **1.0.0 is not affected.**"
-  - file: SECURITY.md
-    line: "**Fixed in:** `main` from 2026-10-29."
-    with: "**Fixed in:** 1.0.0, the first tagged release, and `main` from 2026-10-29."
-  - file: SECURITY.md
-    line: "1. Upgrade to the current `main`."
-    with: "1. Upgrade to 1.0.0 or later."
-  # Image tags and the chart version, as the public tree publishes them.
-  - file: docs/versions.md
-    line: "All four pull anonymously. **No semver tag exists** — `images.yml` would"
-    with: "All four pull anonymously. **Semver tags start at 1.0.0** — `images.yml`"
-  - file: docs/versions.md
-    line: "publish one on a `v*` git tag, but none has been pushed, so `:1.0.0` / `:1.6.0`"
-    with: "publishes `:<version>` and `:<major>.<minor>` on a `v*` git tag, so `v1.0.0` gives `:1.0.0` and `:1.0`;"
-  - file: docs/versions.md
-    line: "do not resolve. Neither does `:develop-1.6`. Verify before pinning:"
-    with: "no earlier semver tag exists, and `:develop-1.6` does not resolve. Verify before pinning:"
-  - file: docs/versions.md
-    match: 'Chart version is `[^`]*` / appVersion `[^`]*` \(`deploy/helm/avaloka/Chart.yaml`\),'
-    with: "Chart version is `1.0.0` / appVersion `1.0.0` (`deploy/helm/avaloka/Chart.yaml`),"
-  - file: docs/deployment.md
-    line: "and a `sha-<short>` tag per build. There are **no semver tags** —"
-    with: "and a `sha-<short>` tag per build. **Semver tags start at 1.0.0** —"
-  - file: docs/deployment.md
-    line: "`images.yml` would publish them on a `v*` git tag, but no such tag has been"
-    with: "`images.yml` publishes them on a `v*` git tag, so `v1.0.0` gives `:1.0.0` and"
-  - file: docs/deployment.md
-    line: "pushed, so `:1.0.0` and `:1.6.0` do not resolve. There is also no"
-    with: "`:1.0`; no earlier semver tag exists. There is also no"
-  - file: docs/DOCS_MAP.md
-    line: "| [CHANGELOG.md](../CHANGELOG.md) | upgraders | What changed, including the breaking changes since 1.6.0 |"
-    with: "| [CHANGELOG.md](../CHANGELOG.md) | upgraders | What changed in each release, starting with 1.0.0, the first public release, and the breaking changes it carries |"
-  # The demo guide tells the presenter what `avaloka --version` prints.
-  - file: docs/DEMO_GUIDE.md
-    line: "avaloka --version        # prints 1.6.0"
-    with: "avaloka --version        # prints 1.0.0"
-  - file: docs/DEMO_GUIDE.md
-    line: "- [ ] `avaloka --version` prints `1.6.0`."
-    with: "- [ ] `avaloka --version` prints `1.0.0`."
-  # --- public version 1.0.0: end ---
 
-# --- public version 1.0.0: begin ---
-# Public text: literal replacements applied after the splices. The table is
-# withheld (see exclude), because what it replaces -- internal change numbers,
-# branch names, commit ids, the 1.6 line's wording -- must not be published,
-# here included. Every row must match exactly as often as it says, or the run
-# fails. The invariants below check the result.
-replace_table: oss/internal/public-text.tsv
-# --- public version 1.0.0: end ---
 
 # Invariants checked after every generation. A failure blocks the push.
 assert_present:
+  # The licence explanations ship with the tree; langgraph-api must stay listed
+  # as excluded, not accepted.
+  THIRD_PARTY_LICENSES.md:
+    - "## Excluded: not accepted"
+    - "Elastic-2.0"
   README.md:
     - "support@avaloka.ai"
     # Merged on the public repository (GitHub #82); kept so a later sync
@@ -233,99 +342,39 @@ assert_present:
     - "img.shields.io/github/stars/guruvaidev/avaloka"
     - "at your own risk"
     - "Not tested on"
+    # The images the README shows, and the open ChromaDB advisory, which must
+    # not drop out of a rewrite while no fixed release exists.
+    - "docs/images/avaloka-logo.svg"
+    - "docs/images/avaloka-architecture.png"
+    - "SECURITY.md#chromadb-no-fixed-release"
+  SECURITY.md:
+    - "GHSA-f4j7-r4q5-qw2c"
+    - "GHSA-36p7-vc44-83pf"
+    - "GHSA-2wm9-hf6c-p5cr"
+    - "GHSA-xph7-9rjv-w5fr"
+  docs/images/avaloka-logo.svg:
+    - "<svg"
   app/infra/providers/factory.py:
     - "CLOUD_PLATFORMS"
     - "cloud_provisioning"
   # The ignore rules are the only thing still guarding the withheld paths once
   # the files themselves are gone. The generated tree lost them once, because
-  # the public .gitignore carried lines develop-1.6 did not.
+  # the public .gitignore carried lines the source branch did not.
   .gitignore:
     - "/artifacts/"
     - "/scorecard.json"
     - "ui/.lovable/"
-  # pyarrow==16.1.0 ships cp38-cp312 wheels only. An uncapped floor sends a
-  # 3.13+ interpreter into an Arrow C++ source build.
+  # The CI matrix and the images run 3.11 and 3.12 only; an uncapped floor
+  # offers an untested interpreter (and once sent 3.13 into an Arrow C++ build).
   pyproject.toml:
     - ">=3.11,<3.13"
-    - 'version = "1.0.0"'
-  # --- public version 1.0.0: begin ---
-  # The public version. Each of these is set by the overlay or a splice above;
-  # without them the public tree would read develop-1.6's 1.6.0.
-  VERSION:
-    - "1.0.0"
-  deploy/helm/avaloka/Chart.yaml:
-    - "version: 1.0.0"
-    - 'appVersion: "1.0.0"'
-  avaloka/version.py:
-    - '_FALLBACK = "1.0.0"'
-  CHANGELOG.md:
-    - "## [1.0.0]"
-  SECURITY.md:
-    - "**1.0.0 is not affected.**"
-    - "**Fixed in:** 1.0.0"
-    # The /execute advisory must ship with the release that fixes it.
-    - "### 2026-11: The /execute service ran code without authentication"
-    - "every build of `main` published from 2026-09-15 until 1.0.0"
-    - "**Fixed in:** 1.0.0. The service is replaced"
-    - "sync of 2026-10-29"
-  docs/versions.md:
-    - "Chart version is `1.0.0` / appVersion `1.0.0`"
-  docs/deployment.md:
-    - "`v1.0.0` gives `:1.0.0`"
-  docs/DOCS_MAP.md:
-    - "starting with 1.0.0, the first public release"
-  docs/research/README.md:
-    - "Avaloka 1.0.0"
-  docs/DEMO_GUIDE.md:
-    - "# prints 1.0.0"
-    - "prints `1.0.0`."
-    - "# Avaloka 1.0.0 — Demo Guide"
-  README.md:
-    - "## What's new in 1.0.0"
-  docs/USER_GUIDE.md:
-    - "Applies to Avaloka 1.0.0"
-  docs/TECHNICAL_USER_GUIDE.md:
-    - "Applies to Avaloka 1.0.0"
-  docs/guide/index.html:
-    - "Avaloka 1.0.0 · Apache-2.0"
-  # --- public version 1.0.0: end ---
 assert_absent:
-  # --- public version 1.0.0: begin ---
-  # develop-1.6's number must not reach the public tree as its version.
-  VERSION:
-    - "1.6.0"
-  pyproject.toml:
-    - "1.6.0"
-  deploy/helm/avaloka/Chart.yaml:
-    - "1.6.0"
-  # The 1.6 line's wording, rewritten for 1.0.0 by the replacement table.
-  README.md:
-    - "What's new in 1.6"
-    - "1.6 is about"
-    - "In 1.6,"
-    - "limitations in 1.6"
-  docs/USER_GUIDE.md:
-    - "Avaloka 1.6"
-  docs/TECHNICAL_USER_GUIDE.md:
-    - "Avaloka 1.6"
-  docs/guide/index.html:
-    - "Avaloka 1.6"
-    - "Guide · 1.6"
-    - "In 1.6 "
-  docs/DEMO_GUIDE.md:
-    - "develop-1.6"
-    - "Avaloka 1.6"
-    - " 1.6 "
-    - " 1.6,"
-    - " 1.6."
-    - "1.6's"
-  # --- public version 1.0.0: end ---
   README.md:
     - "SUPABASE_JWT_SECRET"
     - "redis-server"
-  # These were hardened on the integration branch, not on develop-1.6. The
-  # script's default SRC_BRANCH is develop-1.6, so generating from an
-  # un-merged develop would quietly republish a developer's home directory and
+  # These were hardened on the integration branch, not on the source branch. The
+  # script's default SRC_BRANCH is the oldest line, so generating from an
+  # un-merged branch would quietly republish a developer's home directory and
   # a hardcoded version. Assert the hardened state rather than trusting the
   # operator to pass the right SRC_BRANCH.
   tests/kaggle_yellow_taxi_trip_data.py:
@@ -338,8 +387,8 @@ assert_absent:
 #
 #   ui/src/components/analysis/AutoInsightsBotOverlay.tsx
 #   ui/src/lib/auto-insights-bot.ts
-#     Added to oss/1.6 on 2026-09-15 (f7deefa3) and mounted from __root.tsx.
-#     develop-1.6 superseded it on 2026-09-26 (e0025169) with
+#     Added on 2026-09-15 and mounted from __root.tsx.
+#     The source branch superseded it on 2026-09-26 with
 #     ui/src/components/insights-avatar/ -- speech synthesis and recognition,
 #     a chart-explainer backend, scoped to AutoInsightsModal via a provider --
 #     and references the old module nowhere. Generation keeps the newer work
@@ -358,16 +407,16 @@ assert_absent_from_withheld:
 # Tree-level invariants. Globs that must match nothing in the generated tree.
 # These are the leaks that actually happened, not hypotheticals.
 assert_no_paths:
-  # --- public version 1.0.0: begin ---
-  - "oss/internal/**/*"       # public-text replacement table, withheld above
-  # --- public version 1.0.0: end ---
-  - "deploy/k8s/avaloka-mongo-test.yaml"
+  - "docs/test-plan/**/*"   # internal test plan source, withheld above
+  - "docs/Avaloka-1.7-Master-Test-Plan.xlsx"   # internal test plan, withheld above
+  - "docs/TEST_PLAN-1.7.md"   # internal test plan summary, withheld above
+  - "deploy/k8s/avaloka-mongo-test.yaml"   # one hosted test namespace, withheld above
   - "**/*.sty"          # third-party LaTeX packages, not Apache-2.0
   - "**/*.bst"
   - "**/math_commands.tex"
   - "artifacts/**"      # committed test output
   - "**/.lovable/**"    # internal planning notes
-  - "docs/research/**/*.tex"   # paper sources live on develop-1.6
+  - "docs/research/**/*.tex"   # paper sources live on the source branch
   # The stale conference build actually shipped: iclr2026/Avaloka.pdf, titled
   # "Optimizer-Aware", went public beside the corrected Evidence-Gated paper.
   - "docs/research/iclr2026/**"
@@ -376,12 +425,42 @@ assert_no_paths:
   # Not in the source tree yet. The guard is here first so that the day the
   # directory lands, a dropped or mistyped exclude entry fails the generation.
   - "docs/evaluations/**/*"   # internal assessments, withheld above
+  - "docs/defects/**/*"       # the defect register, withheld above
+  - "docs/design/1.7-DATA-PLATFORM.md"   # internal planning, withheld above
+  - "docs/design/1.7-SUPPORT-AGENT.md"   # internal planning, withheld above
+  - "docs/design/DOMAIN-UNDERSTANDING-1.6-1.8.md"   # internal planning, withheld above
+  - "docs/design/1.7-INSTANT-ANALYSIS.md"   # internal planning, withheld above
+  - "docs/design/1.7-ANALYSIS-SKILLS.md"   # internal planning, withheld above
+  - "docs/design/2.0-ADVANCED-PLAN.md"   # internal planning, withheld above
+  - "docs/design/2.0-OUTCOMES.md"   # internal planning, withheld above
+  - "docs/design/HINDSIGHT-TELEMETRY-INTELLIGENCE.md"   # internal planning, withheld above
+  - "docs/design/LICENCE-AUDIT.md"   # internal planning, withheld above
+  - "docs/design/PERCEPTION-PHYSICAL-AI.md"   # internal planning, withheld above
+  - "docs/dab-agent-improvement-design.md"   # internal planning, withheld above
+  - "docs/internal/data-ui-impact.md"   # internal planning, withheld above
+  - "docs/campaign/**/*"   # internal planning, withheld above
+  # DataAgentBench run records: upstream query text and reference values, withheld above.
+  # The scorecards (*.md) next to them are published.
+  - "benchmarks/results/**/dab/**/*.json"
+  - "benchmarks/results/**/dab/**/*.log"
+  - "benchmarks/results/**/dab/**/failure-categories-*"
+  - "docs/papers/submission-plan.md"   # internal planning, withheld above
+  - "benchmarks.md"   # internal planning, withheld above
   - "docs/design/1.6-CAPABILITY-GAPS.md"   # internal planning, withheld above
   - "docs/design/1.6-CHATBOT-INTRO.md"     # internal planning, withheld above
   - "docs/operations/PLATFORM-ADMIN-AND-SUPPORT.md"   # internal runbook, withheld above
+  - "docs/operations/PLATFORM-ADMIN-DESIGN.md"   # internal design, withheld above
   - ".claude/**/*"            # agent definitions and skills, withheld above
   - "**/bitbucket-pipelines.yml"   # internal CI configuration, withheld above
   - "deploy/telemetry/**/*"   # hosted-service deployment configuration, withheld above
+  # Written as **/* rather than **: before Python 3.13 a trailing ** matches
+  # directories only, and the generator filters to files, so dir/** would count
+  # zero and report ok while the files shipped.
+  - "scripts/dab-bin/**/*"           # internal benchmark shims, withheld above
+  - "scripts/setup_dab.sh"           # internal benchmark setup, withheld above
+  - "deploy/openclaw/skills/**/*"    # internal deployment's skills, withheld above
+  - "deploy/gcp/**/*"         # hosted-service operations tooling, withheld above
+  - "tests/costguard/**"
   - "avaloka/arena/**"         # asserted by tests/test_oss_readiness.py
   - "tests/arena/**"
   # --- provider selection record (owner ruling 2026-11-02) ---
@@ -404,6 +483,84 @@ assert_no_secrets:
   # The scanner builds the headers at runtime instead; see pem_private_keys.
   pem_private_keys: true
 
+# Names of the internal hosting that must not appear in any published text
+# file, matched case-insensitively. The patterns are regexes written with a
+# character class so that this manifest, which is published, does not itself
+# contain the words. `allow` phrases are exact and case-sensitive; each says
+# why it may stay. Add to `allow` only with a reason that names what the
+# phrase is, never because a file is inconvenient to fix.
+assert_no_words:
+  patterns:
+    - "b[i]tbucket"
+    - "kamal[i]incteam"
+  allow:
+    - phrase: "bitbucket-pipelines.yml"
+      reason: the name of a CI file the exclude list withholds; the generator and the release-coherence tests must name it to withhold it and to skip when it is absent
+    - phrase: "BITBUCKET_COMMIT"
+      reason: the commit variable that CI service sets; the benchmark scorecard reads it so a run on that CI records its commit
+    - phrase: "BITBUCKET_ACCESS_TOKEN"
+      reason: a variable name labelling the SHA-256 digest of a rotated credential the secret scan must never find again
+    - phrase: "BITBUCKET_PIPELINE_TOKEN"
+      reason: a variable name labelling the SHA-256 digest of a rotated credential the secret scan must never find again
+
+# Text patterns that must match nowhere in the published files a glob selects.
+# A change or issue number of the internal tracker, written "#NNN", means
+# nothing to a public reader and names a record they cannot open; the published
+# documents are reworded at source so none remains, and this invariant fails
+# the generation if one reappears. Three or four digits after "#": the internal
+# numbers have never had fewer, and a shorter one is a Markdown heading anchor
+# or a list item. Not preceded by a word character, "&", "#" or "/" (an anchor
+# fragment such as "#20-the-swarm" or a URL path), not followed by a word
+# character or "-" (an anchor such as "#2026-plan"). `unless_after` admits a
+# reference written as a public GitHub one, "GitHub #NN", which names a record
+# a public reader can open. Patterns are single-quoted so the backslashes
+# reach the regex engine as written. Checked by
+# tests/contract/test_c8_internal_refs.py, which also applies the same entries
+# to the tracked tree without the generator.
+assert_no_match:
+  - glob: "**/*.md"
+    pattern: '(?<![\w&#/])#[1-9][0-9]{2,3}(?![\w-])'
+    unless_after: "GitHub "
+  - glob: "**/*.csv"
+    pattern: '(?<![\w&#/])#[1-9][0-9]{2,3}(?![\w-])'
+    unless_after: "GitHub "
+  - glob: "**/*.yaml"
+    pattern: '(?<![\w&#/])#[1-9][0-9]{2,3}(?![\w-])'
+    unless_after: "GitHub "
+  - glob: "**/*.yml"
+    pattern: '(?<![\w&#/])#[1-9][0-9]{2,3}(?![\w-])'
+    unless_after: "GitHub "
+  # The names of internal development branches, which a public reader cannot
+  # open: the integration line, the development lines (one older line is still
+  # admitted, because the generator and some files name it), remote-qualified refs,
+  # work-in-progress snapshots, and version-prefixed or hyphenated
+  # feature/fix/hotfix branch names. The pattern avoids plain prose such as a
+  # "fix/break" pair or a "feature/input" column, a path under docs/ (nothing
+  # after "/" in a path is a version), and the public release branches, which
+  # carry the product name rather than a version. Comments and docstrings count
+  # as much as documents, hence the code globs. The same pattern is repeated
+  # per glob because each entry selects one extension.
+  - glob: "**/*.md"
+    pattern: 'integration/\d|origin/(?!develop-1\.6\b)[\w.-]+|\bwip/|develop-1\.[789]\b|develop-2\.\d|(?<![\w/])(feat|fix|hotfix|bugfix|feature|release|design|consolidate|base)/\d\.[\dx]|(?<![\w/])(feat|fix|hotfix|bugfix|feature|consolidate)/[a-z0-9]+(-[a-z0-9]+)+\b'
+  - glob: "**/*.py"
+    pattern: 'integration/\d|origin/(?!develop-1\.6\b)[\w.-]+|\bwip/|develop-1\.[789]\b|develop-2\.\d|(?<![\w/])(feat|fix|hotfix|bugfix|feature|release|design|consolidate|base)/\d\.[\dx]|(?<![\w/])(feat|fix|hotfix|bugfix|feature|consolidate)/[a-z0-9]+(-[a-z0-9]+)+\b'
+  - glob: "**/*.yaml"
+    pattern: 'integration/\d|origin/(?!develop-1\.6\b)[\w.-]+|\bwip/|develop-1\.[789]\b|develop-2\.\d|(?<![\w/])(feat|fix|hotfix|bugfix|feature|release|design|consolidate|base)/\d\.[\dx]|(?<![\w/])(feat|fix|hotfix|bugfix|feature|consolidate)/[a-z0-9]+(-[a-z0-9]+)+\b'
+  - glob: "**/*.yml"
+    pattern: 'integration/\d|origin/(?!develop-1\.6\b)[\w.-]+|\bwip/|develop-1\.[789]\b|develop-2\.\d|(?<![\w/])(feat|fix|hotfix|bugfix|feature|release|design|consolidate|base)/\d\.[\dx]|(?<![\w/])(feat|fix|hotfix|bugfix|feature|consolidate)/[a-z0-9]+(-[a-z0-9]+)+\b'
+  - glob: "**/*.csv"
+    pattern: 'integration/\d|origin/(?!develop-1\.6\b)[\w.-]+|\bwip/|develop-1\.[789]\b|develop-2\.\d|(?<![\w/])(feat|fix|hotfix|bugfix|feature|release|design|consolidate|base)/\d\.[\dx]|(?<![\w/])(feat|fix|hotfix|bugfix|feature|consolidate)/[a-z0-9]+(-[a-z0-9]+)+\b'
+  - glob: "**/*.sh"
+    pattern: 'integration/\d|origin/(?!develop-1\.6\b)[\w.-]+|\bwip/|develop-1\.[789]\b|develop-2\.\d|(?<![\w/])(feat|fix|hotfix|bugfix|feature|release|design|consolidate|base)/\d\.[\dx]|(?<![\w/])(feat|fix|hotfix|bugfix|feature|consolidate)/[a-z0-9]+(-[a-z0-9]+)+\b'
+  - glob: "**/*.sql"
+    pattern: 'integration/\d|origin/(?!develop-1\.6\b)[\w.-]+|\bwip/|develop-1\.[789]\b|develop-2\.\d|(?<![\w/])(feat|fix|hotfix|bugfix|feature|release|design|consolidate|base)/\d\.[\dx]|(?<![\w/])(feat|fix|hotfix|bugfix|feature|consolidate)/[a-z0-9]+(-[a-z0-9]+)+\b'
+  - glob: "**/*.ts"
+    pattern: 'integration/\d|origin/(?!develop-1\.6\b)[\w.-]+|\bwip/|develop-1\.[789]\b|develop-2\.\d|(?<![\w/])(feat|fix|hotfix|bugfix|feature|release|design|consolidate|base)/\d\.[\dx]|(?<![\w/])(feat|fix|hotfix|bugfix|feature|consolidate)/[a-z0-9]+(-[a-z0-9]+)+\b'
+  - glob: "**/*.tsx"
+    pattern: 'integration/\d|origin/(?!develop-1\.6\b)[\w.-]+|\bwip/|develop-1\.[789]\b|develop-2\.\d|(?<![\w/])(feat|fix|hotfix|bugfix|feature|release|design|consolidate|base)/\d\.[\dx]|(?<![\w/])(feat|fix|hotfix|bugfix|feature|consolidate)/[a-z0-9]+(-[a-z0-9]+)+\b'
+  - glob: "**/*.txt"
+    pattern: 'integration/\d|origin/(?!develop-1\.6\b)[\w.-]+|\bwip/|develop-1\.[789]\b|develop-2\.\d|(?<![\w/])(feat|fix|hotfix|bugfix|feature|release|design|consolidate|base)/\d\.[\dx]|(?<![\w/])(feat|fix|hotfix|bugfix|feature|consolidate)/[a-z0-9]+(-[a-z0-9]+)+\b'
+
 # No publicly routable IPv4 literal in the generated tree (oss/address_scan.py;
 # tests/test_oss_no_addresses.py applies the same rule to every tracked file).
 # Loopback, 0.0.0.0, RFC 5737 documentation ranges (203.0.113.x, 198.51.100.x,
@@ -413,7 +570,17 @@ assert_no_secrets:
 # The leak that happened: Dockerfile.train-plus-dta named the shared GKE Ray
 # cluster's dashboard IP:port in its first line.
 assert_no_addresses:
-  allow: []
+  allow:
+    # Stand-ins for "a public address" in the source-guard tests
+    # (tests/test_inference_service_source_guard.py and
+    # tests/test_mta_v2_agent_file_size_guard.py): example.com, Google's
+    # resolver, a Fastly anycast and the all-hosts multicast group. None is
+    # ours. The RFC 5737 ranges cannot stand in there: ipaddress treats them
+    # as non-global, which is the very property the guard refuses.
+    - "93.184.216.34"
+    - "8.8.8.8"
+    - "151.101.1.69"
+    - "224.0.0.1"
 
 # Paths that must not be reachable from the published ref -- not merely absent
 # from its tree. A tree-only check passes while the history behind the ref still
@@ -423,31 +590,3 @@ assert_unreachable:
   - ".env"
   - ".env.bak.pre-docker-switch"
 
-# --- public version 1.0.0: begin ---
-# Patterns that must match nowhere in the files a glob selects.
-#
-# Internal change numbers: "#" and three or four digits, not inside a word,
-# an HTML entity, a path or another "#". The public repository's own pull
-# requests are numbered below one hundred today; a public reference above that
-# is written "GitHub #" followed by the number, and unless_after allows it.
-# Code is out of scope: CSS and TypeScript carry three-digit hex colours this
-# pattern cannot tell apart, so it runs over prose -- Markdown, the CSV
-# reports, and this manifest and its overlays.
-assert_no_match:
-  - glob: "**/*.md"
-    pattern: '(?<![\w&#/])#[1-9][0-9]{2,3}(?!\w)'
-    unless_after: "GitHub "
-  - glob: "docs/**/*.csv"
-    pattern: '(?<![\w&#/])#[1-9][0-9]{2,3}(?!\w)'
-    unless_after: "GitHub "
-  - glob: "oss/**/*.yaml"
-    pattern: '(?<![\w&#/])#[1-9][0-9]{2,3}(?!\w)'
-    unless_after: "GitHub "
-  # Commit ids in the demo guide: it says which build it was checked on in
-  # words, not by an internal commit.
-  - glob: "docs/DEMO_GUIDE.md"
-    pattern: '`[0-9a-f]{7,40}`'
-  # Nor by internal branch name.
-  - glob: "docs/DEMO_GUIDE.md"
-    pattern: '(?:fix|hotfix|bugfix|feat|docs)/1\.[0-9]'
-# --- public version 1.0.0: end ---

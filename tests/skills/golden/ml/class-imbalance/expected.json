@@ -1,0 +1,30 @@
+{
+ "reference": {
+  "baseline_accuracy": 0.98,
+  "baseline_macro_f1": 0.494949,
+  "confusion": [
+   [
+    976,
+    4
+   ],
+   [
+    4,
+    16
+   ]
+  ],
+  "pr_auc": 0.809904,
+  "prevalence": 0.02,
+  "roc_auc": 0.983878,
+  "tuned_accuracy": 0.992,
+  "tuned_macro_f1": 0.897959,
+  "tuned_threshold": 0.8
+ },
+ "seed": 20261129,
+ "skill": "ml/class-imbalance",
+ "truth": {
+  "baseline_accuracy": 0.98,
+  "baseline_macro_f1": 0.49,
+  "min_tuned_macro_f1": 0.65,
+  "prevalence": 0.02
+ }
+}

@@ -1,0 +1,40 @@
+{
+ "reference": {
+  "carrier": "B",
+  "cells_merged": 0,
+  "chi2_p": 0.0,
+  "expected_ok": true,
+  "lane": "cross_dock",
+  "one_factor": {
+   "carrier": {
+    "A": 0.0601,
+    "B": 0.1059,
+    "C": 0.0581
+   },
+   "lane": {
+    "cross_dock": 0.0985,
+    "direct": 0.0627,
+    "regional": 0.0636
+   },
+   "weekday": {
+    "Fri": 0.0579,
+    "Mon": 0.0572,
+    "Thu": 0.0743,
+    "Tue": 0.1219,
+    "Wed": 0.0491
+   }
+  },
+  "rate_ratio": 2.996975,
+  "share_of_late": 0.357868,
+  "weekday": "Tue"
+ },
+ "seed": 20261129,
+ "skill": "operations/late-delivery-root-cause",
+ "truth": {
+  "carrier": "B",
+  "lane": "cross_dock",
+  "rate_ratio_min": 2.5,
+  "share_of_late": 0.33,
+  "weekday": "Tue"
+ }
+}

@@ -8,8 +8,8 @@ app/infra/rayjob.yaml ends those lines with comments (``replicas: 2  # start
 with 2 workers``), so the rewrite never matches: whatever worker count the
 planner asks for, the job starts with 2 workers and a ceiling of 10. The
 renderer tests in tests/test_ray_unit.py strip the comments first, which is why
-nothing caught it. Fixed by the RayJob worker-count hotfix
-(hotfix/1.6-rayjob-worker-count): the rewrites anchor on the key and allow a
+nothing caught it. Fixed by the RayJob worker-count hotfix:
+the rewrites anchor on the key and allow a
 trailing comment. The strict xfail below is now a plain test that keeps it
 fixed.
 """

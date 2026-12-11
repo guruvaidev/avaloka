@@ -1,0 +1,40 @@
+{
+ "reference": {
+  "events": 309,
+  "odds_ratios": {
+   "manager_changed": {
+    "interval": [
+     1.578217,
+     2.691896
+    ],
+    "leavers": 123,
+    "odds_ratio": 2.061164
+   },
+   "pay_ratio_centred": {
+    "interval": [
+     0.052301,
+     0.62629
+    ],
+    "leavers": 309,
+    "odds_ratio": 0.180985
+   },
+   "short_tenure": {
+    "interval": [
+     1.546794,
+     3.0496
+    ],
+    "leavers": 61,
+    "odds_ratio": 2.171889
+   }
+  },
+  "rate_table_has_ids": false,
+  "suppressed_cells": 3
+ },
+ "seed": 20261129,
+ "skill": "hr/attrition-drivers",
+ "truth": {
+  "manager_change_log_odds": 0.7,
+  "short_tenure_log_odds": 0.9,
+  "suppressed_cells": 3
+ }
+}

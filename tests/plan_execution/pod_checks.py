@@ -596,10 +596,13 @@ def _(): return "BLOCKED", "no MySQL server in this environment"
 @check("DB-03")
 def _():
     import sqlite3, tempfile
-    p = tempfile.mktemp(suffix=".db")
-    c = sqlite3.connect(p); c.execute("create table t(a int)"); c.execute("insert into t values (1)")
-    c.commit()
-    n = c.execute("select count(*) from t").fetchone()[0]
+    fd, p = tempfile.mkstemp(suffix=".db"); os.close(fd)  # created now, not just named: no race on the path
+    try:
+        c = sqlite3.connect(p); c.execute("create table t(a int)"); c.execute("insert into t values (1)")
+        c.commit()
+        n = c.execute("select count(*) from t").fetchone()[0]; c.close()
+    finally:
+        os.unlink(p)
     return ("PASS" if n == 1 else "FAIL"), f"sqlite round trip returned {n} row"
 @check("DB-04")
 def _(): return "BLOCKED", "no SQL Server in this environment"

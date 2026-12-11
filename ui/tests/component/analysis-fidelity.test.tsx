@@ -36,7 +36,7 @@ const render = async (props = {}) => { await act(async () => root.render(<Fideli
 const click = async (name: string) => { await act(async () => fireEvent.click(screen.getByRole("button", { name }))); };
 
 describe("fidelity transport and chat payload", () => {
-  it("reuses proxy base/auth/session and exact GET/PUT/status paths", async () => {
+  it("reuses proxy auth/session and exact GET/PUT/status paths, naming no backend base", async () => {
     const fetch = vi.fn(async () => new Response(JSON.stringify(fixture()))); vi.stubGlobal("fetch", fetch);
     await fidelityApi.get("d/1", "s1"); await fidelityApi.put("d/1", "s1", { analysis_fidelity: "portfolio_samples", selected_sample_name: "tail" }); await fidelityApi.status("d/1", "s1");
     expect(fetch.mock.calls).toHaveLength(3);
@@ -44,7 +44,9 @@ describe("fidelity transport and chat payload", () => {
     expect(new Headers(calls[0][1].headers).get("X-Backend-Path")).toBe("/api/datasets/d%2F1/fidelity");
     expect(new Headers(calls[0][1].headers).get("X-Avaloka-Session")).toBe("s1");
     expect(new Headers(calls[0][1].headers).get("Authorization")).toBe("Bearer test-token");
-    expect(new Headers(calls[0][1].headers).get("X-Backend-Base")).toBeTruthy();
+    // The server picks the upstream. The browser never learns API_BASE, so a base
+    // it names is its localhost fallback, which the proxy refuses with a 400.
+    expect(calls.map(([, init]) => new Headers(init.headers).get("X-Backend-Base"))).toEqual([null, null, null]);
     expect(calls[1][1].method).toBe("PUT");
     expect(JSON.parse(String(calls[1][1].body))).toEqual({ analysis_fidelity: "portfolio_samples", selected_sample_name: "tail" });
     expect(new Headers(calls[2][1].headers).get("X-Backend-Path")).toBe("/api/datasets/d%2F1/background-task-status");

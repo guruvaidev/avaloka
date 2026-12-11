@@ -64,7 +64,7 @@ export function AnalysisResultsView({
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement | null;
-    if (target?.closest("button, input, textarea, select, [role='combobox'], [role='option']")) return;
+    if (target?.closest("button, input, textarea, select, [role='combobox'], [role='option'], [tabindex='0']")) return;
     if (event.key === "ArrowLeft" && index > 0) {
       event.preventDefault();
       changeRun(index - 1);
@@ -98,9 +98,9 @@ export function AnalysisResultsView({
 
   return (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
-    <div role="region" aria-label="Analysis results" onKeyDown={onKeyDown} className="outline-none">
-      <div className="analysis-result-header flex flex-wrap items-start justify-between gap-3 rounded-[10px] border border-border bg-card px-4 py-3">
-        <div className="min-w-0 flex-1">
+    <div role="region" aria-label="Analysis results" onKeyDown={onKeyDown} className="flex min-h-0 min-w-0 flex-1 flex-col outline-none">
+      <div className="analysis-result-header flex shrink-0 flex-wrap items-start justify-between gap-3 rounded-[10px] border border-border bg-card px-4 py-3">
+        <div className="min-w-0 flex-1 basis-48">
           <div className="flex flex-wrap items-baseline gap-x-2">
             <p className="text-xs text-muted-foreground">
               Analysis {index + 1} of {runs.length}
@@ -113,7 +113,7 @@ export function AnalysisResultsView({
           >
             {prompt}
           </p>
-          <div className="mt-1 flex items-center gap-4">
+          <div className="mt-1 flex flex-wrap items-center gap-4">
             {clamped || expanded ? (
               <Button size="xs" color="link-color" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)} className="text-xs text-primary">
                 {expanded ? "Show less" : "Show more"}
@@ -127,12 +127,12 @@ export function AnalysisResultsView({
           </div>
         </div>
         {runs.length > 1 ? (
-          <div className="flex max-w-full shrink-0 items-center gap-1.5">
+          <div className="flex min-w-0 max-w-full items-center gap-1.5">
             <Button size="xs" color="tertiary" aria-label="Previous analysis" isDisabled={index === 0} aria-disabled={index === 0} onClick={() => changeRun(index - 1)} className="size-8 bg-muted text-foreground hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50">
               <ChevronLeft className="size-4" />
             </Button>
             <Select value={String(index)} onValueChange={(value) => changeRun(Number(value))}>
-              <SelectTrigger aria-label="Jump to analysis" className="h-8 w-auto min-w-[140px] max-w-[280px] bg-background text-foreground">
+              <SelectTrigger aria-label="Jump to analysis" className="h-8 w-auto min-w-0 max-w-70 bg-background text-foreground">
                 <SelectValue>Analysis {index + 1}</SelectValue>
               </SelectTrigger>
               <SelectContent className="max-w-[min(480px,calc(100vw-32px))] border-border bg-popover text-popover-foreground dark:border-border dark:bg-popover dark:text-popover-foreground">
@@ -151,7 +151,7 @@ export function AnalysisResultsView({
       </div>
 
       {tables.length > 1 ? (
-        <div className="mt-2 flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Tables in this analysis">
+        <div className="mt-2 flex shrink-0 flex-wrap items-center gap-1.5" role="tablist" aria-label="Tables in this analysis">
           {tables.map((table, i) => (
             <button
               key={i}
@@ -160,7 +160,7 @@ export function AnalysisResultsView({
               aria-selected={safeTable === i}
               onClick={() => onTableChange(i)}
               className={cx(
-                "rounded-full px-3 py-1 text-xs font-semibold transition",
+                "max-w-full rounded-full px-3 py-1 text-xs font-semibold wrap-anywhere transition",
                 safeTable === i ? "bg-[#1565ef] text-white" : "bg-[#e9edf5] text-tertiary hover:text-primary",
               )}
             >
@@ -170,8 +170,9 @@ export function AnalysisResultsView({
         </div>
       ) : null}
 
-      <div className="mt-3">
+      <div className="mt-3 flex min-h-0 min-w-0 flex-1 flex-col">
         <DataGrid
+          fillWorkspace
           key={`${run.id}:${safeTable}`}
           rows={activeTable?.rows ?? []}
           columns={activeTable ? Array.from(activeTable.rows.slice(0, 50).reduce((keys, row) => {

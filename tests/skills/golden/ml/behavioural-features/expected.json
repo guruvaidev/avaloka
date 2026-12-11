@@ -1,0 +1,37 @@
+{
+ "reference": {
+  "as_of": "2025-10-01",
+  "band_counts": [
+   127,
+   125,
+   126,
+   122
+  ],
+  "features": [
+   "recency_days",
+   "frequency",
+   "monetary",
+   "tenure_days",
+   "mean_gap_days",
+   "recent_trend"
+  ],
+  "post_as_of_events_in_log": 519,
+  "post_as_of_events_used": 0,
+  "recency_auc": 0.883745
+ },
+ "seed": 20261129,
+ "skill": "ml/behavioural-features",
+ "truth": {
+  "as_of": "2025-10-01",
+  "features": [
+   "recency_days",
+   "frequency",
+   "monetary",
+   "tenure_days",
+   "mean_gap_days",
+   "recent_trend"
+  ],
+  "min_recency_auc": 0.75,
+  "post_as_of_events_used": 0
+ }
+}

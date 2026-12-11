@@ -1,0 +1,24 @@
+{
+ "reference": {
+  "changepoints": [
+   120,
+   260
+  ],
+  "min_segment": 14,
+  "provisional": [],
+  "segment_means": [
+   49.937917,
+   59.666643,
+   53.64981
+  ]
+ },
+ "seed": 20261129,
+ "skill": "time_series/changepoint-detection",
+ "truth": {
+  "changepoints": [
+   120,
+   260
+  ],
+  "tolerance_days": 5
+ }
+}

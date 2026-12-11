@@ -1,0 +1,21 @@
+{
+ "reference": {
+  "grouped_auc": [
+   0.477843,
+   0.022067
+  ],
+  "ids_repeat": true,
+  "optimism_gap": 0.237813,
+  "random_auc": [
+   0.715657,
+   0.022818
+  ],
+  "recommended": "grouped"
+ },
+ "seed": 20261129,
+ "skill": "ml/validation-design",
+ "truth": {
+  "min_optimism_gap": 0.05,
+  "recommended": "grouped"
+ }
+}

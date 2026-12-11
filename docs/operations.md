@@ -193,6 +193,53 @@ helm upgrade <release> deploy/helm/avaloka -n <namespace> <your usual -f/--set f
 Each enabled upgrade creates one Job named after the release revision; turn
 the value off again on the next upgrade.
 
+## Ray cost controls
+
+A RayCluster that nobody deletes bills for as long as it exists, and on GKE
+Autopilot a pod that cannot pull its image is billed too. The shared cluster
+(`ray:` in the chart) is managed by the idle reaper. The paths below create
+clusters of their own, and each now has a cap, an expiry and a reaper. All
+settings are under `rayCost:` in `deploy/helm/avaloka/values.yaml`.
+
+| Path | Created by | Guard |
+|---|---|---|
+| Per-job clusters on the trainer GKE cluster (opt-in, `AVALOKA_ALLOW_LEGACY_RAY_CLUSTER=1`) for training and batch inference | `RayTrainer`, `InferenceInterface` | `maxClustersPerUser` (2) and `maxClustersTotal` (6) refuse a new cluster with an error naming what is running; every cluster is labelled and annotated; the reaper (below) |
+| Per-user clusters (`RAY_PER_USER_CLUSTERS=1`) | `app/infra/user_ray_clusters.py` | `userClusterMaxTotal` (20); idle deletion after `RAY_USER_CLUSTER_IDLE_MINUTES` (60); an unready, unused cluster is deleted after `userClusterStuckMinutes` (30) |
+| Shared cluster | the chart | unchanged: workers to zero after 2 h idle |
+
+**Workers scale to zero.** Per-job clusters start with `minReplicas: 0`
+(`minWorkers`), so the autoscaler removes every idle worker after
+`RAY_TRAINER_WORKER_IDLE_S` (600 s) and adds them back when a job needs them.
+
+**The image must exist.** Before a cluster is created the configured image
+(`RAY_TRAINING_DOCKER_URI`, `RAY_INFERENCE_DOCKER_URI`, `RAY_USER_CLUSTER_IMAGE`)
+is looked up in its registry with one manifest request. A definite "not found"
+stops the job with a message naming the setting. A registry that cannot be
+reached or authenticated to is not an error: the creation goes ahead and the
+two checks below catch a bad image later. Turn the lookup off with
+`imagePreflight: false` (air-gapped installs). Creation itself also gives up,
+and deletes the cluster, if a pod sits in `ImagePullBackOff` for
+`pullBackoffSeconds` (300) or the cluster is not Ready after
+`readyTimeoutSeconds` (900).
+
+**The reaper** is a Celery beat task (`reap-legacy-trainer-clusters`, every
+`RAY_LEGACY_REAP_EVERY_S`, 600 s), not a CronJob: the worker already runs beat,
+and it reaches the trainer cluster with the same Google credentials the
+provisioner uses. It does nothing unless the legacy path is switched on. It
+deletes a per-job cluster that is past its expiry (set when a job ends,
+`ttlSeconds`), older than `maxAgeHours` (24), or has a pod stuck pulling its
+image for `stuckMinutes` (20), then removes the empty `ray-trainer-*` /
+`ray-inference-*` namespace. Clusters from before the labels existed are found by
+their namespace name.
+
+**First deploy is report-only.** `legacyReaperDryRun` defaults to `true`: the
+worker log shows `[ray-guard] would delete <namespace>/<cluster>: <reason>` and
+nothing is deleted. Read a few cycles, then set it to `false`. Until then the
+caps and the creation-time checks are already live.
+
+To see what the reaper would act on without waiting: look for
+`[ray-guard]` lines in the Celery worker log.
+
 ## Troubleshooting
 
 **MLflow database migration errors.** A schema left behind by a different

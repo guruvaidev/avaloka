@@ -1,0 +1,52 @@
+{
+ "reference": {
+  "cells": {
+   "2026Q1/2026Q1": {
+    "median": 29.0,
+    "n": 160
+   },
+   "2026Q1/2026Q2": {
+    "median": 34.0,
+    "n": 160
+   },
+   "2026Q1/2026Q3": {
+    "median": 39.0,
+    "n": 116
+   },
+   "2026Q2/2026Q2": {
+    "median": 32.0,
+    "n": 160
+   },
+   "2026Q2/2026Q3": {
+    "median": 32.0,
+    "n": 132
+   }
+  },
+  "drift": {
+   "2026Q1": {
+    "agree": true,
+    "mean_drift": 9.562931,
+    "median_drift": 10.0
+   },
+   "2026Q2": {
+    "agree": false,
+    "mean_drift": -0.3625,
+    "median_drift": 0.0
+   }
+  },
+  "dso": {
+   "2026Q1": 31.907441,
+   "2026Q2": 35.445285,
+   "2026Q3": 36.584461
+  },
+  "open_invoices": 72,
+  "open_share_latest": 0.225
+ },
+ "seed": 20261129,
+ "skill": "finance/collections-dso-cohorts",
+ "truth": {
+  "open_invoices_excluded": true,
+  "q1_cohort_drift_days": 9.0,
+  "q2_cohort_drift_days": 0.0
+ }
+}

@@ -5,7 +5,7 @@
 at startup wherever it was not in Kubernetes. Inside a Docker container that writes the key into the container's
 own filesystem: two containers of one deployment get two keys, and each loses
 its key when the container is replaced. Port of 2.x's rule
-(fix/2.x-encryption-key-self-provision 396baf8e): a container adopts what its
+(the encryption-key self-provision rule): a container adopts what its
 env file holds and never generates unless AVALOKA_AUTO_PROVISION=1; Kubernetes
 pods never generate.
 

@@ -1,9 +1,36 @@
 # Core Agent Framework Dependencies
-langchain>=0.3.27,<0.4
-langchain-groq>=0.3.8,<0.4
-langgraph>=0.6.7,<0.7
-langgraph-cli>=0.4.2,<0.5 ; python_version < "3.11"
-langgraph-cli[inmem]>=0.4.2,<0.5 ; python_version >= "3.11"
+#
+# The 1.x lines. Every langchain/langgraph advisory against the 0.x pins is fixed
+# only on 1.x: langchain 1.3.9 and langchain-anthropic 1.4.6 (GHSA-gr75-jv2w-4656,
+# file-search path traversal), langchain-core 1.2.22 (GHSA-qh6h-p6c9-ff54 legacy
+# load_prompt traversal; GHSA-2g6r-c272-w58r image_url SSRF), langgraph 1.0.10
+# (GHSA-g48c-2wqr-h844, unsafe msgpack in checkpoint loading). The code changes
+# 1.x needed were nil for this tree: StateGraph, MemorySaver, the message classes
+# and the provider clients are unchanged (LangChain's own migration guide,
+# docs.langchain.com/oss/python/migrate/langchain-v1 and .../migrate/langgraph-v1,
+# lists only create_react_agent and the langchain-classic moves as breaking, and
+# nothing here used them). What did change underneath is the openai SDK (3.x,
+# pulled by langchain-openai 1.x): it sends through httpx2 rather than httpx, and
+# langchain-openai re-raises its errors as subclasses -- app/core/model_tiers.py
+# matches transport errors through the class hierarchy for that reason.
+langchain>=1.3.9,<2
+langchain-groq>=1.0,<2
+langgraph>=1.0.10,<2
+# Transitive, floored here because a floor on the parent alone does not reach
+# them and each carries a fixed advisory: langgraph-checkpoint 4.1.1
+# (GHSA-mhr3-j7m5-c7c9 BaseCache deserialization at 4.0.0, GHSA-fjqc-hq36-qh5p
+# JSON deserialization at 4.1.1); langgraph-sdk 0.4.4 (GHSA-w39p-vh2g-g8g5 URL
+# path construction at 0.3.15, GHSA-fvww-7h3r-vfhp auth actions= at 0.4.4);
+# langchain-text-splitters 1.1.2 (GHSA-fv5p-p927-qmxr split_text_from_url SSRF).
+langgraph-checkpoint>=4.1.1
+langgraph-sdk>=0.4.4
+langchain-text-splitters>=1.1.2
+# langgraph-cli is NOT here: it is in requirements-langgraph-server.txt, which only
+# the LangGraph server's image installs (its [inmem] extra brings langgraph-api,
+# a server the API process does not run; the API only talks HTTP to it,
+# app/api/config.py). With langgraph 1.x that file reaches a langgraph-api that
+# no longer caps cryptography, so the two images now resolve the same
+# cryptography; the split stays because the API does not need a server in it.
 
 # Data Processing and Analysis
 pandas>=2.0.0,<3
@@ -23,7 +50,11 @@ plotly
 # Imported by generated analysis code. Keep in sync with the AVAILABLE LIBRARIES
 # section of the coder system prompt in app/agents/coder.py.
 seaborn>=0.13.0
-statsmodels>=0.14.0
+# Pinned: the skill goldens record numbers from statsmodels fits. Keep equal to the
+# `recipes` extra in pyproject.toml.
+statsmodels==0.15.0
+# The Instant Analysis recipes run their SQL in DuckDB (avaloka[recipes]); the API serves them in-process.
+duckdb>=1.1
 # Previously only transitive (via scikit-learn/seaborn); generated code imports
 # them directly, so pin them.
 scipy>=1.11.0
@@ -38,11 +69,16 @@ kubernetes
 graphviz>=0.20.1
 fastapi~=0.116
 uvicorn[standard]~=0.35
+# uvicorn[standard] pulls uvloop in unpinned: the image resolved 0.23.0, CI's
+# deps image 0.22.1. The API no longer runs on it (--loop asyncio, see
+# deploy/docker/Dockerfile.api: 0.23.0 segfaulted the API); other uvicorn
+# services still pick it up, so hold it at the version the gate runs.
+uvloop==0.22.1
 python-multipart~=0.0.20
 httpx>=0.27
 pydantic>=2.7
 starlette>=0.37
-langchain-core>=0.3.79,<0.4
+langchain-core>=1.2.22,<2
 redis>=5.0.4
 cachetools>=7.2.8
 
@@ -63,7 +99,7 @@ deltalake>=0.17.2        # used by Delta connector (DeltaTable)
 pyiceberg>=0.5.1         # used by Iceberg connector
 
 # --- UI / app ---
-pyarrow==16.1.0
+pyarrow==23.0.1
 kaggle
 
 
@@ -72,13 +108,20 @@ python-dotenv>=1.0.0
 pyyaml>=6.0
 
 # Testing Framework
-pytest>=8.4.1
+pytest==9.1.1
 pytest-cov>=4.1.0
 
 # Utilities
 tabulate>=0.9.0
 
 # Model Training Agent (MTA) Dependencies
+# GPU or not (Linux): PyPI's Linux torch wheel brings NVIDIA's CUDA libraries,
+# and so does xgboost, and a requirements file cannot see whether the machine has
+# a GPU. So a plain `pip install -r requirements.txt` on Linux installs the CUDA
+# builds. For a CPU-only install use ./scripts/install.sh (it looks for a GPU),
+# or the two commands in docs/INSTALL.md, "Linux without a GPU". The container
+# images are CPU-only unless built with --build-arg ACCELERATOR=gpu.
+#
 # torch is pinned by floor, not by equality. `torch==2.11.0` made a plain
 # install impossible on macOS x86_64, where PyTorch's last wheel is 2.2.2:
 #   ERROR: Could not find a version that satisfies the requirement torch==2.11.0
@@ -86,8 +129,17 @@ tabulate>=0.9.0
 torch>=2.0.0
 torchvision>=0.15.0
 scikit-learn>=1.3.0
-mlflow==3.14.0
-# ray[ml] is not a real extra. pip warns "ray 2.49.2 does not provide the extra
+# [auth]: the chart's tracking server runs from this image as
+# `mlflow server --app-name basic-auth`, which imports Flask-WTF for CSRF and
+# refuses to start without it (mlflow.auth in deploy/helm/avaloka/values.yaml).
+mlflow[auth]==3.17.2
+# mlflow.sklearn saves through skops and audits the file before logging it.
+# Unlisted, skops floated: 0.16.0 in a fresh image, 0.15.0 in CI. 0.16 rejects
+# the tree types HistGradientBoosting and RandomForest need, so training failed
+# only where users run it. The trust list lives in app/agents/mta_v2/estimators.py
+# (SKOPS_TRUSTED_TYPES); pinned to the stricter audit so the gate sees it.
+skops==0.16.0
+# ray[ml] is not a real extra. pip warned "ray 2.49.2 does not provide the extra
 # 'ml'" and installs base Ray without any of the ML dependencies -- so Ray Data,
 # Train and Serve were never actually pulled in. It went unnoticed because the
 # pin named 2.53.0, a release that does not exist, so the install failed before
@@ -96,19 +148,43 @@ mlflow==3.14.0
 # air covers data + train + tune; serve covers the inference path. Together they
 # are what app/ and avaloka/ actually import: ray.data, ray.train.torch,
 # ray.job_submission, ray.util.
-ray[air,serve]==2.49.2
-getdaft>=0.5.0,<0.6
+# Intel Macs: PyPI's last Ray with an x86_64 macOS wheel is 2.49.2, which has
+# three critical advisories, and cryptography 50 publishes no such wheel either.
+# conda-forge builds both, so there they come from the conda environment in
+# scripts/environment-intel-mac.yml (conda-forge skipped Ray 2.56.0, hence
+# 2.57.0). pip finds them already installed. Every other platform, Intel Linux
+# servers included, takes the first line.
+ray[air,serve]==2.56.0 ; sys_platform != "darwin" or platform_machine != "x86_64"
+ray[air,serve]==2.57.0 ; sys_platform == "darwin" and platform_machine == "x86_64"
+# conda's Ray brings OpenTelemetry's HTTP exporter; chromadb then has pip upgrade
+# the shared parts of the family past it. Lift the exporter with them.
+opentelemetry-exporter-otlp-proto-http>=1.45.2 ; sys_platform == "darwin" and platform_machine == "x86_64"
 onnx>=1.15.0
-onnxruntime>=1.16.0
+# Pinned: 1.31.0 is the version whose 1DS telemetry was measured and whose
+# ORT_DISABLE_TELEMETRY opt-out is tested (tests/test_thirdparty_optout.py).
+# A bump re-runs that test against the new build before it ships.
+# Intel Macs: 1.23.2 is the last release with an x86_64 macOS wheel (macOS 13+).
+onnxruntime==1.31.0 ; sys_platform != "darwin" or platform_machine != "x86_64"
+onnxruntime==1.23.2 ; sys_platform == "darwin" and platform_machine == "x86_64"
 onnxscript
 
 # Advanced ML Libraries
+# On Linux with no NVIDIA GPU, scripts/install.sh and the container images
+# install xgboost-cpu from this same line (PyPI's Linux xgboost depends on
+# NVIDIA's collective library). Keep it starting with `xgboost`.
 xgboost>=2.0.0
 lightgbm>=4.0.0
 
 # MLOps and Experiment Management
 hydra-core>=1.3.0
-dvc>=3.0.0
+# dvc is not a dependency: nothing in app/, avaloka/ or the images imports or
+# runs it, and it was the only parent of pygit2, grandalf, asyncssh, dulwich and
+# diskcache (tests/test_no_dvc_requirement.py).
+# The 21.14.x line carries twelve advisories fixed at 21.14.10
+# (GHSA-4f8h-vr72-p32c last; activation-script and seeding issues). The fixed
+# releases need packaging>=26.3, which langchain-core<0.4 refused -- the 1.x
+# move above is what admits them.
+virtualenv>=21.14.10
 kedro>=0.19.0
 
 # Database and Cloud Storage
@@ -130,11 +206,27 @@ celery-redbeat==2.4.2
 azure-storage-blob
 supabase>=2.0.0
 
-cryptography>=42.0.0
+# 50.0.0 is the first release past every 44.x advisory: the bundled OpenSSL
+# (GHSA-537c-gmf6-5ccf, 48.0.1), the X.509 name-constraint and wildcard checks
+# (GHSA-m959-cc7f-wv43, GHSA-m2h6-j472-rp4c), the duplicate-intermediate path
+# blow-up (GHSA-jwv3-5hgf-82ww, 49.0.0), the missing subgroup check
+# (GHSA-r6ph-v2qm-q3c2) and the PKCS#7 Bleichenbacher oracle
+# (GHSA-g6cj-pr64-35w5, 50.0.0). The floor used to sit at 42 because
+# requirements-langgraph-server.txt includes this file and its langgraph-api
+# 0.5.x capped cryptography <45; with langgraph 1.x that file reaches
+# langgraph-api 0.15+, which itself requires >=50, so the API and the server
+# images now share the floor.
+cryptography>=50.0.0
+# Held where langgraph-api held them. With the CLI gone nothing else caps them,
+# and the resolver would jump protobuf 6 -> 7 (ray, google-cloud-*, mlflow) and
+# sse-starlette 2 -> 3 (the MCP server's SSE transport): two major versions that
+# moving the CLI should not smuggle in. Lifting either is its own change.
+protobuf>=6.32.1,<7
+sse-starlette>=2.1.0,<2.2.0
 
 
 # GCS streaming (register-existing-storage fast path)
-gcsfs==2025.9.0
+gcsfs==2026.6.0
 
 #data transfer
 sentence_transformers>=3.2.1
@@ -144,6 +236,10 @@ connectorx
 markdownify
 chromadb
 beautifulsoup4
+# beautifulsoup4 only floors soupsieve, so the resolver has to be told: 4.0.0
+# closes the three ReDoS advisories against 2.10 (GHSA-mmhr-3c5m-f64f needs 4.0).
+# Its wheels require 3.11.5+, hence the marker rather than a bare floor.
+soupsieve>=4.0.0; python_full_version >= "3.11.5"
 # No upper cap. SQLAlchemy 2.1 changed which DBAPI a bare postgresql:// URL
 # selects -- psycopg2 on 2.0.x, psycopg (v3) on 2.1.x. psycopg is installed
 # below so the new default resolves instead of pinning away from it.
@@ -152,26 +248,35 @@ sqlalchemy>=2.0
 PyJWT>=2.8.0
 
 #data transfer agent
-langchain_anthropic>=0.3.21,<0.4
-# urllib3 / charset-normalizer must be compatible with requests
-urllib3>=1.21.1,<2.0
+# 1.4.6 closes GHSA-gr75-jv2w-4656 (file-search path traversal), which the
+# advisory lists against this package as well as langchain.
+langchain_anthropic>=1.4.6,<2
+# urllib3 2.x. The old `<2.0` cap said requests needed it; it no longer does:
+# requests 2.34 asks for urllib3<3, and the pinned botocore 1.41.5 for <3 (!=2.2.0)
+# on Python >= 3.10, the only interpreters this project supports.
+# 1.26.20 carried six high advisories with no 1.x fix (GHSA-2xpw, -38jv, -8988,
+# -gm62, -qccp, -vxq7) and, through the cap, held dvc's dulwich below its fixes.
+# Nothing in app/ or avaloka/ imports urllib3 directly; it is used via requests,
+# botocore, kubernetes, docker and kaggle.
+urllib3==2.8.0
+# Transitive, via dvc / scmrepo / dvc-studio-client, which all accept 1.x. Left
+# to the resolver it still lands on 0.24.1 (seven high advisories, e.g.
+# GHSA-9277-mp7x-85jf); 1.2.9 is the smallest release that clears them all.
+dulwich==1.2.9
 charset-normalizer>=3.5.2   # MIT; replaces chardet (LGPL, ASF Category X)
 psutil>=5.9.0              # for memory stats in test scripts
-s3fs==2025.9.0
+s3fs==2026.6.0
 
 
 # WBS 0.6 — Integration test dependencies
-pytest>=7.4.0
+pytest==9.1.1
 pytest-asyncio>=0.23.0
 pytest-mock>=3.12.0
 
-# Vector DB
-pymilvus>=2.3.0
 # OpenRouter backup provider (app/core/model_fallback.py) speaks the OpenAI
-# wire protocol, so ChatOpenAI is the whole integration. Capped below 1.0:
-# langchain-openai 1.x pulls langchain-core 1.x, which langchain 0.3.28 and
-# langchain-groq 0.3.8 both refuse.
-langchain-openai>=0.3,<1.0
+# wire protocol, so ChatOpenAI is the whole integration. 1.1.14 closes the
+# image token-counting SSRF (GHSA-r7w7-9xr2-qq2r); the 0.3 line has no fix.
+langchain-openai>=1.1.14,<2
 
 # Custom inference stack: provider-agnostic agent LLMs (app/core/inference.py).
 # langchain-openai powers the OpenAI-spec providers: local (in-cluster vLLM/

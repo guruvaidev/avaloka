@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Generate the public tree from develop-1.6.
+# Generate the public tree from the internal development line.
 #
-# The public repository is a product of develop-1.6, not a parallel branch.
+# The public repository is a product of that line, not a parallel branch.
 # There is no intermediate branch: the generated tree is compared against, and
 # published onto, the public repository's own branch.
 #
@@ -14,7 +14,9 @@
 #           remote the comparison is skipped, visibly, and the checks still run.
 # --publish does the same generation and checks, then builds ONE commit whose
 #           only parent is the published tip. It pushes only when
-#           PUBLISH_CONFIRM=yes.
+#           PUBLISH_CONFIRM=yes, and never over the head of an existing public
+#           branch that the new commit does not descend from unless
+#           PUBLISH_FORCE=yes as well.
 #
 set -euo pipefail
 
@@ -26,15 +28,21 @@ usage: scripts/generate-oss.sh [--publish]
                  secret scan, and list what differs from the published tree.
                  Writes nothing and pushes nothing.
   --publish      build one squash commit on top of the published tip and print
-                 the push command. Pushes only with PUBLISH_CONFIRM=yes.
+                 the push command. Pushes only with PUBLISH_CONFIRM=yes. A
+                 read-only ls-remote of the target branch first: a new branch or
+                 a fast-forward is pushed without force; any other existing head
+                 is refused unless PUBLISH_FORCE=yes (then pushed with force).
 
 environment:
-  SRC_BRANCH      branch to generate from          (default develop-1.6)
+  SRC_BRANCH      branch to generate from          (pass it explicitly)
   REMOTE          remote that holds SRC_BRANCH      (default origin)
   PUBLISH_REMOTE  remote of the public repository   (default github)
   PUBLISH_BRANCH  public branch to publish to       (default main)
   PUBLISH_BASE    published branch to compare with and build on
                                                     (default $PUBLISH_BRANCH)
+  PUBLISH_CONFIRM yes to push at all; otherwise --publish is a dry run
+  PUBLISH_FORCE   yes to overwrite an existing public branch head that is not
+                  an ancestor of the new commit (a forced push)
   OSS_OUT_DIR     also copy the generated tree here once every check passes
                   (must not exist yet)              (default: not kept)
 USAGE
@@ -131,7 +139,7 @@ while read -r f; do
   cp "oss/overlay/$f" "$work/$f"; echo "   + $f"
 done < <(list_of overlay)
 
-# Splices: part of a file replaced, the rest left to follow develop-1.6. Each
+# Splices: part of a file replaced, the rest left to follow the source. Each
 # entry names a file and exactly one anchor:
 #   section: "## X"   the heading line starting with it, up to the next "## "
 #   line:    "..."    one line, matched exactly
@@ -450,6 +458,55 @@ if hits:
     sys.exit(f"   {len(hits)} possible secret(s) -- refusing to write")
 SEC
 
+# Internal names: words that must not appear in ANY published text file, case
+# insensitively -- the internal repository's host and workspace. The manifest
+# writes the patterns as regexes with a character class, so the manifest (which
+# is itself published) never contains the words it forbids. `allow` phrases are
+# exact, case-sensitive and removed before matching, each with its reason.
+python3 - "$work" "$manifest" <<'WORDS'
+import sys, pathlib, re
+work, mtext = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]).read_text()
+print("== internal names ==")
+blk = re.search(r"^assert_no_words:\n((?:(?![a-z_]+:).*\n)*)", mtext, re.M)
+if not blk:
+    print("   NOT CHECKED -- this manifest declares no assert_no_words section")
+    sys.exit(0)
+body, sub, pats, allow = blk.group(1), None, [], []
+for line in body.split("\n"):
+    s = re.match(r"^  ([a-z_]+):\s*$", line)
+    if s:
+        sub = s.group(1); continue
+    m = re.match(r'^    - *(?:phrase: *)?"([^"]+)"', line)
+    if m:
+        (pats if sub == "patterns" else allow if sub == "allow" else []).append(m.group(1))
+if not pats:
+    sys.exit("   FAIL assert_no_words declares no patterns -- the check would pass vacuously")
+rx = [re.compile(p, re.I) for p in pats]
+hits, scanned = [], 0
+for f in sorted(work.rglob("*")):
+    if not f.is_file() or ".git" in f.parts:
+        continue
+    try:
+        txt = f.read_text(errors="strict")
+    except (UnicodeDecodeError, OSError):
+        continue
+    scanned += 1
+    masked = txt
+    for a in allow:
+        masked = masked.replace(a, "")
+    for r in rx:
+        for m in r.finditer(masked):
+            line = masked.count("\n", 0, m.start()) + 1
+            hits.append((r.pattern, f"{f.relative_to(work)}:{line}"))
+for r in rx:
+    n = [h for p, h in hits if p == r.pattern]
+    print(f"   {'FAIL' if n else 'ok  '} no file matches /{r.pattern}/i" + (f"  ({len(n)})" if n else ""))
+print(f"   scanned {scanned} text files, {len(allow)} allowed phrase(s)")
+if hits:
+    for _, h in hits[:20]:
+        print(f"     {h}")
+    sys.exit(f"   {len(hits)} internal name(s) in the public tree -- refusing to write")
+WORDS
 # Keep a copy of the generated tree, to read it or run its own tests against
 # exactly what would be published. Only reached once every check has passed.
 if [ -n "${OSS_OUT_DIR:-}" ]; then
@@ -497,7 +554,11 @@ if [ "${1:-}" = "--publish" ]; then
     exit 0
   fi
 
-  newc=$(git commit-tree "$tree" -p "$base" -m "Sync from $SRC_BRANCH@$(git rev-parse --short "$REMOTE/$SRC_BRANCH")
+  # The message is public history, so it names neither the source branch nor a
+  # source commit: both are internal. It carries the public version instead.
+  echo "   source: $SRC_BRANCH@$(git rev-parse --short "$REMOTE/$SRC_BRANCH")"
+  pubver=$(tr -d '[:space:]' < "$work/VERSION" 2>/dev/null || true)
+  newc=$(git commit-tree "$tree" -p "$base" -m "Sync the public tree${pubver:+ (Avaloka $pubver)}
 
 Generated by scripts/generate-oss.sh from oss/manifest.yaml and squashed onto
 the public history. Internal commits are deliberately not parents of this one.")
@@ -524,13 +585,61 @@ the public history. Internal commits are deliberately not parents of this one.")
   esac
   [ "${#newc}" -eq 40 ] || { echo "   FAIL commit id is ${#newc} chars, expected 40"; exit 1; }
 
+  # No-clobber. The destination branch may already exist with history we do not
+  # descend from (an open public pull request's head, say), and a forced push
+  # silently replaces it. Look first, read-only, and choose the mode:
+  #   new          branch absent on the remote        plain push
+  #   fast-forward remote head is an ancestor of newc plain push
+  #   same         remote head is newc                nothing to push
+  #   refuse       anything else                      needs PUBLISH_FORCE=yes
+  #   force        anything else, PUBLISH_FORCE=yes   forced push, loudly
+  #   unknown      the remote could not be read       never pushes
+  mode=""; remote_head=""
+  if ! lsr=$(git ls-remote "$PUBLISH_REMOTE" "refs/heads/$PUBLISH_BRANCH" 2>&1); then
+    mode=unknown
+  else
+    remote_head=$(printf '%s\n' "$lsr" | awk -v r="refs/heads/$PUBLISH_BRANCH" '$2==r{print $1}')
+    if [ -z "$remote_head" ]; then
+      mode=new
+    elif [ "$remote_head" = "$newc" ]; then
+      mode=same
+    elif git fetch -q "$PUBLISH_REMOTE" "refs/heads/$PUBLISH_BRANCH" 2>/dev/null \
+         && git merge-base --is-ancestor "$remote_head" "$newc" 2>/dev/null; then
+      mode=fast-forward
+    elif [ "${PUBLISH_FORCE:-}" = "yes" ]; then
+      mode=force
+    else
+      mode=refuse
+    fi
+  fi
+  case "$mode" in
+    new)          echo "   push mode: new branch $PUBLISH_BRANCH (does not exist on $PUBLISH_REMOTE); no force" ;;
+    same)         echo "   push mode: $PUBLISH_REMOTE/$PUBLISH_BRANCH is already at $newc; nothing to push" ;;
+    fast-forward) echo "   push mode: fast-forward from ${remote_head:0:12}; no force" ;;
+    force)        echo "   WARNING push mode: FORCE. $PUBLISH_REMOTE/$PUBLISH_BRANCH is at $remote_head, which is not an ancestor of the new commit; PUBLISH_FORCE=yes will overwrite it" ;;
+    refuse)       echo "   WARNING push mode: REFUSE. $PUBLISH_REMOTE/$PUBLISH_BRANCH is at $remote_head, which is not an ancestor of the new commit; pushing would overwrite it. Set PUBLISH_FORCE=yes to do that on purpose" ;;
+    unknown)      echo "   WARNING push mode: UNKNOWN. could not read $PUBLISH_BRANCH on $PUBLISH_REMOTE (git ls-remote failed); nothing will be pushed: $(printf '%s\n' "$lsr" | tail -1)" ;;
+  esac
+
   if [ "${PUBLISH_CONFIRM:-}" != "yes" ]; then
-    echo "   dry run. Set PUBLISH_CONFIRM=yes to push:"
-    echo "     git push $PUBLISH_REMOTE $newc:refs/heads/$PUBLISH_BRANCH"
+    case "$mode" in
+      new | fast-forward) echo "   dry run. Set PUBLISH_CONFIRM=yes to push:"
+                          echo "     git push $PUBLISH_REMOTE $newc:refs/heads/$PUBLISH_BRANCH" ;;
+      force)              echo "   dry run. Set PUBLISH_CONFIRM=yes to push (forced):"
+                          echo "     git push $PUBLISH_REMOTE +$newc:refs/heads/$PUBLISH_BRANCH" ;;
+      *)                  echo "   dry run. Nothing would be pushed in this mode." ;;
+    esac
     exit 0
   fi
   [ -n "$newc" ] || { echo "   FAIL empty commit id at push time"; exit 1; }
-  git push "$PUBLISH_REMOTE" "+$newc:refs/heads/$PUBLISH_BRANCH"
+  case "$mode" in
+    same)    echo "   nothing to push"; exit 0 ;;
+    refuse)  echo "   FAIL refusing to push over $remote_head on $PUBLISH_REMOTE/$PUBLISH_BRANCH without PUBLISH_FORCE=yes" >&2; exit 1 ;;
+    unknown) echo "   FAIL refusing to push: could not read the remote branch" >&2; exit 1 ;;
+    force)   echo "   !!! FORCE PUSH: overwriting $remote_head on $PUBLISH_REMOTE/$PUBLISH_BRANCH !!!"
+             git push "$PUBLISH_REMOTE" "+$newc:refs/heads/$PUBLISH_BRANCH" ;;
+    *)       git push "$PUBLISH_REMOTE" "$newc:refs/heads/$PUBLISH_BRANCH" ;;
+  esac
   echo "   pushed to $PUBLISH_REMOTE/$PUBLISH_BRANCH"
   exit 0
 fi

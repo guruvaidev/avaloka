@@ -15,6 +15,8 @@ download convention and skip gracefully when the dataset isn't present.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from avaloka.benchmark import datasets as ds
 from avaloka.benchmark.datasets_formats import FORMAT_DATASETS
 from avaloka.benchmark.datasets_spreadsheet import SPREADSHEET_DATASETS
@@ -112,7 +114,9 @@ def spreadsheet_tasks() -> list[BenchmarkTask]:
         tasks.append(BenchmarkTask(
             name=f"xlsx_{name}",
             family="format_comprehension", kind="analyze",
-            goal=("Find the table inside the workbook and profile it, "
+            # The declared question when the task grades a planted answer;
+            # the generic request cannot produce a figure to grade.
+            goal=(truth.question or "Find the table inside the workbook and profile it, "
                   "naming the columns the file actually has."),
             dataset=DatasetSpec(name, "synthetic", builder=builder,
                                 suffix=".xlsx", declared_format="xlsx",
@@ -443,11 +447,42 @@ def edgar_tasks() -> list[BenchmarkTask]:
     ]
 
 
+def known_answer_tasks() -> list[BenchmarkTask]:
+    """The known-answer cases as tasks, for registration and listing.
+
+    They are NOT run by ``BenchmarkRunner``: a case is run N times against an
+    answering function and graded on its final answer, which is what
+    ``avaloka.benchmark.known_answer`` does (``--family known_answer``). The
+    dataset builder here writes the case's first table so the task can be
+    inspected like any other.
+    """
+    from avaloka.benchmark.known_answer import CASES
+
+    def _builder(case):
+        def build(dest: Path) -> Path:
+            frame = next(iter(case.frames().values()))
+            frame.to_csv(dest, index=False)
+            return dest
+        return build
+
+    return [BenchmarkTask(
+        name=f"known_answer:{case.id}", family="known_answer", kind="analyze",
+        goal=case.question,
+        dataset=DatasetSpec(name=f"known_answer_{case.id}", kind="synthetic",
+                            builder=_builder(case),
+                            notes=f"seeded generator, seed {case.seed}; oracle in "
+                                  "avaloka/benchmark/known_answer/oracles.py"),
+    ) for case in CASES]
+
+
 def all_tasks(*, include_kaggle: bool = False,
-              include_edgar: bool = False) -> list[BenchmarkTask]:
+              include_edgar: bool = False,
+              include_known_answer: bool = False) -> list[BenchmarkTask]:
     tasks = (data_engineering_tasks() + data_science_tasks()
              + format_tasks() + spreadsheet_tasks()
              + nested_document_tasks())
+    if include_known_answer:
+        tasks += known_answer_tasks()
     if include_kaggle:
         tasks += kaggle_tasks()
     if include_edgar:

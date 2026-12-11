@@ -1,0 +1,37 @@
+{
+ "reference": {
+  "auc": 0.696589,
+  "calibration_max_gap": 0.049737,
+  "events": 725,
+  "events_per_predictor_ok": true,
+  "odds_ratio": {
+   "deal_size_k": 1.022256,
+   "discount_given": 0.673155,
+   "source_referral": 2.427984
+  },
+  "odds_ratio_ci": {
+   "deal_size_k": [
+    1.018007,
+    1.026522
+   ],
+   "discount_given": [
+    0.540686,
+    0.83808
+   ],
+   "source_referral": [
+    1.910244,
+    3.08605
+   ]
+  },
+  "separation": false
+ },
+ "seed": 20261129,
+ "skill": "econometrics/logistic-drivers",
+ "truth": {
+  "events_per_predictor_ok": true,
+  "odds_ratio_deal_size_k": 1.0202,
+  "odds_ratio_discount": 0.6065,
+  "odds_ratio_referral": 2.2255,
+  "separation": false
+ }
+}

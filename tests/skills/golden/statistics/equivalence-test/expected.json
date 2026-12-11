@@ -1,0 +1,44 @@
+{
+ "reference": {
+  "classical_p": 0.387528,
+  "classical_significant": false,
+  "equivalent": true,
+  "headline_pair": [
+   "hypertension",
+   "diabetes"
+  ],
+  "interval_90": [
+   -180.860792,
+   580.860859
+  ],
+  "margin": 761.9,
+  "margin_percent": 3.0,
+  "pairwise_tost_p": {
+   "arthritis|asthma": 0.001229,
+   "arthritis|cancer": 0.000934,
+   "arthritis|diabetes": 0.003988,
+   "arthritis|hypertension": 0.001163,
+   "arthritis|obesity": 0.002119,
+   "asthma|cancer": 0.0009,
+   "asthma|diabetes": 0.002259,
+   "asthma|hypertension": 0.002528,
+   "asthma|obesity": 0.001169,
+   "cancer|diabetes": 0.002966,
+   "cancer|hypertension": 0.001955,
+   "cancer|obesity": 0.00156,
+   "diabetes|hypertension": 0.007652,
+   "diabetes|obesity": 0.000965,
+   "hypertension|obesity": 0.004247
+  },
+  "spread_percent": 0.8,
+  "tost_p": 0.007652
+ },
+ "seed": 20261129,
+ "skill": "statistics/equivalence-test",
+ "truth": {
+  "classical_significant": false,
+  "equivalent": true,
+  "margin_percent": 3.0,
+  "spread_percent": 0.8
+ }
+}

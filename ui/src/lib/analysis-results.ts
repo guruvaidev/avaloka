@@ -29,6 +29,7 @@ export type TableRun = {
   ranAt?: string | null;
   /** Chat message id of the user prompt, for "Open in chat". */
   messageId?: string | null;
+  scheduled?: boolean;
   /** Additional tables returned by the same analysis (rendered as pills). */
   extraTables?: AnalysisResultTable[];
 };

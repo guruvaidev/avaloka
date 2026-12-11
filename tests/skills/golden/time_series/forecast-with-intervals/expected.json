@@ -1,0 +1,31 @@
+{
+ "range_reason": "backtest residual summaries, the figures that drifted between platforms when the model was estimated; at most 0.01% either side. With the model fixed, a 1e-10 relative change in the data moves them by under 1e-8 relative",
+ "ranges": {
+  "calibration_mae": [
+   11.6992,
+   11.7013
+  ],
+  "interval_width": [
+   62.123,
+   62.134
+  ]
+ },
+ "reference": {
+  "beats_seasonal_naive": true,
+  "calibration_mae": 11.700252,
+  "calibration_size": 12,
+  "coverage": 1.0,
+  "holdout_mape": 0.018206,
+  "horizon": 6,
+  "interval_width": 62.128666,
+  "naive_mape": 0.081123,
+  "target_coverage": 0.9
+ },
+ "seed": 20261129,
+ "skill": "time_series/forecast-with-intervals",
+ "truth": {
+  "beats_seasonal_naive": true,
+  "coverage_at_least": 0.8,
+  "holdout_mape_below": 0.06
+ }
+}

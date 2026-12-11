@@ -1,0 +1,56 @@
+{
+ "reference": {
+  "bp_p": 0.030989,
+  "ci": {
+   "ad_spend": [
+    0.191176,
+    0.57703
+   ],
+   "discount_pct": [
+    -80.268853,
+    -79.182087
+   ],
+   "price_index": [
+    11.316527,
+    12.320189
+   ],
+   "region_b": [
+    37.33668,
+    56.90639
+   ]
+  },
+  "coef": {
+   "ad_spend": 0.384103,
+   "discount_pct": -79.72547,
+   "price_index": 11.818358,
+   "region_b": 47.121535
+  },
+  "cov_type": "HC3",
+  "durbin_watson": 2.065774,
+  "jarque_bera_p": 0.631295,
+  "r2": 0.992714,
+  "vif": {
+   "ad_impressions": 2839.484111,
+   "ad_spend": 2839.194722,
+   "discount_pct": 1.003876,
+   "price_index": 1.002775,
+   "region_b": 1.007541
+  },
+  "vif_flagged": [
+   "ad_spend",
+   "ad_impressions"
+  ]
+ },
+ "seed": 20261129,
+ "skill": "econometrics/ols-diagnostics",
+ "truth": {
+  "collinear_pair": [
+   "ad_spend",
+   "ad_impressions"
+  ],
+  "discount_pct_coef": -80.0,
+  "heteroscedastic": true,
+  "price_index_coef": 12.0,
+  "region_b_coef": 50.0
+ }
+}

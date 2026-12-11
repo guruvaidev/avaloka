@@ -1,0 +1,27 @@
+{
+ "reference": {
+  "open_orders": 58,
+  "single_source": [
+   "S19"
+  ],
+  "top3": [
+   "S07",
+   "S14",
+   "S22"
+  ],
+  "unscored": [
+   "S25"
+  ],
+  "weights_sum": 1.0
+ },
+ "seed": 20261129,
+ "skill": "operations/supplier-risk-scoring",
+ "truth": {
+  "high_risk": [
+   "S07",
+   "S14",
+   "S22"
+  ],
+  "single_source": "S19"
+ }
+}

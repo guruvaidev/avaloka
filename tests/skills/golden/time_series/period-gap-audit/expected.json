@@ -1,0 +1,23 @@
+{
+ "reference": {
+  "gap_periods": [
+   "2024-05-06",
+   "2024-11-18",
+   "2025-03-03"
+  ],
+  "grain": "week",
+  "partial_last_period": true,
+  "periods_present": 101
+ },
+ "seed": 20261129,
+ "skill": "time_series/period-gap-audit",
+ "truth": {
+  "gap_periods": [
+   "2024-05-06",
+   "2024-11-18",
+   "2025-03-03"
+  ],
+  "grain": "week",
+  "partial_last_period": true
+ }
+}

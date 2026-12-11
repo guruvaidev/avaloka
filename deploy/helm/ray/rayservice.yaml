@@ -11,6 +11,9 @@
 # and multiplexes many models per replica (header serve_multiplexed_model_id).
 #
 # Reach it: kubectl port-forward svc/avaloka-inference-serve-svc 8000:8000
+# Its dashboard and Ray client need the Ray auth token (avaloka-ray-auth); the
+# Serve HTTP port does not use Ray's token -- the chart's NetworkPolicy admits
+# only the app's pods to it.
 #   GET  http://localhost:8000/        -> readiness
 #   POST http://localhost:8000/  {"features": {...}, "model_uri": "runs:/..."}
 #        -> prediction from the selected MLflow ONNX artifact
@@ -46,13 +49,26 @@ spec:
               downscale_delay_s: 7200
             max_ongoing_requests: 8
   rayClusterConfig:
-    rayVersion: "2.49.2"
+    rayVersion: "2.56.0"
     # The Ray autoscaler adds/removes worker pods as Serve asks for replicas.
     enableInTreeAutoscaling: true
     autoscalerOptions:
       resources:
         requests: { cpu: "150m", memory: "256Mi" }
         limits: { cpu: "300m", memory: "512Mi" }
+      # The autoscaler sidecar talks to GCS, so it needs the token too (same
+      # block as deploy/helm/ray/raycluster.yaml; not optional: no token, no start).
+      env:
+        - name: RAY_AUTH_MODE
+          value: token
+        - name: RAY_AUTH_TOKEN
+          valueFrom:
+            secretKeyRef: { name: avaloka-ray-auth, key: auth_token }
+    # Ray token auth; the KubeRay operator (1.6+) reads Serve status with the
+    # same Secret. See deploy/helm/ray/raycluster.yaml.
+    authOptions:
+      mode: token
+      secretName: avaloka-ray-auth
     headGroupSpec:
       rayStartParams:
         dashboard-host: "0.0.0.0"
@@ -70,6 +86,31 @@ spec:
               # Named keys only, never the whole avaloka-secrets: the Serve app
               # loads model artifacts from the object store and needs nothing else.
               env:
+                # Third-party usage beacons off (app/core/thirdparty_optout.py).
+                - name: DO_NOT_TRACK
+                  value: "true"
+                - name: SCARF_NO_ANALYTICS
+                  value: "true"
+                - name: ORT_DISABLE_TELEMETRY
+                  value: "1"
+                - name: ANONYMIZED_TELEMETRY
+                  value: "False"
+                - name: MLFLOW_DISABLE_TELEMETRY
+                  value: "true"
+                - name: HF_HUB_DISABLE_TELEMETRY
+                  value: "1"
+                - name: DVC_NO_ANALYTICS
+                  value: "1"
+                - name: RAY_USAGE_STATS_ENABLED
+                  value: "0"
+                - name: RAY_USAGE_STATS_REPORT_URL
+                  value: "http://127.0.0.1:9/"
+                - name: STREAMLIT_BROWSER_GATHER_USAGE_STATS
+                  value: "false"
+                - name: LANGGRAPH_CLI_NO_ANALYTICS
+                  value: "1"
+                - name: LANGGRAPH_NO_VERSION_CHECK
+                  value: "true"
                 - name: RAY_DASHBOARD_SUBPROCESS_MODULE_WAIT_READY_TIMEOUT
                   value: "180"
                 - name: AWS_ACCESS_KEY_ID
@@ -78,6 +119,20 @@ spec:
                 - name: AWS_SECRET_ACCESS_KEY
                   valueFrom:
                     secretKeyRef: { name: avaloka-secrets, key: AWS_SECRET_ACCESS_KEY, optional: true }
+                # Ray token authentication (see raycluster.yaml). Not optional: a pod
+                # without the token does not start rather than start open.
+                - name: RAY_AUTH_MODE
+                  value: token
+                - name: RAY_AUTH_TOKEN
+                  valueFrom:
+                    secretKeyRef: { name: avaloka-ray-auth, key: auth_token }
+                # MLflow basic-auth: the Serve app loads models from the tracking server.
+                - name: MLFLOW_TRACKING_USERNAME
+                  valueFrom:
+                    secretKeyRef: { name: avaloka-secrets, key: MLFLOW_TRACKING_USERNAME, optional: true }
+                - name: MLFLOW_TRACKING_PASSWORD
+                  valueFrom:
+                    secretKeyRef: { name: avaloka-secrets, key: MLFLOW_TRACKING_PASSWORD, optional: true }
               ports:
                 - { containerPort: 6379, name: gcs }
                 - { containerPort: 8265, name: dashboard }
@@ -104,12 +159,51 @@ spec:
                       name: avaloka-config
                       optional: true
                 env:
+                  # Third-party usage beacons off (app/core/thirdparty_optout.py).
+                  - name: DO_NOT_TRACK
+                    value: "true"
+                  - name: SCARF_NO_ANALYTICS
+                    value: "true"
+                  - name: ORT_DISABLE_TELEMETRY
+                    value: "1"
+                  - name: ANONYMIZED_TELEMETRY
+                    value: "False"
+                  - name: MLFLOW_DISABLE_TELEMETRY
+                    value: "true"
+                  - name: HF_HUB_DISABLE_TELEMETRY
+                    value: "1"
+                  - name: DVC_NO_ANALYTICS
+                    value: "1"
+                  - name: RAY_USAGE_STATS_ENABLED
+                    value: "0"
+                  - name: RAY_USAGE_STATS_REPORT_URL
+                    value: "http://127.0.0.1:9/"
+                  - name: STREAMLIT_BROWSER_GATHER_USAGE_STATS
+                    value: "false"
+                  - name: LANGGRAPH_CLI_NO_ANALYTICS
+                    value: "1"
+                  - name: LANGGRAPH_NO_VERSION_CHECK
+                    value: "true"
                   - name: AWS_ACCESS_KEY_ID
                     valueFrom:
                       secretKeyRef: { name: avaloka-secrets, key: AWS_ACCESS_KEY_ID, optional: true }
                   - name: AWS_SECRET_ACCESS_KEY
                     valueFrom:
                       secretKeyRef: { name: avaloka-secrets, key: AWS_SECRET_ACCESS_KEY, optional: true }
+                  # Ray token authentication (see raycluster.yaml). Not optional: a pod
+                  # without the token does not start rather than start open.
+                  - name: RAY_AUTH_MODE
+                    value: token
+                  - name: RAY_AUTH_TOKEN
+                    valueFrom:
+                      secretKeyRef: { name: avaloka-ray-auth, key: auth_token }
+                  # MLflow basic-auth: the Serve app loads models from the tracking server.
+                  - name: MLFLOW_TRACKING_USERNAME
+                    valueFrom:
+                      secretKeyRef: { name: avaloka-secrets, key: MLFLOW_TRACKING_USERNAME, optional: true }
+                  - name: MLFLOW_TRACKING_PASSWORD
+                    valueFrom:
+                      secretKeyRef: { name: avaloka-secrets, key: MLFLOW_TRACKING_PASSWORD, optional: true }
                 resources:
                   requests: { cpu: "300m", memory: "1Gi" }
                   limits: { cpu: "2", memory: "3Gi" }

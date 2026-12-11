@@ -1,0 +1,28 @@
+{
+ "reference": {
+  "best_mean": "linear",
+  "cv_auc": {
+   "gradient_boosting": [
+    0.730606,
+    0.020884
+   ],
+   "linear": [
+    0.780733,
+    0.024054
+   ],
+   "random_forest": [
+    0.737262,
+    0.02094
+   ]
+  },
+  "rule": "within_one_std_simplest",
+  "same_folds": true,
+  "winner": "linear"
+ },
+ "seed": 20261129,
+ "skill": "ml/model-family-comparison",
+ "truth": {
+  "rule": "within_one_std_simplest",
+  "winner": "linear"
+ }
+}

@@ -1,0 +1,49 @@
+{
+ "reference": {
+  "accepted": [
+   {
+    "inclusion": 1.0,
+    "left": "customer_ref",
+    "right": "id",
+    "right_unique": 1.0,
+    "shared_tokens": 0
+   }
+  ],
+  "best": {
+   "inclusion": 1.0,
+   "left": "customer_ref",
+   "right": "id",
+   "right_unique": 1.0,
+   "shared_tokens": 0
+  },
+  "composite_keys": [
+   [
+    "store_id",
+    "register_no"
+   ]
+  ],
+  "left_null_share": 0.01,
+  "rejected": [
+   {
+    "inclusion": 0.6,
+    "left": "region_code",
+    "right": "id",
+    "right_unique": 1.0,
+    "shared_tokens": 0
+   }
+  ]
+ },
+ "seed": 20261129,
+ "skill": "data_engineering/join-key-discovery",
+ "truth": {
+  "composite_key": [
+   "store_id",
+   "register_no"
+  ],
+  "decoy": "region_code",
+  "decoy_inclusion_max": 0.7,
+  "inclusion": 1.0,
+  "left_key": "customer_ref",
+  "right_key": "id"
+ }
+}

@@ -1,0 +1,16 @@
+{
+ "reference": {
+  "acf_period": 7,
+  "cycles": 57,
+  "dominant_period": 7,
+  "periodogram_period": 7,
+  "yearly_claimed": false,
+  "yearly_power_rank": 1
+ },
+ "seed": 20261129,
+ "skill": "time_series/seasonality-detection",
+ "truth": {
+  "dominant_period": 7,
+  "yearly_claimed": false
+ }
+}

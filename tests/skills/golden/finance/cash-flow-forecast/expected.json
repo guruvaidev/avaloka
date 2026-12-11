@@ -1,0 +1,44 @@
+{
+ "reference": {
+  "committed": [
+   -120.0,
+   -120.0,
+   -120.0,
+   -120.0,
+   -120.0,
+   -120.0
+  ],
+  "coverage": 5,
+  "forecast_total": [
+   453.294163,
+   497.227505,
+   523.977506,
+   546.37084,
+   531.857471,
+   497.87084
+  ],
+  "history_months": 36,
+  "mape": 0.008745,
+  "mape_naive": 0.034927,
+  "model_part": [
+   573.294163,
+   617.227505,
+   643.977506,
+   666.37084,
+   651.857471,
+   617.87084
+  ]
+ },
+ "seed": 20261129,
+ "skill": "finance/cash-flow-forecast",
+ "tolerance_reason": "iterative fit (Holt-Winters / STL): the BLAS behind numpy (Accelerate on macOS, scipy-openblas on Linux) moves the optimum in the 5th significant figure; check() and the planted truth are identical on both",
+ "tolerances": {
+  "forecast_total": 1e-06,
+  "model_part": 1e-06
+ },
+ "truth": {
+  "holdout_months": 6,
+  "payroll_per_month": -120.0,
+  "seasonal_period": 12
+ }
+}

@@ -1,0 +1,52 @@
+{
+ "reference": {
+  "extra": [
+   "cust_id"
+  ],
+  "missing": [
+   "customer_id"
+  ],
+  "new_categories": {
+   "status": {
+    "on_hold": 9
+   }
+  },
+  "out_of_range": {
+   "amount": 12
+  },
+  "passed": [
+   "order_id:type",
+   "order_id:not_null",
+   "order_date:type",
+   "order_date:not_null",
+   "quantity:not_null",
+   "amount:type",
+   "amount:not_null",
+   "status:type",
+   "status:not_null"
+  ],
+  "renames": [
+   [
+    "customer_id",
+    "cust_id"
+   ]
+  ],
+  "type_changes": [
+   "quantity"
+  ]
+ },
+ "seed": 20261129,
+ "skill": "data_engineering/data-contract-checks",
+ "truth": {
+  "new_category": {
+   "column": "status",
+   "value": "on_hold"
+  },
+  "out_of_range_rows": 12,
+  "renamed_column": [
+   "customer_id",
+   "cust_id"
+  ],
+  "type_changed_column": "quantity"
+ }
+}

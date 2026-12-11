@@ -103,8 +103,8 @@ def _orchestrator():
     mo.redis.search_schema_semantically.return_value = None
     mo.redis.get_json.return_value = None
     mo.chroma = _SignatureStore()
-    mo.milvus = MagicMock()
-    mo.milvus.search_similar_insights.return_value = []
+    mo.episodic = MagicMock()
+    mo.episodic.search_similar_insights.return_value = []
     mo._embed = MagicMock(return_value=[0.0] * 8)
     mo._extract_context_with_llm = _fake_learner
     return mo

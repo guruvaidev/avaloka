@@ -20,6 +20,23 @@ except ImportError:  # pragma: no cover - base tree only
     ml_store = None
 
 
+@pytest.fixture(autouse=True)
+def _own_mlflow_state(monkeypatch):
+    """MLflow keeps its tracking URI and active experiment for the whole process.
+
+    Another file that shared the process can leave either one pointing at a
+    store that is gone, so each test here starts from the environment alone.
+    """
+    import mlflow
+    from mlflow.tracking import fluent
+
+    monkeypatch.delenv("MLFLOW_EXPERIMENT_ID", raising=False)
+    monkeypatch.setattr(fluent, "_active_experiment_id", None)
+    mlflow.set_tracking_uri(None)
+    yield
+    mlflow.set_tracking_uri(None)
+
+
 class AlreadyExists(Exception):
     error_code = "RESOURCE_ALREADY_EXISTS"
 

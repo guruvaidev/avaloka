@@ -7,7 +7,7 @@ This page is self-contained. Read it and you should know what the work claims
 without opening the PDF — and know exactly which of those claims the code in
 this repository backs, because every one of them cites `file:line` here.
 
-Avaloka 1.0.0, built from the 1.6 line; Python 3.11–3.12 (`VERSION`, `pyproject.toml:7`,
+Avaloka 2.0.0, Python 3.11–3.12 (`VERSION`, `pyproject.toml:7`,
 `pyproject.toml:16`).
 
 ---
@@ -46,7 +46,7 @@ blueprint prompt accumulated roughly 21 numbered special-case rules, the
 validator roughly 20 bespoke AST visitors (`blueprint_contract.py:15-19`; the
 visitor count is checkable with
 `grep -c 'class .*Visitor\|class .*Transformer' app/agents/validator.py`, which
-returns 20 in a 2,562-line file).
+returns 22 in a 3,144-line file).
 
 The module states why that cannot win:
 
@@ -125,6 +125,106 @@ a Docker image and cannot import `app.*`, the two are separate implementations
 whose agreement is maintained by test rather than by shared code
 (`docs/architecture.md:298-318`). Unit tests on both paths are the only defence
 available, which is why they are required rather than optional.
+
+### 2.4 Statistics as the first input (2.0)
+
+The 2.0 line adds a layer the 1.6 paper only gestured at: before any model is
+consulted, the runtime reads what the data physically *is* and lets those
+numbers decide how much is touched, by how many workers, and in what order.
+Everything below is deterministic.
+
+**Size without a scan.** `avaloka/workload.py` counts a CSV exactly at or below
+4 MB and otherwise extrapolates the mean line length of the first 4 MB over the
+file's byte size, flagging the result as an estimate (`_count_csv_rows`,
+`peek`); Parquet row counts come from the footer. The server does the same for
+uploads and object-store prefixes — a listing for total bytes, a 64 KB head read
+for bytes per row, their ratio for rows
+(`app/agents/sampling_agent_daft.py::_estimate_dataset_size`). Catalogue
+statistics are collected when a source is resolved
+(`avaloka/source_statistics.py`, from `avaloka/io/sources.py::materialize`):
+file size, format and Parquet row-group count; for a database table the indexes
+and primary key, SQLite `page_count × page_size`, PostgreSQL
+`pg_total_relation_size`, and native partition columns and child counts from
+`pg_partitioned_table` / `pg_inherits`. A read-only query yields statistics
+marked `statistics_partial`, because there is no relation to inspect.
+
+**Lanes, and a sampler that obeys them.** Rows and bytes select a lane
+(`workload.py::classify`): `online` at or below 100,000 rows and 50 MB —
+analyse everything live; `sampled_online` at or below 5,000,000 rows and 1 GB —
+sampled answer now, full pass offered as `avaloka batch`; `batch` beyond. The
+lane is on the blackboard before the first firefly runs (`avaloka/cli.py:384`,
+`avaloka/chat.py:146`) and `avaloka/fireflies/sampling_specialist.py:40-45`
+obeys it rather than re-deciding: only `online` analyses the full frame; any
+other lane draws 50,000 rows, stratified by the target when it has ≤ 50
+classes, seed 42, reason recorded as an assumption. The server-side sampler is
+the finer version of the same rule (`app/agents/sampling_async.py:30-95`): five
+row tiers, a 50,000-row quick preview from `LARGE` up with the full profile
+deferred to a background job, and under byte routing a 1,000-row probe of
+in-memory bytes per row against a cap of 0.40 × the container memory limit —
+labelled in `app/core/analysis_limits.py:25-31` an **unvalidated hypothesis**.
+
+**The Workload Optimizer.** `avaloka/fireflies/workload_optimizer.py` (60
+lines, no LLM) sits between the Sampling Specialist and the Data Engineer in
+both rosters (`avaloka/missions.py:92,97`; `tests/avaloka/test_workload_optimizer.py`
+asserts the order). From the Data Scout's profile (`n_rows`, `n_unique`,
+`top_values`, `missing_pct`, `constant_columns` — `avaloka/stats.py:99-198`) and
+the catalogue statistics it estimates a filter factor per predicate — equality:
+top-value count / `n_rows`, else 1 / `n_unique`; `in`: list length / `n_unique`;
+null tests: `missing_pct`; range: 1/3 — orders predicates by factor with
+indexed columns first, drops constant columns from the projection, marks a
+predicate for pushdown when the source is Parquet or the column is indexed or a
+partition key, picks `partition_pruned_scan` → `index_filtered_scan` →
+`projected_scan`, and multiplies the factors into an estimated result
+cardinality. The plan is `workload_optimization.json`, folded into the planner's
+plan and `mission.json`.
+
+**What the plan is wired to.** The Data Engineer applies the plan as its first
+transformation (`avaloka/fireflies/data_engineer.py`): projection and predicates
+go into the Parquet reader for a local Parquet source, otherwise onto the working
+frame, and rows and columns in and out are recorded under `applied` in
+`workload_optimization.json` beside the optimizer's estimate. The predicates come
+from the caller or, failing that, from the goal. The filter factors are
+heuristics, a database source's predicates are applied to the loaded frame, and
+the speedups in §5 are paired benchmarks of the *strategy* the plan recommends
+(`avaloka/benchmark/sqlite_efficiency.py`, `workload_efficiency.py`), not
+end-to-end measurements of Avaloka's generated code.
+
+**The swarm.** `avaloka/coordinator.py::MainAvaloka` loads the dataset once,
+splits it **by row position** (`np.array_split`, `:159`) into as many shards as
+the edition grants (`avaloka/swarm_limits.py`: oss/free 2, professional 16,
+enterprise unlimited, resolved from the installed build; a capped request is
+announced, `coordinator.py:296-304`), and runs a full sub-mission per shard in
+a `ThreadPoolExecutor` (`:371`) — each clone reloads only its own shard file.
+Each clone is handed a lane from its shard's row count (`online` ≤ 100,000,
+`:214-220`), so the same Sampling Specialist rule decides whether a shard is
+sampled; this is the code behind "swarm, workload routing and adaptive sampling
+go hand in hand". Convergence is exact where it can be: shard profiles merge as
+sufficient statistics (counts, missing, min, max, mean/variance via sums —
+`coordinator.py:10-25`, `:395-408`), verdicts worst-case, the training model by
+best honest score. Every edition runs clones **locally**; there is no cluster
+fan-out in this build. `avaloka/swarm_trace.py` records every clone step with a
+gap-free `seq`; `reward` is null by design and no learned layer consumes it.
+
+**Statistics in the conversation.** The first thing said about a dataset is
+read off its profile (`avaloka/chat.py:122-141`): row/column counts, the lane in
+the first person with a `~` when the count was estimated
+(`workload.py:89-90`), observations each pinned to a statistic
+(`avaloka/persona.py:70-100`), and next steps that name this dataset's columns
+by profiled role (`chat.py:43`). Goal answers are deterministic and carry their
+scope — "Sample of N working rows" vs "All N working rows"
+(`avaloka/goal_analysis.py:119`) — and a goal naming a measure no column
+supplies is marked unresolved with the candidates listed rather than answered
+with a row count (`:32-59`). On the data-agent path a question is classified
+without a model (`avaloka/data_agent/specialists.py::build_question_plan`) by
+output shape, statistical intent (descriptive / inferential / experimental),
+prediction intent, transforms, join and ambiguity, which routes cartographer →
+transformer → statistician → experimenter → calibrator → skeptic
+(`route_specialists`), and `review_answer` is a deterministic shape-and-evidence
+gate. The executable specialists (`avaloka/fireflies/analytical_specialists.py`)
+compute a typed, SHA-256-fingerprinted `StatisticalPlan`
+(`avaloka/statistics/core.py:16-26,98`), an A/B analysis, or a split-conformal
+interval; `missions.py:104-125` inserts them before the Validator only when a
+caller has placed the typed plan on the blackboard — the CLI does not.
 
 ## 3. Where the gates actually sit
 
@@ -321,6 +421,33 @@ verb "run" (`:109-118`).
 
 ---
 
+### Paired scan efficiency (2.0)
+
+What the strategy the Workload Optimizer recommends buys, measured by
+`avaloka/benchmark/sqlite_efficiency.py`: baseline is `SELECT *` with the
+filter and projection in Python; optimized is the indexed, projected SQL the
+plan describes. In-memory SQLite, rows tiled to 100,000, medians, result sets
+asserted identical. **VM steps** (SQLite virtual-machine steps) are the portable
+metric; wall speedups are from the committing machine, which the result files do
+not identify.
+
+| dataset | returned | VM steps | cut | wall |
+| --- | ---: | ---: | ---: | ---: |
+| Kaggle Telco Customer Churn (7 repeats) | 159 | 2,300,006 → 1,123 | 99.95% | 2291× |
+| Kaggle Titanic (7) | 112 | 1,400,006 → 794 | 99.94% | 1899× |
+| Kaggle Iris (7) | 667 | 800,006 → 4,679 | 99.42% | 182× |
+| `2021-2022 Football Team Stats.csv`, bundled (5) | 1,020 | 2,200,006 → 7,150 | 99.68% | 310× |
+| `salaries.csv`, bundled (5) | 16,666 | 700,006 → 116,672 | 83.33% | 7.1× |
+
+Sources: `docs/workload-optimizer-kaggle-results.json`,
+`docs/workload-optimizer-benchmark-results.json` (committed 2026-08-15 with the
+optimizer). Read narrowly: the baseline is the worst reasonable scan, so these
+are ceilings; `salaries`, where the predicate keeps a sixth of the rows, is
+closer to what a weakly selective filter buys. Neither benchmark runs the
+optimizer's code path or Avaloka's generated script. The Parquet companion
+(`workload_efficiency.py`, opt-in over downloaded Kaggle data) has no committed
+result, so no number is reported for it.
+
 ## 6. What has *not* been measured
 
 Stated as plainly as section 5, because a reader who takes section 5 for more
@@ -359,12 +486,62 @@ than it is has been misled by this page.
 
 ---
 
+* **No end-to-end gain from the applied plan is measured.** The plan is applied
+  and its effect on rows and columns is recorded, but the scan table in §5 is a
+  ceiling from paired benchmarks of the strategy, not a system speedup.
+* **The swarm has never been measured.** Convergence is exact by construction
+  and unit-tested (`tests/avaloka/test_coordinator.py`, 11 cases), but no
+  wall-clock, cost or quality comparison of a sharded run against a single
+  mission exists, and no run has used more than a thread pool on one machine.
+* **The benchmark tracks run reference policies, not Avaloka.**
+  `benchmarks/tracks/{adaptive_sampling,swarm_ablation,reliability}` run a
+  stdlib reference swarm and reference sampling strategies over a seeded
+  20,000-row synthetic dataset; the adapter that puts the real graph behind
+  them (`benchmarks/adapters/avaloka_graph.py`) requires cloud credentials and
+  no result is committed. `benchmarks/results/` is gitignored and empty.
+* **DataAgentBench is one trial on a 54-query checkout.** See the model-card
+  section below; it is not leaderboard-comparable.
+* **The per-clone trace trains nothing.** `reward` is null by design.
+* **The 1.6 measurements have not been re-run on 2.0.** The 17/17 suite,
+  the misroute rates and the routing-accuracy table are carried forward as
+  1.6 numbers.
+
+### The model-card comparison, as run
+
+DataAgentBench is evaluated, not redistributed: the checkout stays outside this
+repository and nothing here quotes its query text or anyone else's scores. The
+checkout we ran has 54 queries over 12 datasets, one trial per query, hints off,
+official validators; the benchmark paper's current text describes 104 queries
+over 17 datasets, so these numbers are for the 54-query version and are not
+comparable with a leaderboard entry.
+
+| Model | n | 2.0 harness | Model alone (one shot) |
+|---|---:|---|---|
+| claude-haiku-5.5 (OpenRouter) | 54 | **29/54 = 0.54** (95% CI 0.41–0.66) | 14/54 = 0.26 (0.16–0.39) |
+| gpt-oss-120b (Groq) | 54 | **12/54 = 0.22** (0.13–0.35) | 6/54 = 0.11 (0.05–0.22) |
+| gemini-4-argon, 12-query subset | 12 | **6/12 = 0.50** | 2/12 on the same queries |
+| gemma4:e4b (local), 12-query subset | 12 | **1/12 = 0.08** | 2/12 on the same queries |
+
+Avaloka 1.0 has no natural-language multi-database agent, so it has no column:
+the capability is absent, not zero. Source: `docs/benchmarks/2.0-vs-1.0.md`
+§5, rendered from the run records by `scripts/bench/summarize_2_0_vs_1_0.py`;
+the per-run scorecards are in `benchmarks/results/`. The DS suite scores 2.0 at
+1.00 and 1.0 at 0.95 under the 2.0 grader, but a capable model alone also scores
+1.00 on its comparable tasks, so it does not show the harness beating a model.
+The conversational track scores 1.00 vs 0.98 and does not separate them.
+
+The gap between the harness and "alone" measures the **whole harness** — tool
+loop, planning and gates together — not the validators alone; a tool loop
+without review, which would isolate the gates, has not been built. The
+contract-catch rate and data scanned are not instrumented in any run.
+
 ## 7. How to read the PDF against this code
 
 [`../Avaloka-Research-Paper.pdf`](../Avaloka-Research-Paper.pdf) is the ICLR
-2026 *Agents in the Wild* workshop paper, **rebuilt against the 1.6 code**. The
-version originally submitted described a system that had drifted from the
-implementation, and this build corrects it rather than reprinting it.
+2026 *Agents in the Wild* workshop paper, **rebuilt against the 2.0 code** (14
+pages; the sections marked (2.0) above are in it). The version originally
+submitted described a system that had drifted from the implementation, and this
+build corrects it rather than reprinting it.
 
 The table below is the audit that produced those corrections. It is kept
 because the corrections are the interesting part: each row is a claim that was
@@ -426,7 +603,7 @@ plane — contradicting the GCP-bound serving path above. The current figure
 
 | Path | What it is |
 | --- | --- |
-| [`../Avaloka-Research-Paper.pdf`](../Avaloka-Research-Paper.pdf) | The ICLR 2026 *Agents in the Wild* workshop paper, rebuilt against the 1.6 code |
+| [`../Avaloka-Research-Paper.pdf`](../Avaloka-Research-Paper.pdf) | The ICLR 2026 *Agents in the Wild* workshop paper, rebuilt against the 2.0 code |
 | `avaloka-paper.pdf` | The same paper, alongside this page |
 | `fig/avaloka-architecture.png` | The architecture figure embedded in the paper |
 

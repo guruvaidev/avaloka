@@ -1,0 +1,55 @@
+{
+ "reference": {
+  "current_month_complete": true,
+  "discontinued": [
+   "P37"
+  ],
+  "months": [
+   "2026-09",
+   "2026-10"
+  ],
+  "movers": [
+   "P07",
+   "P12",
+   "P21",
+   "P03",
+   "P30"
+  ],
+  "new": [
+   "P40"
+  ],
+  "pct": {
+   "P03": 0.25,
+   "P07": 0.4,
+   "P12": 0.3,
+   "P21": -0.35,
+   "P30": -0.28
+  },
+  "small_base_excluded": [
+   "P38",
+   "P39"
+  ],
+  "tie_out": true
+ },
+ "seed": 20261129,
+ "skill": "finance/month-over-month-movers",
+ "truth": {
+  "discontinued": [
+   "P37"
+  ],
+  "movers": [
+   "P07",
+   "P12",
+   "P21",
+   "P03",
+   "P30"
+  ],
+  "new": [
+   "P40"
+  ],
+  "small_base_excluded": [
+   "P38",
+   "P39"
+  ]
+ }
+}

@@ -13,7 +13,7 @@
  *
  * Capabilities come from usePlanFeatures (ui/src/lib/use-plan-features.ts); the
  * Configurations route (org entities) is wrapped in PlanGate
- * (ui/src/components/dashboard/PlanGate.tsx). The plan-rules follow-up (hotfix/1.6-plan-rules-pro-collab) made
+ * (ui/src/components/dashboard/PlanGate.tsx). The plan-rules follow-up made
  * the formerly open halves pass; they are plain tests now.
  */
 import { render, renderHook } from "@testing-library/react";
@@ -66,7 +66,7 @@ describe("NEW-BG-01 plan rules for organisation and team features", () => {
     expect(capabilities("professional").canShare).toBe(true);
   });
 
-  // NEW-BG-01 (owner revision 2026-11-01), fixed by hotfix/1.6-plan-rules-pro-collab.
+  // NEW-BG-01 (owner revision 2026-11-01), fixed by the plan-rules follow-up.
   // Since 4140dd96 Free sees Teams in Configurations (canUseTeams) but cannot
   // create one (canCreateTeams).
   it("NEW-BG-01: Free creates no team and gets no collaborator invites or org entities", () => {
@@ -79,7 +79,7 @@ describe("NEW-BG-01 plan rules for organisation and team features", () => {
     });
   });
 
-  // NEW-BG-01 (owner revision 2026-11-01), fixed by hotfix/1.6-plan-rules-pro-collab: Professional invites
+  // NEW-BG-01 (owner revision 2026-11-01), fixed by the plan-rules follow-up: Professional invites
   // collaborators and forms teams; org entities stay Enterprise-only.
   it("NEW-BG-01: Professional gets teams and collaborator invites but no org entities", () => {
     expect(capabilities("professional")).toEqual({
@@ -91,7 +91,7 @@ describe("NEW-BG-01 plan rules for organisation and team features", () => {
     });
   });
 
-  // NEW-BG-01, fixed by hotfix/1.6-plan-rules-pro-collab: nothing is granted until the plan has loaded.
+  // NEW-BG-01, fixed by the plan-rules follow-up: nothing is granted until the plan has loaded.
   it("NEW-BG-01: nothing org- or team-related is granted while the plan is loading", () => {
     expect(capabilities("enterprise", true)).toMatchObject({
       canCreateTeams: false,

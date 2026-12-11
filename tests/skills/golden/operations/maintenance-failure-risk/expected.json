@@ -1,0 +1,28 @@
+{
+ "reference": {
+  "baseline_auc": 0.5,
+  "censored": 231,
+  "features_used": [
+   "age_days",
+   "vibration",
+   "temperature"
+  ],
+  "km_survival_30d": 0.8325,
+  "leaked_columns": [
+   "repair_cost"
+  ],
+  "model_auc": 0.779929,
+  "precision_at_k": 0.5,
+  "prior": 0.139932,
+  "test_rows": 879,
+  "train_rows": 2468
+ },
+ "seed": 20261129,
+ "skill": "operations/maintenance-failure-risk",
+ "truth": {
+  "baseline_auc": 0.5,
+  "km_survival_30d": 0.81,
+  "km_tolerance": 0.05,
+  "min_model_auc": 0.75
+ }
+}

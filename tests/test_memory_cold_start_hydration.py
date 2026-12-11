@@ -57,7 +57,7 @@ class ColdRedis:
 
 
 class Unreachable:
-    """Postgres / Chroma / Milvus: not up, so retrieval skips their stages."""
+    """Postgres / Chroma / Layer 4: not up, so retrieval skips their stages."""
 
     def connect(self):
         raise ConnectionError("not reachable in this test")
@@ -74,7 +74,7 @@ def _cold_orchestrator(monkeypatch, redis):
     """A process that has just started: nothing connected, nothing in memory."""
     orch = MemoryOrchestrator(llm_client=object())
     monkeypatch.setattr(orch, "redis", redis)
-    for name in ("postgres", "chroma", "milvus"):
+    for name in ("postgres", "chroma", "episodic"):
         monkeypatch.setattr(orch, name, Unreachable())
     monkeypatch.setattr(orch, "_extract_context_with_llm",
                         lambda query, past_queries: {"new_hints": [LEARNED]})

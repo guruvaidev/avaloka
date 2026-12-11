@@ -1,0 +1,126 @@
+{
+ "reference": {
+  "excluded_products": 2,
+  "ranking": [
+   {
+    "first_buyers": 251,
+    "product_id": "P07",
+    "rate": 0.4741,
+    "repeaters": 119,
+    "wilson_high": 0.5358,
+    "wilson_low": 0.4132
+   },
+   {
+    "first_buyers": 245,
+    "product_id": "P02",
+    "rate": 0.4408,
+    "repeaters": 108,
+    "wilson_high": 0.5034,
+    "wilson_low": 0.38
+   },
+   {
+    "first_buyers": 122,
+    "product_id": "P05",
+    "rate": 0.2213,
+    "repeaters": 27,
+    "wilson_high": 0.3028,
+    "wilson_low": 0.1568
+   },
+   {
+    "first_buyers": 125,
+    "product_id": "P04",
+    "rate": 0.208,
+    "repeaters": 26,
+    "wilson_high": 0.2873,
+    "wilson_low": 0.1461
+   },
+   {
+    "first_buyers": 131,
+    "product_id": "P08",
+    "rate": 0.2061,
+    "repeaters": 27,
+    "wilson_high": 0.2833,
+    "wilson_low": 0.1457
+   },
+   {
+    "first_buyers": 128,
+    "product_id": "P01",
+    "rate": 0.2031,
+    "repeaters": 26,
+    "wilson_high": 0.281,
+    "wilson_low": 0.1426
+   },
+   {
+    "first_buyers": 124,
+    "product_id": "P14",
+    "rate": 0.1935,
+    "repeaters": 24,
+    "wilson_high": 0.2719,
+    "wilson_low": 0.1337
+   },
+   {
+    "first_buyers": 119,
+    "product_id": "P09",
+    "rate": 0.1849,
+    "repeaters": 22,
+    "wilson_high": 0.2641,
+    "wilson_low": 0.1254
+   },
+   {
+    "first_buyers": 121,
+    "product_id": "P10",
+    "rate": 0.1736,
+    "repeaters": 21,
+    "wilson_high": 0.2508,
+    "wilson_low": 0.1164
+   },
+   {
+    "first_buyers": 128,
+    "product_id": "P06",
+    "rate": 0.1719,
+    "repeaters": 22,
+    "wilson_high": 0.2465,
+    "wilson_low": 0.1163
+   },
+   {
+    "first_buyers": 119,
+    "product_id": "P12",
+    "rate": 0.1513,
+    "repeaters": 18,
+    "wilson_high": 0.2265,
+    "wilson_low": 0.0979
+   },
+   {
+    "first_buyers": 125,
+    "product_id": "P03",
+    "rate": 0.144,
+    "repeaters": 18,
+    "wilson_high": 0.2162,
+    "wilson_low": 0.0931
+   },
+   {
+    "first_buyers": 128,
+    "product_id": "P11",
+    "rate": 0.1406,
+    "repeaters": 18,
+    "wilson_high": 0.2114,
+    "wilson_low": 0.0908
+   }
+  ],
+  "top_products": [
+   "P07",
+   "P02"
+  ]
+ },
+ "seed": 20261129,
+ "skill": "customer/repeat-purchase",
+ "truth": {
+  "excluded_products": 2,
+  "repeat_rate_base": 0.2,
+  "repeat_rate_top": 0.45,
+  "top_products": [
+   "P02",
+   "P07"
+  ]
+ }
+}

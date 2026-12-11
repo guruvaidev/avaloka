@@ -1,0 +1,20 @@
+{
+ "reference": {
+  "disjoint": true,
+  "empirical_coverage": 0.914667,
+  "half_width": 3.959907,
+  "n_calibration": 750,
+  "n_test": 750,
+  "n_train": 1500,
+  "target_coverage": 0.9,
+  "width_constant": true
+ },
+ "seed": 20261129,
+ "skill": "ml/conformal-intervals",
+ "truth": {
+  "coverage_max": 0.94,
+  "coverage_min": 0.86,
+  "min_calibration_n": 100,
+  "target_coverage": 0.9
+ }
+}

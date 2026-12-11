@@ -1,0 +1,50 @@
+{
+ "reference": {
+  "dependence": {
+   "('income', 'region')": {
+    "cramers_v": 0.0208,
+    "expected_ok": true,
+    "missing_share_by_value": {
+     "east": 0.0928,
+     "north": 0.1102,
+     "south": 0.1046,
+     "west": 0.1004
+    },
+    "p": 0.834477
+   },
+   "('income', 'segment')": {
+    "cramers_v": 0.4316,
+    "expected_ok": true,
+    "missing_share_by_value": {
+     "employed": 0.019,
+     "retired": 0.0146,
+     "student": 0.3044
+    },
+    "p": 0.0
+   }
+  },
+  "depends_on": "segment",
+  "dropna_rows": 204,
+  "high_missing_segment": "student",
+  "mar_column": "income",
+  "mcar_pairs": [
+   [
+    "income",
+    "region"
+   ]
+  ],
+  "sentinel_column": "pet",
+  "sentinel_is_top_category": true,
+  "sentinel_value": "None"
+ },
+ "seed": 20261129,
+ "skill": "data_engineering/missing-value-audit",
+ "truth": {
+  "depends_on": "segment",
+  "high_missing_segment": "student",
+  "mar_column": "income",
+  "sentinel_column": "pet",
+  "sentinel_is_top_category": true,
+  "sentinel_value": "None"
+ }
+}

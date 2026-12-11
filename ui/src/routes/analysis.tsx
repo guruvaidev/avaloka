@@ -15,6 +15,10 @@ import {
 import { ChartCarousel, InlineMarkdown } from "@/components/analysis/ChartCarousel";
 import { rayJobMarkdown, rayJobIdFromHref } from "@/lib/rayDashboard";
 import { RayJobLink, RayJobText } from "@/components/analysis/RayJobLink";
+
+/** Reply links: a Ray job id (rayJobMarkdown) opens the dashboard; anything else is a plain anchor. */
+const renderReplyLink = ({ href, children }: { href?: string; children?: ReactNode }): ReactNode =>
+  rayJobIdFromHref(href) ? <RayJobLink jobId={rayJobIdFromHref(href) ?? ""}>{children}</RayJobLink> : <a href={href}>{children}</a>;
 import { Link } from "@tanstack/react-router";
 import { DataWorkspaceCard } from "@/components/dashboard/data-view/DataWorkspaceCard";
 import { DataViewTabs } from "@/components/dashboard/data-view/DataViewTabs";
@@ -157,7 +161,11 @@ import { CommentsPanel } from "@/components/dashboard/CommentsPanel";
 import { ProjectNotificationsPopover } from "@/components/dashboard/ProjectNotificationsPopover";
 import { ShareCollaboratorsButton } from "@/components/dashboard/ShareCollaboratorsButton";
 import { backendApi, isDeferredTurn } from "@/lib/api/backendApi";
-import { buildUploadSummaryMessage } from "@/lib/upload-summary";
+import { buildUploadSummaryMessage, buildUploadSummarySegments } from "@/lib/upload-summary";
+import { MarkdownContent } from "@/components/chat/MarkdownContent";
+import { CommentaryText } from "@/components/chat/CommentaryText";
+import { CollectedInsight, collectSlidesInsights } from "@/components/chat/InsightLine";
+import { parseReplySegments, type ReplySegment } from "@/lib/reply-segments";
 
 /** Analyses whose upload summary was already saved this session (prevents duplicates). */
 const summaryPersisted = new Set<string>();
@@ -187,14 +195,17 @@ import { useNotifications } from "@/hooks/useNotifications";
 import { batchIdOfTranscriptRow, isThreadJobNotification, jobNoteChatMessages, type JobNoteBatch } from "@/lib/job-notes";
 
 import { cx } from "@/lib/utils/cx";
+import { AgentTracePanel } from "@/components/agent-trace/AgentTracePanel";
+import { promptsToMessages, readSwarmLink, swarmLinkOf, type QuickReply } from "@/lib/assistant-prompts";
 import { toast } from "sonner";
+import { chipsWithFinishedProfile, pendingProfileDatasetId, waitForDeferredProfile } from "@/lib/deferred-profile";
+import { readDatasetBatch as readDatasetBatchOf, storeDatasetBatch as storeDatasetBatchOf, type StoredBatch as StoredBatchOf } from "@/lib/dataset-batch";
 import { resolveHistoryViewPayload, type HistoryViewPayload } from "@/lib/analysis-history";
 import { HistoryCollaborationDetailModal } from "@/components/dashboard/HistoryCollaborationDetailModal";
 import { supabase } from "@/integrations/supabase/client";
 import { displayNameOf, fetchDisplayProfiles, indexDisplayProfiles } from "@/lib/display-profiles";
 import { getCurrentProfileId } from "@/lib/current-profile";
 
-import { BACKEND_API_BASE as BACKEND_CODE_BASE } from "@/lib/api/backend-config";
 import { VERSION_RESTORED_EVENT, type VersionRestoredDetail } from "@/lib/api/analysis-versions";
 import {
   analysisDashboardTab,
@@ -213,6 +224,8 @@ import { DataSourceGrid } from "@/components/dashboard/DataSourceGrid";
 const bgPattern = { url: "/assets/dashboard/Background_pattern_decorative.png" };
 const illustration = { url: "/assets/dashboard/Upload_Illustration.png" };
 import { useUpgradeGate } from "@/components/dashboard/UpgradeGate";
+import { saveExecuteOutcome } from "@/lib/save-execute-outcome";
+import { userFacingError } from "@/lib/user-facing-error";
 
 export const Route = createFileRoute("/analysis")({
   head: () => ({
@@ -245,6 +258,12 @@ type ChatMessage = {
   authorName?: string;
   authorAvatar?: string | null;
   isSelf?: boolean;
+  /** Avaloka's per-step prompt (assistant_prompts): buttons that send a reply. */
+  quickReplies?: QuickReply[];
+  link?: { label: string; href: string };
+  step?: string;
+  /** reply_segments (2.0): which parts are model-written commentary. Absent on older threads. */
+  segments?: ReplySegment[];
   /** The claim verifier did not clear this reply (verification_safe_to_present === false). */
   verification?: VerifierNotice | null;
   /** A fallback model answered instead of the configured one (ChatResponse.answered_by). */
@@ -354,30 +373,11 @@ function datasetChipLabel(name: string): string {
   return readableDatasetName(tail);
 }
 
-const BATCH_KEY = "analysis:batch";
-type StoredBatch = { chips: DatasetChip[]; selectedId: string | null };
-
-function storeDatasetBatch(analysisId: string | null | undefined, batch: StoredBatch) {
-  try {
-    const raw = JSON.stringify(batch);
-    sessionStorage.setItem(BATCH_KEY, raw);
-    if (analysisId) sessionStorage.setItem(`${BATCH_KEY}:${analysisId}`, raw);
-  } catch {
-    /* ignore */
-  }
-}
-
-function readDatasetBatch(analysisId: string | null | undefined): StoredBatch | null {
-  try {
-    const raw =
-      (analysisId ? sessionStorage.getItem(`${BATCH_KEY}:${analysisId}`) : null) ?? sessionStorage.getItem(BATCH_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as StoredBatch;
-    return Array.isArray(parsed?.chips) && parsed.chips.length ? parsed : null;
-  } catch {
-    return null;
-  }
-}
+type StoredBatch = StoredBatchOf<DatasetChip>;
+const storeDatasetBatch = (analysisId: string | null | undefined, batch: StoredBatch) =>
+  storeDatasetBatchOf<DatasetChip>(analysisId, batch);
+const readDatasetBatch = (analysisId: string | null | undefined): StoredBatch | null =>
+  readDatasetBatchOf<DatasetChip>(analysisId);
 
 type UserInsightEntry = { id: string; sectionId: string; vizConfig: unknown; samples?: unknown[] };
 
@@ -610,21 +610,9 @@ function slidesForDashboardTab(
   return indices.map((i) => allSlides[i]).filter((s): s is Slide => s != null);
 }
 
-function collectSlidesInsights(slides: Slide[]) {
-  const summaries: string[] = [];
-  const insights: string[] = [];
-  const seen = new Set<string>();
-  const add = (list: string[], text?: string | null) => {
-    const t = text?.trim();
-    if (!t || seen.has(t)) return;
-    seen.add(t);
-    list.push(t);
-  };
-  for (const slide of slides) {
-    add(summaries, slide.subtitle);
-    slide.insights.forEach((item) => add(insights, item));
-  }
-  return { summaries, insights };
+/** One collected insight, through CommentaryText with the chat's inline markdown. */
+function InsightLine({ text, segments }: { text: string; segments?: ReplySegment[] }) {
+  return <CollectedInsight text={text} segments={segments} renderText={(t) => <InlineMarkdown content={t} />} />;
 }
 
 const chartData = [
@@ -671,7 +659,12 @@ function AnalysisPage() {
     );
     if (notes.length) setMessages((curr) => [...curr, ...notes]);
   }, []);
-  const [chatDraft, setChatDraft] = useState("");
+  // `?question=` (a refused Ask-page question) starts in the chat box, unsent.
+  const [chatDraft, setChatDraft] = useState(() =>
+    typeof window === "undefined"
+      ? ""
+      : (new URLSearchParams(window.location.search).get("question") ?? ""),
+  );
   const [chatOpen, setChatOpen] = useState(true);
   const [chatPreferenceReady, setChatPreferenceReady] = useState(false);
   useEffect(() => {
@@ -768,6 +761,8 @@ function AnalysisPage() {
   const [autoInsightsDatasetName, setAutoInsightsDatasetName] = useState<string | undefined>(undefined);
 
   const [autoInsightsSamples, setAutoInsightsSamples] = useState<any[] | undefined>(undefined);
+  // Set when the upload answered before its data profile finished.
+  const [deferredProfile, setDeferredProfile] = useState<{ datasetId: string; initialCfg: any; initialChipCfg?: any } | null>(null);
   // User Insights: latest chart derived from a user prompt reply (separate
   // from the stable Auto Insights generated at upload time).
   const [userInsightsOpen, setUserInsightsOpen] = useState(false);
@@ -825,7 +820,28 @@ function AnalysisPage() {
   // Analysis output from sendMessage
   const [analysisRows, setAnalysisRows] = useState<Record<string, unknown>[] | null>(null);
   // Every analysis run's table output, kept so nothing is overwritten.
-  const [tableRuns, setTableRuns] = useState<TableRun[]>([]);
+  const [chatTableRuns, setTableRuns] = useState<TableRun[]>([]);
+  const scheduledResults = useQuery({
+    queryKey: ["scheduled-analysis-results", threadId, sessionId],
+    enabled: Boolean(threadId && sessionId),
+    queryFn: ({ signal }) => backendApi.getScheduledAnalysisResults(threadId!, sessionId!, signal),
+    refetchInterval: 15_000,
+  });
+  const tableRuns = useMemo(() => {
+    if (!scheduledResults.data?.length) return chatTableRuns;
+    const scheduledRuns = scheduledResults.data.map((run): TableRun => ({
+      id: `scheduled:${run.run_id}`,
+      sectionId: "",
+      title: "Scheduled analysis",
+      rows: run.rows,
+      prompt: run.prompt || "Scheduled analysis",
+      ranAt: run.ran_at,
+      scheduled: true,
+    }));
+    return [...chatTableRuns, ...scheduledRuns].sort(
+      (a, b) => (Date.parse(a.ranAt ?? "") || 0) - (Date.parse(b.ranAt ?? "") || 0),
+    );
+  }, [chatTableRuns, scheduledResults.data]);
   // Copied results are previews appended below the destination analysis. They
   // must not enter its result pager or replace its active charts/table.
   const [pastedAnalyses, setPastedAnalyses] = useState<PastedAnalysis[]>([]);
@@ -854,9 +870,13 @@ function AnalysisPage() {
   const [plannerGraphUrl, setPlannerGraphUrl] = useState<string | null>(null);
   const [plannerGraphLoading, setPlannerGraphLoading] = useState(false);
   const [plannerGraphError, setPlannerGraphError] = useState<string | null>(null);
+  // Agent trace (app/trace): the latest recorded turn, and whether its panel is open.
+  const [traceTurnId, setTraceTurnId] = useState<string | null>(null);
+  const [traceOpen, setTraceOpen] = useState(false);
 
   const updatePlannerGraphAvailability = (res: any) => {
     if (!res) return;
+    if (typeof res.trace_turn_id === "string" && res.trace_turn_id) setTraceTurnId(res.trace_turn_id);
     const failed = res.planner_graph_status === "failure";
     const hasGraph =
       (res.planner_graph_status === "success" && !!res.planner_graph_display_url) ||
@@ -1260,11 +1280,20 @@ function AnalysisPage() {
     setActiveAnalysisId(null);
     // Explain the data right away, built only from the upload response.
     let summaryText: string | null = null;
+    let summarySegments: ReplySegment[] | undefined;
     try {
       summaryText = buildUploadSummaryMessage(up, navState?.filename);
+      summarySegments = buildUploadSummarySegments(up) ?? undefined;
     } catch (err) {
       console.error("[auto-insight-message]", err);
     }
+    // Avaloka's first word after the auto-insights: what she saw, one question,
+    // quick replies (assistant_prompts on the upload response).
+    const uploadPrompts = promptsToMessages(
+      up,
+      `upload-${key}`,
+      new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+    );
     if (summaryText) {
       setMessages([
         {
@@ -1272,16 +1301,23 @@ function AnalysisPage() {
           role: "ai",
           content: summaryText,
           time: new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+          segments: summarySegments,
         } as any,
+        ...uploadPrompts,
       ]);
       if (freshAid && !summaryPersisted.has(freshAid)) {
         summaryPersisted.add(freshAid);
-        persistMessage({ analysis_id: freshAid, role: "assistant", content: summaryText }).catch((err) =>
+        persistMessage({
+          analysis_id: freshAid,
+          role: "assistant",
+          content: summaryText,
+          output: summarySegments ? { reply_segments: summarySegments } : undefined,
+        }).catch((err) =>
           console.warn("Failed to save upload summary message", err),
         );
       }
     } else {
-      setMessages([]);
+      setMessages(uploadPrompts);
     }
     setUserInsightsList([]);
     setUserInsightsViz(null);
@@ -1307,6 +1343,18 @@ function AnalysisPage() {
     setAutoInsightsStatus(status ?? (cfg ? "ready" : undefined));
     setAutoInsightsDatasetName(navState?.filename ?? up.dataset_id);
     setAutoInsightsSamples(populatedDataset?.samples);
+    const pendingProfileId = pendingProfileDatasetId(up);
+    setDeferredProfile(
+      pendingProfileId
+        ? {
+            datasetId: pendingProfileId,
+            initialCfg: cfg,
+            // The chip's own upload-time config: what the Auto Insights modal shows.
+            initialChipCfg: datasetChipsFromResponse(up, navState?.filename).find((c) => c.id === pendingProfileId)
+              ?.visualizationConfig,
+          }
+        : null,
+    );
     setPersistedDataset(populatedDataset);
     if (cfg && (!status || status === "ready")) {
       setAnalysisVizConfig(cfg);
@@ -1341,6 +1389,37 @@ function AnalysisPage() {
       });
     }
   }, [navState, aidFromUrl, childIdFromUrl, navigate]);
+
+  // The upload's data profile is still running: wait for it, then swap in the
+  // charts written with it unless other charts are already on screen. A
+  // failed profile is said in a toast (and in the notification bell).
+  useEffect(() => {
+    if (!deferredProfile) return;
+    const ctrl = new AbortController();
+    const { datasetId, initialCfg, initialChipCfg } = deferredProfile;
+    waitForDeferredProfile(() => backendApi.getDatasetProfile(datasetId), { signal: ctrl.signal }).then(
+      (outcome) => {
+        if (ctrl.signal.aborted) return;
+        if (outcome.kind === "failed") {
+          toast.error(outcome.message);
+        } else if (outcome.kind === "ready" && outcome.visualizationConfig) {
+          const next = outcome.visualizationConfig;
+          setAutoInsightsConfig((prev: any) => (prev === initialCfg ? next : prev));
+          setAnalysisVizConfig((prev: any) => (prev === initialCfg ? next : prev));
+          // The modal reads each dataset's chip: swap the finished profile in there too,
+          // and in the stored batch, or the next restore brings the upload-time chip back.
+          setDatasetChips((chips) => chipsWithFinishedProfile(chips, datasetId, initialChipCfg, next));
+          for (const key of [null, aidFromUrl]) {
+            const stored = readDatasetBatch(key);
+            if (!stored) continue;
+            const swapped = chipsWithFinishedProfile(stored.chips, datasetId, initialChipCfg, next);
+            if (swapped !== stored.chips) storeDatasetBatch(key, { ...stored, chips: swapped });
+          }
+        }
+      },
+    );
+    return () => ctrl.abort();
+  }, [deferredProfile]);
 
   const [addToDashboardOpen, setAddToDashboardOpen] = useState(false);
   const [dashboardChartIndex, setDashboardChartIndex] = useState(0);
@@ -1404,7 +1483,6 @@ function AnalysisPage() {
         headers: {
           Authorization: `Bearer ${token}`,
           "X-Backend-Path": `/analysis/${aid}/versions`,
-          "X-Backend-Base": BACKEND_CODE_BASE,
         },
       });
       if (!res.ok) {
@@ -1436,7 +1514,6 @@ function AnalysisPage() {
         headers: {
           Authorization: `Bearer ${token}`,
           "X-Backend-Path": `/analysis/${aid}/restore`,
-          "X-Backend-Base": BACKEND_CODE_BASE,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ prompt_ts: promptTs }),
@@ -1535,7 +1612,7 @@ function AnalysisPage() {
     try {
       const res = await fetch("/api/public/backend-proxy", {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "X-Backend-Path": path, "X-Backend-Base": BACKEND_CODE_BASE },
+        headers: { Authorization: `Bearer ${token}`, "X-Backend-Path": path },
       });
       if (res.status === 404) {
         toast.message("No code to refresh for this analysis.");
@@ -1619,7 +1696,6 @@ function AnalysisPage() {
         headers: {
           Authorization: `Bearer ${token}`,
           "X-Backend-Path": `/analysis/${aid}/save-and-execute`,
-          "X-Backend-Base": BACKEND_CODE_BASE,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ code: codeText }),
@@ -1633,12 +1709,10 @@ function AnalysisPage() {
         return;
       }
       const {
-        status,
         planner_status,
         planner_notes,
         final_code,
         corrected_code,
-        validation_passed,
         validation_feedback,
         output_json,
         output_file_data,
@@ -1657,12 +1731,18 @@ function AnalysisPage() {
         }
       }
 
-      if (status === "validation_failed" || validation_passed === false) {
+      // HTTP 200 is not success: a failed run comes back 200 with its status.
+      const outcome = saveExecuteOutcome(body);
+      if (outcome.kind === "needs_fix") {
         setValidationFeedback(typeof validation_feedback === "string" ? validation_feedback : "Validation failed.");
         if (typeof corrected_code === "string" && corrected_code) {
           setCodeText(corrected_code);
         }
         toast.error("Couldn't run — the code still needs fixing");
+        return;
+      }
+      if (outcome.kind === "failed") {
+        toast.error(outcome.message);
         return;
       }
 
@@ -1754,7 +1834,6 @@ function AnalysisPage() {
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json",
           "X-Backend-Path": path,
-          "X-Backend-Base": BACKEND_CODE_BASE,
         },
         body: JSON.stringify(body),
       });
@@ -1826,7 +1905,7 @@ function AnalysisPage() {
     setOriginalCodeText("");
     try {
       const res = await fetch("/api/public/backend-proxy", {
-        headers: { Authorization: `Bearer ${token}`, "X-Backend-Path": path, "X-Backend-Base": BACKEND_CODE_BASE },
+        headers: { Authorization: `Bearer ${token}`, "X-Backend-Path": path },
       });
       if (res.status === 404) {
         if (!opts?.silent) toast.message("No code available for this result yet.");
@@ -2195,6 +2274,11 @@ function AnalysisPage() {
               authorName: authorMeta?.name,
               authorAvatar: authorMeta?.avatar ?? null,
               isSelf,
+              segments:
+                r.role === "assistant"
+                  ? parseReplySegments((r.output as { reply_segments?: unknown } | null)?.reply_segments) ?? undefined
+                  : undefined,
+              link: r.role === "assistant" ? readSwarmLink((r.output as { swarm_link?: unknown } | null)?.swarm_link) : undefined,
             };
             if (r.role !== "user") return base;
             const next = chatRows[idx + 1];
@@ -2229,18 +2313,18 @@ function AnalysisPage() {
       });
       if (!hasChat && row) {
         let summaryText: string | null = null;
+        let summarySegments: ReplySegment[] | undefined;
         try {
-          summaryText = buildUploadSummaryMessage(
-            {
-              dataset_id: row?.dataset_id ?? null,
-              filename: row?.filename ?? null,
-              alias: row?.name ?? null,
-              schema: row?.schema ?? null,
-              samples: row?.samples ?? null,
-              visualization_config: row?.viz_config ?? null,
-            },
-            row?.filename ?? row?.name ?? undefined,
-          );
+          const summarySource = {
+            dataset_id: row?.dataset_id ?? null,
+            filename: row?.filename ?? null,
+            alias: row?.name ?? null,
+            schema: row?.schema ?? null,
+            samples: row?.samples ?? null,
+            visualization_config: row?.viz_config ?? null,
+          };
+          summaryText = buildUploadSummaryMessage(summarySource, row?.filename ?? row?.name ?? undefined);
+          summarySegments = buildUploadSummarySegments(summarySource) ?? undefined;
         } catch (err) {
           console.error("[auto-insight-message]", err);
         }
@@ -2251,11 +2335,17 @@ function AnalysisPage() {
               role: "ai",
               content: summaryText,
               time: new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+              segments: summarySegments,
             } as any,
           ]);
           if (!summaryPersisted.has(targetAnalysisId)) {
             summaryPersisted.add(targetAnalysisId);
-            persistMessage({ analysis_id: targetAnalysisId, role: "assistant", content: summaryText }).catch((err) =>
+            persistMessage({
+              analysis_id: targetAnalysisId,
+              role: "assistant",
+              content: summaryText,
+              output: summarySegments ? { reply_segments: summarySegments } : undefined,
+            }).catch((err) =>
               console.warn("Failed to save upload summary message", err),
             );
           }
@@ -2264,10 +2354,19 @@ function AnalysisPage() {
 
       const hydratedRuns = extractTableRunsFromMessages(rows, hydrateDefaultSectionId);
       setTableRuns(hydratedRuns);
-      setSelectedRunId(hydratedRuns.length ? hydratedRuns[hydratedRuns.length - 1]!.id : null);
+      setSelectedRunId(null);
       setPastedAnalyses(extractPastedAnalysesFromMessages(rows, hydrateDefaultSectionId));
 
-      const lastOutput = [...rows].reverse().find((r) => r.role === "assistant" && r.output != null);
+      // A text-only reply stores just its reply_segments (and any swarm_link); it carries no result,
+      // so it must not hide the last turn that did.
+      const lastOutput = [...rows]
+        .reverse()
+        .find(
+          (r) =>
+            r.role === "assistant" &&
+            r.output != null &&
+            !(typeof r.output === "object" && Object.keys(r.output).every((k) => k === "reply_segments" || k === "swarm_link")),
+        );
       let lastMessageViz: unknown = null;
       if (lastOutput?.output) {
         const out = lastOutput.output as { output_json?: unknown[]; viz_config?: unknown };
@@ -2734,7 +2833,7 @@ function AnalysisPage() {
     const tabId = resolvedTabId || activeTabId;
     const inTab = (sid: string) => sid === currentMainSectionId || (!!tabId && sid.startsWith(`${tabId}-`));
     const runsInTab = tableRuns.filter((r) => inTab(r.sectionId));
-    const sourceRuns = runsInTab.length ? runsInTab : [selectedRun];
+    const sourceRuns = !selectedRun.scheduled && runsInTab.length ? runsInTab : [selectedRun];
 
     const toClipRun = (r: TableRun): AnalysisClipRun => ({
       id: r.id,
@@ -2906,8 +3005,7 @@ function AnalysisPage() {
   const columnProfiles: ColumnProfile[] = Array.isArray(autoInsightsConfig?.column_stats)
     ? autoInsightsConfig.column_stats
     : [];
-  // Data sample and chat analysis results are separate views: the sample is
-  // always the uploaded dataset's rows; results come from tableRuns only.
+  // The uploaded dataset supplies the sample. Chat and scheduled runs supply results.
   const selectedRunTables = selectedRun ? tablesForRun(selectedRun) : [];
   const safeResultTableIndex = Math.min(resultTableIndex, Math.max(selectedRunTables.length - 1, 0));
   const selectedResultRows: Record<string, unknown>[] = selectedRunTables[safeResultTableIndex]?.rows ?? [];
@@ -2953,7 +3051,7 @@ function AnalysisPage() {
 
   const renderResultToolbar = () => (
     <TooltipProvider delayDuration={100}>
-      <div className="mt-4 flex items-center gap-4 text-fg-quaternary">
+      <div className="mt-4 flex flex-wrap items-center gap-4 text-fg-quaternary">
         {[
           ...(resolvedProjectId ? [{ label: "Add to dashboard", Icon: ClipboardPlus }] : []),
           { label: "Copy", Icon: Copy01 },
@@ -2963,7 +3061,7 @@ function AnalysisPage() {
           { label: "Open code", Icon: CodeSnippet02 },
           { label: "Good Response", Icon: ThumbsUp },
           { label: "Bad Response", Icon: ThumbsDown },
-        ].map(({ label, Icon }) => {
+        ].filter(({ label }) => !selectedRun?.scheduled || label === "Copy").map(({ label, Icon }) => {
           const isComment = label === "Add to Comment";
           const isThumbUp = label === "Good Response";
           const isThumbDown = label === "Bad Response";
@@ -3501,10 +3599,11 @@ function AnalysisPage() {
       ? extractTabularContent(lastAssistant.content as string)
       : { text: "", tables: [] as ParsedTable[] };
 
+    const bgId = `bg-${Date.now()}`;
     setMessages((curr) => [
       ...curr.filter((m) => !m.thinking),
       {
-        id: `bg-${Date.now()}`,
+        id: bgId,
         role: "ai",
         content: extracted.text || ANALYSIS_COMPLETE_MESSAGE,
         time: nowTime,
@@ -3512,6 +3611,7 @@ function AnalysisPage() {
         verification: verifierNotice(res),
         answeredBy: answeredBy(res),
       },
+      ...promptsToMessages(res, bgId, nowTime),
     ]);
     appendJobNotes((res as { job_notes?: JobNoteBatch[] | null }).job_notes);
 
@@ -3802,8 +3902,12 @@ function AnalysisPage() {
       // The verifier's findings ride on the reply they are about.
       const verification = verifierNotice(res);
       const answered = answeredBy(res);
+      // Which sentences of the reply a model wrote (2.0): reply_segments on the
+      // assistant message. The string already carries the suffix after each;
+      // the segments let the bubble mark them instead.
+      const replySegments = parseReplySegments(lastAssistant?.reply_segments) ?? undefined;
       const assistantMsgs: ChatMessage[] = lastAssistantText
-        ? [{ id: `${placeholderId}-a0`, role: "ai" as const, content: lastAssistantText, time: nowTime(), verification }]
+        ? [{ id: `${placeholderId}-a0`, role: "ai" as const, segments: replySegments, content: lastAssistantText, time: nowTime(), verification }]
         : hasExecutionResult(res) || lastAssistant || extractedTables.length
           ? [
               {
@@ -3884,9 +3988,13 @@ function AnalysisPage() {
         });
       }
 
+      // Avaloka talks through the steps this turn took (assistant_prompts):
+      // one bubble per step, each with its question and quick replies.
+      const stepPrompts = promptsToMessages(res, placeholderId, nowTime(), lastAssistant?.content as string | undefined);
       setMessages((curr) => {
         const without = curr.filter((m) => m.id !== placeholderId);
-        if (assistantMsgs.length) return [...without, ...assistantMsgs];
+        if (assistantMsgs.length) return [...without, ...assistantMsgs, ...stepPrompts];
+        if (stepPrompts.length) return [...without, ...stepPrompts];
         return [
           ...without,
           {
@@ -3976,12 +4084,15 @@ function AnalysisPage() {
             : undefined;
 
         if (assistantMsgs.length) {
+          // The prompts are not saved, so the swarm-page button goes with the reply.
+          const swarmLink = swarmLinkOf(stepPrompts);
           for (const am of assistantMsgs) {
+            const saved = am.segments ? { ...(output ?? {}), reply_segments: am.segments } : output;
             persistMessage({
               analysis_id: aid,
               role: "assistant",
               content: am.content,
-              output,
+              output: swarmLink && am === assistantMsgs[assistantMsgs.length - 1] ? { ...(saved ?? {}), swarm_link: swarmLink } : saved,
             }).catch((err) => console.warn("Failed to save assistant message", err));
           }
         } else {
@@ -3996,8 +4107,7 @@ function AnalysisPage() {
         // Analysis-completed notification intentionally removed — no popup.
       }
 
-      // Skip all output rendering for scheduled tasks — those live on the
-      // Scheduled Analysis page and must never mix into normal results.
+      // This reply acknowledges the schedule. Its output arrives through run history.
       if (!isScheduledResponse) {
         // Shared id so the chart entry and the table run refer to the same run.
         const runId = `chat-${Date.now()}`;
@@ -4393,12 +4503,7 @@ function AnalysisPage() {
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             {(() => {
-              const allChips = datasetChips.length
-                ? datasetChips
-                : isPersistedAnalysis
-                  ? []
-                  : [{ id: "ds1", name: "Data Set 1" } as DatasetChip];
-              const { shown, hidden } = visibleChips(allChips, chipsExpanded);
+              const { shown, hidden } = visibleChips(datasetChips, chipsExpanded);
               return (
                 <>
                   {shown.map((d) => {
@@ -4457,7 +4562,7 @@ function AnalysisPage() {
                     >
                       +{hidden} more
                     </button>
-                  ) : chipsExpanded && allChips.length > 4 ? (
+                  ) : chipsExpanded && datasetChips.length > 4 ? (
                     <button
                       type="button"
                       onClick={() => setChipsExpanded(false)}
@@ -4982,6 +5087,17 @@ function AnalysisPage() {
                                       {plannerGraphLoading ? "Loading…" : "Planner Graph"}
                                     </button>
                                   ) : null}
+                                  {threadId ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => setTraceOpen((open) => !open)}
+                                      aria-expanded={traceOpen}
+                                      aria-controls="agent-trace-panel"
+                                      className="inline-flex items-center gap-1.5 rounded-lg border border-secondary bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary shadow-xs hover:bg-primary_hover"
+                                    >
+                                      {traceOpen ? "Hide agent trace" : "Agent trace"}
+                                    </button>
+                                  ) : null}
                                   {plannerGraphError ? (
                                     <span className="text-xs text-error-primary">{plannerGraphError}</span>
                                   ) : null}
@@ -4990,8 +5106,29 @@ function AnalysisPage() {
 
                               <div
                                 className="data-workspace-content"
-                                data-table-view={view === "sample" || view === "results"}
+                                data-table-view={view === "sample"}
+                                data-results-view={view === "results"}
                               >
+                                {traceOpen && threadId ? (
+                                  <div
+                                    id="agent-trace-panel"
+                                    className="mb-4 rounded-xl border border-secondary bg-primary p-4 shadow-xs"
+                                  >
+                                    <div className="mb-3 flex items-center justify-between gap-2">
+                                      <h3 className="text-sm font-semibold text-primary">Agent trace</h3>
+                                      <a
+                                        href={`/agent-trace?thread=${encodeURIComponent(threadId)}${
+                                          traceTurnId ? `&turn=${encodeURIComponent(traceTurnId)}` : ""
+                                        }${analysisId ?? aidFromUrl ? `&aid=${encodeURIComponent(String(analysisId ?? aidFromUrl))}` : ""}`}
+                                        className="text-xs font-semibold text-brand-secondary hover:text-brand-secondary_hover"
+                                      >
+                                        Open full page
+                                      </a>
+                                    </div>
+                                    <AgentTracePanel threadId={threadId} turnId={traceTurnId} refreshKey={traceTurnId} compact />
+                                  </div>
+                                ) : null}
+
                                 {view === "preview" ? (
                                   <>
                                     <p className="mb-2 text-xs text-tertiary">
@@ -5136,7 +5273,7 @@ function AnalysisPage() {
                                     />
                                   </div>
                                 ) : (
-                                  <div>
+                                  <div className="flex min-h-72 min-w-0 flex-1 flex-col">
                                     <AnalysisResultsView
                                       runs={tableRuns}
                                       index={clampAnalysisIndex(selectedRunIndex, tableRuns.length)}
@@ -5827,7 +5964,7 @@ function InlineCodeEditor({
       {validationFeedback && (
         <div className="flex items-start justify-between gap-3 border-b border-[#fecdca] bg-[#fef3f2] px-4 py-2 text-[12px] text-[#b42318]">
           <pre className="whitespace-pre-wrap break-words font-mono text-[12px] leading-relaxed">
-            {validationFeedback}
+            {userFacingError(validationFeedback, "Your code couldn't be checked, so it was not run.")}
           </pre>
           {onDismissValidation && (
             <button
@@ -6523,6 +6660,7 @@ function ChatComposer({
 function MessageRow({
   message,
   onReply,
+  onQuickReply,
   onSectionSelect,
   activeSectionId,
   onRefresh,
@@ -6538,6 +6676,8 @@ function MessageRow({
   /** User's own messages: Save in the inline editor re-sends the edited text. */
   onEditResend?: (text: string) => void;
   onReply?: () => void;
+  /** A quick-reply button: sends its text as the user's next message. */
+  onQuickReply?: (text: string) => void;
   onSectionSelect?: (sectionId: string) => void;
   activeSectionId?: string;
   onRefresh?: () => void;
@@ -6674,18 +6814,41 @@ function MessageRow({
                   const parts = splitAtKeyFindings(message.content);
                   return (
                     <>
-                      {parts.before.trim() ? <MarkdownContent content={parts.before} /> : null}
+                      {parts.before.trim() ? <MarkdownContent content={rayJobMarkdown(parts.before)} prepare={stripTabularContent} renderLink={renderReplyLink} /> : null}
                       {keyFindings}
-                      {parts.after.trim() ? <MarkdownContent content={parts.after} /> : null}
+                      {parts.after.trim() ? <MarkdownContent content={rayJobMarkdown(parts.after)} prepare={stripTabularContent} renderLink={renderReplyLink} /> : null}
                     </>
                   );
                 })()
               ) : (
-                <MarkdownContent content={message.content} />
+                // Ray job ids (dta-…) in a reply link to the Ray dashboard, as on 1.6.
+                <MarkdownContent content={rayJobMarkdown(message.content)} segments={message.segments} prepare={(md) => rayJobMarkdown(stripTabularContent(md))} renderLink={renderReplyLink} />
               )}
+              {message.link ? (
+                <a
+                  href={message.link.href}
+                  className="mt-1.5 inline-block text-xs font-semibold text-brand-secondary hover:text-brand-secondary_hover"
+                >
+                  {message.link.label}
+                </a>
+              ) : null}
             </div>
             {message.verification && <VerifierNoticeBlock notice={message.verification} />}
             {message.answeredBy && <AnsweredByNote answeredBy={message.answeredBy} />}
+            {message.quickReplies?.length ? (
+              <div className="mt-2 flex flex-wrap gap-1.5" data-testid="quick-replies">
+                {message.quickReplies.map((reply) => (
+                  <button
+                    key={`${message.id}-${reply.label}`}
+                    type="button"
+                    onClick={() => onQuickReply?.(reply.send)}
+                    className="rounded-full border border-secondary bg-primary px-2.5 py-1 text-xs font-semibold text-primary shadow-xs hover:border-[#b2ddff] hover:bg-primary_hover"
+                  >
+                    {reply.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <div className="mt-2 flex items-center gap-3 text-fg-quaternary">
               <button
                 aria-label="Refresh"
@@ -6814,26 +6977,6 @@ function MessageRow({
   );
 }
 
-function MarkdownContent({ content }: { content: string }) {
-  return (
-    <div className="prose-sm max-w-none break-words text-sm leading-relaxed [&_a]:text-[#1565ef] [&_a]:underline [&_code]:rounded [&_code]:bg-secondary/60 [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[12px] [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:bg-[#0f172a] [&_pre]:p-3 [&_pre]:text-[12px] [&_pre]:text-white [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_pre_code]:text-white [&_h1]:mt-2 [&_h1]:mb-1 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:mt-2 [&_h2]:mb-1 [&_h2]:text-sm [&_h2]:font-semibold [&_h3]:mt-2 [&_h3]:mb-1 [&_h3]:text-sm [&_h3]:font-semibold [&_p]:my-1 [&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-0.5 [&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:border-secondary [&_blockquote]:pl-3 [&_blockquote]:text-secondary [&_table]:my-2 [&_table]:w-full [&_table]:border-collapse [&_th]:border [&_th]:border-secondary [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_td]:border [&_td]:border-secondary [&_td]:px-2 [&_td]:py-1 [&_hr]:my-2 [&_hr]:border-secondary [&_strong]:font-semibold">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          a: ({ children, href }) =>
-            rayJobIdFromHref(href) ? (
-              <RayJobLink jobId={rayJobIdFromHref(href) ?? ""}>{children}</RayJobLink>
-            ) : (
-              <a href={href}>{children}</a>
-            ),
-        }}
-      >
-        {rayJobMarkdown(content)}
-      </ReactMarkdown>
-    </div>
-  );
-}
-
 
 function workspaceChartCardKey(keyPrefix: string, slide: Slide, index: number) {
   return `${keyPrefix}::${slideFingerprint(slide)}::${index}`;
@@ -6846,6 +6989,7 @@ function WorkspaceChartCards({
   onDismiss,
   activeRunId,
   onRunChange,
+  showNeighbors = true,
 }: {
   slides: RunSlide[];
   keyPrefix: string;
@@ -6853,6 +6997,7 @@ function WorkspaceChartCards({
   onDismiss?: (cardKey: string) => void;
   activeRunId?: string | null;
   onRunChange?: (runId: string) => void;
+  showNeighbors?: boolean;
 }) {
   const visible = useMemo(
     () =>
@@ -6867,7 +7012,7 @@ function WorkspaceChartCards({
     [slides, keyPrefix, dismissedKeys],
   );
   if (!visible.length) return null;
-  return <ChartCarousel items={visible} onDismiss={onDismiss} activeRunId={activeRunId} onRunChange={onRunChange} />;
+  return <ChartCarousel items={visible} onDismiss={onDismiss} activeRunId={activeRunId} onRunChange={onRunChange} showNeighbors={showNeighbors} />;
 }
 
 function CollapsibleInsights({
@@ -7673,12 +7818,12 @@ function PastedAnalysisSection({ runs, slides, insights, index }: PastedAnalysis
               <>
                 {insights.summaries.map((summary, i) => (
                   <li key={`${run.id}-summary-${i}`}>
-                    <InlineMarkdown content={summary} />
+                    <InsightLine text={summary} segments={(insights as { segments?: Record<string, ReplySegment[]> }).segments?.[summary]} />
                   </li>
                 ))}
                 {insights.insights.map((insight, i) => (
                   <li key={`${run.id}-insight-${i}`}>
-                    <InlineMarkdown content={insight} />
+                    <InsightLine text={insight} segments={(insights as { segments?: Record<string, ReplySegment[]> }).segments?.[insight]} />
                   </li>
                 ))}
               </>

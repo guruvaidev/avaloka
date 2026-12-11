@@ -32,9 +32,10 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 
 {{/* Secret values that have shipped in this repository (chart defaults, .env.example
 placeholders). A generated secret equal to one of them is replaced, as
-app/core/provisioning.py PUBLISHED_VALUES does. Comma-separated, lower case. */}}
+app/core/provisioning.py PUBLISHED_VALUES does. Comma-separated, lower case.
+password1234 is the admin password MLflow's basic_auth.ini shipped before 3.17. */}}
 {{- define "avaloka.publishedSecretValues" -}}
-avaloka-local-dev-encryption-key,<generate-with-openssl-rand-hex-32>,<generate-and-store-a-strong-random-secret>,changeme,change-me,secret,test,dev,development
+avaloka-local-dev-encryption-key,<generate-with-openssl-rand-hex-32>,<generate-and-store-a-strong-random-secret>,changeme,change-me,secret,test,dev,development,password,password1234
 {{- end -}}
 
 {{/* True ("true") when the value given for a generated secret is a published one. */}}
@@ -90,6 +91,36 @@ openrouter
 {{- end -}}
 {{- end -}}
 
+{{/* Namespace of the shared RayCluster/RayService (config.mtaRayNamespace, else
+the release namespace). */}}
+{{- define "avaloka.rayNamespace" -}}
+{{- .Values.config.mtaRayNamespace | default .Release.Namespace -}}
+{{- end -}}
+
+{{/* Secret the Ray pods and the KubeRay operator read the Ray auth token from
+(key auth_token, the key KubeRay's authOptions.secretName expects). The raw
+manifests in deploy/helm/ray name it literally: avaloka-ray-auth. */}}
+{{- define "avaloka.rayAuthSecretName" -}}
+{{- printf "%s-ray-auth" (include "avaloka.fullname" .) -}}
+{{- end -}}
+
+{{/* NetworkPolicy peer for the KubeRay operator pod, which reads job and Serve
+status from Ray dashboards. ray.networkPolicy.operatorNamespace narrows it to
+one namespace; empty admits the operator pod in any namespace (ray_manager
+installs it in the release namespace, k8s_invoker in kuberay-operator). */}}
+{{- define "avaloka.kuberayOperatorPeer" -}}
+- namespaceSelector:
+    {{- with (dig "networkPolicy" "operatorNamespace" "" (.Values.ray | default dict)) }}
+    matchLabels:
+      kubernetes.io/metadata.name: {{ . | quote }}
+    {{- else }}
+    matchLabels: {}
+    {{- end }}
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kuberay-operator
+{{- end -}}
+
 {{/* Effective Ray address based on connect-vs-provision toggle. */}}
 {{- define "avaloka.rayAddress" -}}
 {{- if .Values.ray.connectExisting -}}
@@ -118,11 +149,32 @@ openrouter
 {{- end -}}
 
 {{/* Postgres URL: chart-managed service when enabled, else external URL. */}}
+{{- define "avaloka.pgvectorUrl" -}}
+{{- $pg := .Values.memory.pgvector -}}
+{{- printf "postgresql://%s:%s@%s-pgvector:%v/%s" $pg.user $pg.password (include "avaloka.fullname" .) $pg.port $pg.database -}}
+{{- end -}}
+
 {{- define "avaloka.postgresUrl" -}}
 {{- if .Values.postgres.enabled -}}
 {{- printf "postgresql://%s:%s@%s-postgres:%v/%s" .Values.postgres.user .Values.postgres.password (include "avaloka.fullname" .) .Values.postgres.port .Values.postgres.database -}}
 {{- else -}}
 {{- .Values.postgres.externalUrl -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Is Layer 4 on pgvector with the chart's own pgvector Postgres? (memory.l4Backend
+is "pgvector", memory.pgvector.deploy is not false and no externalUrl.) Renders
+"true" or nothing. Fails, with the fix, when the stored values predate the block
+(--reuse-values from an older chart).
+*/}}
+{{- define "avaloka.pgvectorDeployed" -}}
+{{- $pg := (.Values.memory).pgvector | default dict -}}
+{{- if and (eq ((.Values.memory).l4Backend | default "none") "pgvector") (not (dig "externalUrl" "" $pg)) (dig "deploy" true $pg) -}}
+{{- if not (dig "image" "" $pg) -}}
+{{- fail "memory.l4Backend=pgvector but the values hold no memory.pgvector block (or no image in it) (an install upgraded with --reuse-values from an older chart). Use --reset-then-reuse-values (it merges this chart's defaults), or set memory.pgvector.externalUrl for a database you run." -}}
+{{- end -}}
+true
 {{- end -}}
 {{- end -}}
 
@@ -202,12 +254,11 @@ openrouter
 {{- end -}}
 {{- end -}}
 
+{{/* The UI server's MCP query service (the browser only names it; the address
+     stays server side). Defaults to the one the API calls, so the connections
+     health check asks the server that queries actually use. */}}
 {{- define "avaloka.webuiMcpToolBase" -}}
-{{- if .Values.webui.mcp.toolBase -}}
 {{- .Values.webui.mcp.toolBase -}}
-{{- else -}}
-{{- "" -}}
-{{- end -}}
 {{- end -}}
 
 {{/* ---------------------------------------------------------------------------
@@ -279,16 +330,6 @@ openrouter
 {{- printf "http://%s-seaweedfs:%v" (include "avaloka.fullname" .) .Values.seaweedfs.port -}}
 {{- else if eq $name "minio" -}}
 {{- printf "http://%s-minio:%v" (include "avaloka.fullname" .) .Values.minio.port -}}
-{{- end -}}
-{{- end -}}
-
-{{/* host:port form of the above, for consumers that want no scheme (Milvus). */}}
-{{- define "avaloka.objectStoreAddress" -}}
-{{- $name := include "avaloka.objectStoreName" . -}}
-{{- if eq $name "seaweedfs" -}}
-{{- printf "%s-seaweedfs:%v" (include "avaloka.fullname" .) .Values.seaweedfs.port -}}
-{{- else if eq $name "minio" -}}
-{{- printf "%s-minio:%v" (include "avaloka.fullname" .) .Values.minio.port -}}
 {{- end -}}
 {{- end -}}
 
@@ -491,14 +532,29 @@ openrouter
 {{- $backends | toJson -}}
 {{- end -}}
 
-{{/* LangGraph API URL: chart-managed service when enabled, else external/static URL. */}}
+{{/* LangGraph API URL: chart-managed service when enabled, else external/static URL,
+     else empty: the API keeps the thread registry itself. The old default,
+     localhost:2024, never had a listener in the API pod, so a release that
+     stored it (--reuse-values) gets the in-API registry too. */}}
 {{- define "avaloka.langgraphUrl" -}}
 {{- if .Values.langgraph.enabled -}}
 {{- printf "http://%s-langgraph:%v" (include "avaloka.fullname" .) .Values.langgraph.port -}}
 {{- else if .Values.langgraph.externalUrl -}}
 {{- .Values.langgraph.externalUrl -}}
-{{- else -}}
+{{- else if ne (.Values.config.langgraphApiUrl | default "") "http://localhost:2024/" -}}
 {{- .Values.config.langgraphApiUrl -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The Avaloka Ray image. ray.image wins; else the avaloka-ray beside
+     image.repository (named avaloka-api, or avaloka as deploy/cloudbuild.yaml
+     pushes it) at image.tag, so a registry override moves it too. Empty when
+     neither says: the app then uses avaloka-ray:latest. */}}
+{{- define "avaloka.rayImage" -}}
+{{- if (.Values.ray).image -}}
+{{- .Values.ray.image -}}
+{{- else if regexMatch "(^|/)avaloka(-api)?$" .Values.image.repository -}}
+{{- printf "%s:%v" (regexReplaceAll "avaloka(-api)?$" .Values.image.repository "avaloka-ray") (.Values.image.tag | default "latest") -}}
 {{- end -}}
 {{- end -}}
 
@@ -557,6 +613,16 @@ storage.className commentary in values.yaml, which already states this correctly
 {{- $persistence.accessMode | default (.ctx.Values.storage).accessMode | default "ReadWriteOnce" -}}
 {{- end -}}
 
+
+{{/*
+Namespace the data transfer agent's KubeRay RayJobs and their per-job
+credential Secrets go in: config.dtaJobNamespace, else "<release>-dta-jobs".
+A dedicated namespace, so the app's Secret verbs there reach no other Secret.
+*/}}
+{{- define "avaloka.dtaJobNamespace" -}}
+{{- default (printf "%s-dta-jobs" .Release.Name) .Values.config.dtaJobNamespace -}}
+{{- end -}}
+
 {{/*
 Comma-separated admin addresses from admin.emails (a list, or a comma-separated
 string). Empty when unset: no account is an admin, and nothing falls back to a
@@ -578,4 +644,93 @@ built-in address. Consumers normalise case and whitespace.
 {{- end -}}
 {{- end -}}
 {{- join "," $out -}}
+{{- end -}}
+
+{{/*
+The LangGraph server's image. It is the API image's build plus langgraph-cli
+(requirements-langgraph-server.txt), published as avaloka-langgraph next to
+avaloka-api; the API image no longer carries the CLI, because the
+langgraph-api it brings caps cryptography below its fixes.
+Unset, the repository is image.repository with avaloka-api replaced by
+avaloka-langgraph (so every overlay that points image.repository at a registry
+gets the matching server image there) and the tag is image.tag. A repository
+that does not name avaloka-api cannot be derived: rendering fails instead of
+starting `langgraph dev` from an image that has no langgraph command.
+*/}}
+{{- define "avaloka.langgraphImage" -}}
+{{- /* dig: an install made before langgraph.image existed must still upgrade with --reuse-values */ -}}
+{{- $lgImage := dig "image" dict (.Values.langgraph | default dict) -}}
+{{- $repo := dig "repository" "" $lgImage -}}
+{{- if not $repo -}}
+{{- if not (contains "avaloka-api" .Values.image.repository) -}}
+{{- fail (printf "langgraph.image.repository must be set: image.repository %q does not name avaloka-api, so the LangGraph server image (avaloka-langgraph) cannot be derived from it" .Values.image.repository) -}}
+{{- end -}}
+{{- $repo = replace "avaloka-api" "avaloka-langgraph" .Values.image.repository -}}
+{{- end -}}
+{{- printf "%s:%s" $repo (default .Values.image.tag (dig "tag" "" $lgImage) | toString) -}}
+{{- end -}}
+
+{{/*
+ray.auth, ray.networkPolicy, mlflow.auth and mlflow.networkPolicy with their
+values.yaml defaults. `helm upgrade --reuse-values` of an install made before
+these keys existed hands the templates the old values only; walking into a
+missing map (`.Values.ray.auth.enabled`) is a nil-pointer error that aborts the
+whole upgrade (tests/contract/test_chart_reuse_values.py). Each prints "true"
+or nothing, for `if`.
+*/}}
+{{- define "avaloka.rayAuthEnabled" -}}
+{{- if dig "auth" "enabled" true (.Values.ray | default dict) }}true{{- end -}}
+{{- end }}
+{{- define "avaloka.rayNetworkPolicyEnabled" -}}
+{{- if dig "networkPolicy" "enabled" true (.Values.ray | default dict) }}true{{- end -}}
+{{- end }}
+{{- define "avaloka.mlflowAuthEnabled" -}}
+{{- if dig "auth" "enabled" true (.Values.mlflow | default dict) }}true{{- end -}}
+{{- end }}
+{{- define "avaloka.mlflowNetworkPolicyEnabled" -}}
+{{- if dig "networkPolicy" "enabled" true (.Values.mlflow | default dict) }}true{{- end -}}
+{{- end }}
+
+{{/*
+Third-party usage beacons off (app/core/thirdparty_optout.py says what each
+one silences: daft -> scarf.sh and osstelemetry.io, mlflow, onnxruntime,
+chroma, HF hub, dvc, Ray usage stats, streamlit, langgraph-cli and its PyPI
+version check). The images bake the same values; this covers an image built
+elsewhere. One list for the ConfigMap and for the pods that read none
+(tests/contract/test_thirdparty_telemetry_optout.py holds every container to it).
+*/}}
+{{- define "avaloka.thirdPartyOptout" -}}
+{{- $defaults := dict "DO_NOT_TRACK" "true" "SCARF_NO_ANALYTICS" "true" "ORT_DISABLE_TELEMETRY" "1" "ANONYMIZED_TELEMETRY" "False" "MLFLOW_DISABLE_TELEMETRY" "true" "HF_HUB_DISABLE_TELEMETRY" "1" "DVC_NO_ANALYTICS" "1" "RAY_USAGE_STATS_ENABLED" "0" "RAY_USAGE_STATS_REPORT_URL" "http://127.0.0.1:9/" "STREAMLIT_BROWSER_GATHER_USAGE_STATS" "false" "LANGGRAPH_CLI_NO_ANALYTICS" "1" "LANGGRAPH_NO_VERSION_CHECK" "true" -}}
+{{- range $name, $value := mergeOverwrite $defaults (deepCopy (.Values.thirdPartyTelemetryEnv | default dict)) }}
+{{ $name }}: {{ $value | toString | quote }}
+{{- end }}
+{{- end -}}
+
+{{/* The same list as container env entries, for a container that reads no ConfigMap. */}}
+{{- define "avaloka.thirdPartyOptoutEnv" -}}
+{{- range $name, $value := (include "avaloka.thirdPartyOptout" . | fromYaml) }}
+- name: {{ $name }}
+  value: {{ $value | quote }}
+{{- end }}
+{{- end -}}
+
+{{/*
+LangSmith tracing, off unless config.langsmithTracing is true. The LangGraph
+server turns tracing on for any non-empty LANGSMITH_API_KEY unless
+LANGSMITH_TRACING=false, so a stray key must not be enough. Both spellings are
+set because the LangChain client reads either. One list for the ConfigMap and
+for the pods that do not load it.
+*/}}
+{{- define "avaloka.tracing" -}}
+{{- $on := (.Values.config.langsmithTracing | default false) | toString | eq "true" -}}
+LANGSMITH_TRACING: {{ $on | toString | quote }}
+LANGCHAIN_TRACING_V2: {{ $on | toString | quote }}
+{{- end -}}
+
+{{/* The same pair as container env entries, for a container that reads no ConfigMap. */}}
+{{- define "avaloka.tracingEnv" -}}
+{{- range $name, $value := (include "avaloka.tracing" . | fromYaml) }}
+- name: {{ $name }}
+  value: {{ $value | quote }}
+{{- end }}
 {{- end -}}

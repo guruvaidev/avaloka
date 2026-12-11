@@ -1,0 +1,29 @@
+# The LangGraph server (`langgraph dev`) that serves langgraph.json's graph and
+# the thread registry the API calls at LANGGRAPH_API_URL.
+#
+# Only the LangGraph server's image installs this file (avaloka-langgraph:
+# deploy/docker/Dockerfile.api built with REQUIREMENTS=requirements-langgraph-server.txt;
+# deploy/avaloka/charts/avaloka-backend/docker/Dockerfile.langgraph). The API
+# image installs requirements.txt alone.
+#
+# Why a separate file: langgraph-cli[inmem] installs langgraph-api, a server the
+# API process does not run. While langgraph was 0.6 it also capped the sdk <0.3,
+# which admitted only langgraph-api 0.5.x and its cryptography<45 cap; the split
+# kept that cap off the API image. With langgraph 1.x the resolver reaches
+# langgraph-api 0.15+, which requires cryptography>=50, so both images now share
+# the floor and the split is only about not shipping a server the API does not
+# need.
+#
+# langgraph-cli stays on 0.4: there is no 0.5 line, and 0.4.44 is the first
+# release whose [inmem] extra admits every langgraph-api <1.0. langgraph-api is
+# floored at 0.15.0 for its own advisories (GHSA-2c9q-c2q9-qgqv relative webhook
+# SSRF and GHSA-jfj5-wrj9-63x4 assistant authorization at 0.10.0;
+# GHSA-4hm6-w6qq-w73v custom-auth Store scoping at 0.15.0) and capped <0.18
+# because 0.18 requires mcp>=2.3, and the MCP server is written against mcp 1.x.
+#
+# For local development, install this file instead of requirements.txt when
+# you also run `langgraph dev`.
+-r requirements.txt
+langgraph-cli>=0.4.44,<0.5 ; python_version < "3.11"
+langgraph-cli[inmem]>=0.4.44,<0.5 ; python_version >= "3.11"
+langgraph-api>=0.15.0,<0.18 ; python_version >= "3.11"

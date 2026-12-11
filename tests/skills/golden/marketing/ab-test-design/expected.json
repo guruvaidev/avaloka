@@ -1,0 +1,20 @@
+{
+ "reference": {
+  "alpha": 0.05,
+  "baseline_rate": 0.0496,
+  "mde_abs": 0.005,
+  "n_per_arm": 31015,
+  "one_sided": false,
+  "power": 0.8,
+  "weekly_traffic": 19957,
+  "weeks": 4
+ },
+ "seed": 20261129,
+ "skill": "marketing/ab-test-design",
+ "truth": {
+  "baseline_rate": 0.05,
+  "mde_abs": 0.005,
+  "n_per_arm": 31234,
+  "weeks": 4
+ }
+}

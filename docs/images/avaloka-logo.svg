@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  PLACEHOLDER, not the Avaloka logo.
+  To swap in the real logo, replace this one file and keep its name
+  (docs/images/avaloka-logo.svg). README.md shows it 360 px wide.
+  Then update the alt text of the image in README.md.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="110" viewBox="0 0 360 110" role="img" aria-label="Logo placeholder">
+  <rect x="2" y="2" width="356" height="106" rx="14" fill="#f6f8fa" stroke="#57606a" stroke-width="3" stroke-dasharray="10 7"/>
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="middle">
+    <text x="180" y="52" font-size="26" font-weight="700" letter-spacing="2" fill="#24292f">LOGO PLACEHOLDER</text>
+    <text x="180" y="82" font-size="16" fill="#57606a">the Avaloka logo goes here</text>
+  </g>
+</svg>

@@ -87,6 +87,40 @@ def test_task_list_reports_the_real_last_run_once_it_ran(client: TestClient, wir
     assert task["last_run_at"] == RAN_AT.isoformat()
 
 
+def test_scheduled_analysis_results_are_scoped_and_only_include_successful_tables(
+    client: TestClient, wired, monkeypatch
+):
+    state, headers = wired
+    entry_state = state["entry"].args[0]
+    entry_state["thread_id"] = "analysis-thread"
+    entry_state["messages"] = [
+        {"role": "user", "content": "Count trips\n[Analysis context] Internal dataset details"}
+    ]
+    rows = [{"trips": 42}]
+
+    async def load_runs(_task_id):
+        return [
+            {"run_id": "failed", "status": "failure", "result": {"output_json": rows}},
+            {"run_id": "empty", "status": "success", "result": {"output_json": []}},
+            {
+                "run_id": "finished",
+                "status": "success",
+                "finished_at": RAN_AT.isoformat(),
+                "result": {"output_json": rows},
+            },
+        ]
+
+    monkeypatch.setattr(server, "_load_scheduled_runs", load_runs)
+    response = client.get("/tasks/results?thread_id=analysis-thread", headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json() == [
+        {"run_id": "finished", "prompt": "Count trips", "ran_at": RAN_AT.isoformat(), "rows": rows}
+    ]
+    assert client.get("/tasks/results?thread_id=another-thread", headers=headers).json() == []
+    entry_state["user_id"] = "another-user"
+    assert client.get("/tasks/results?thread_id=analysis-thread", headers=headers).json() == []
+
+
 def test_task_info_reports_no_last_run_for_a_never_run_task(client: TestClient, wired):
     _state, headers = wired
     resp = client.get("/tasks/t1/info", headers=headers)

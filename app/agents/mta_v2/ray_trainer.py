@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 from app.agents.mta_v2.gcp.get_k8s_api import get_k8s_api
 from app.agents.mta_v2.gcp.namespace import create_namespace
 from app.agents.mta_v2.gcp.create_ray_cluster import create_ray_cluster
+from app.agents.mta_v2.gcp import cluster_guard
 from app.agents.mta_v2.gcp.get_ray_head_svc import get_ray_head_svc
 from app.agents.mta_v2.gcp.get_ray_dashboard_url import get_ray_dashboard_url
 from app.agents.mta_v2.gcp.wait_for_ray_job_completion import wait_for_ray_job_completion
@@ -18,7 +19,7 @@ from app.agents.mta_v2.gcp.clean_up import delete_ray_cluster
 from app.agents.mta_v2.failure_diagnostics import build_training_failure
 from app.agents.pii_agent import MissingPIIKey, PII_KEY_ENV
 from app.agents.mta_v2.schema import TrainingPlan, TrainingResult
-from app.core import cloud_config
+from app.core import cloud_config, image_check
 from app.core.scheduled_run_context import notify_ray_job_submitted
 
 load_dotenv()
@@ -112,6 +113,15 @@ class RayTrainer:
         """Build the runtime environment shared by both Ray deployment modes."""
         ray_cfg = training_plan.get("ray_config") or {}
         hyper_cfg = training_plan.get("hyperparameter_config") or {}
+        from app.agents.mta_v2.estimators import normalise_algorithm
+        if normalise_algorithm(training_plan.get("algorithm")) != "mlp":
+            # The Ray job trains only the MLP. A tree or linear plan now carries
+            # that family's values (learning rate 0.1, say), which must not
+            # reach an MLP; it trains with the MLP's defaults, as it did when
+            # such a plan still carried the MLP template.
+            logger.warning("Ray training runs the MLP only; ignoring %s hyperparameters.",
+                           training_plan.get("algorithm"))
+            hyper_cfg = {}
         data_cfg = training_plan.get("data_config") or {}
         pii_columns = data_cfg.get("pii_key_required_columns") or []
         if pii_columns and not (os.getenv(PII_KEY_ENV) or "").strip():
@@ -216,6 +226,13 @@ class RayTrainer:
         delay_s : int
             Seconds to wait before deleting. Defaults to 30 minutes.
         """
+        try:
+            # The thread below dies with this process; the expiry on the object does
+            # not, so the reaper still collects the cluster after a restart.
+            cluster_guard.mark_expiry(api_client, self.namespace, RAY_GKE_CLUSTER_NAME, after_s=delay_s + 300)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Could not stamp an expiry on Ray cluster '%s': %s", RAY_GKE_CLUSTER_NAME, exc)
+
         def _delete():
             time.sleep(delay_s)
             try:
@@ -332,6 +349,9 @@ class RayTrainer:
             manifest = ray_training_job.training_rayjob_manifest(
                 name, entrypoint=self._training_entrypoint(), env=job_env, namespace=namespace,
                 use_gpu=bool(ray_cfg.get("use_gpu", False)),
+                # The submitter pod runs the cluster's own image and carries the
+                # labels the chart's Ray NetworkPolicy admits.
+                submitter_image=ray_training_job.shared_cluster_head_image(namespace=namespace),
             )
             ray_training_job.submit(manifest)
             logger.info("Submitted training RayJob %s/%s on the shared cluster.", namespace, name)
@@ -404,20 +424,27 @@ class RayTrainer:
                         "per-job Ray clusters are disabled. Deploy the shared RayCluster "
                         "(deploy/helm/ray/raycluster.yaml) or set AVALOKA_ALLOW_LEGACY_RAY_CLUSTER=1."
                     )
-                owns_cluster = True
                 gcp_sa_json = self._read_gcp_sa_json()
+                # Fail before anything is created: a tag that is not in the registry
+                # would otherwise become a cluster that backs off (and bills) for weeks.
+                training_image = ray_training_docker_uri()
+                image_check.require(training_image, setting="RAY_TRAINING_DOCKER_URI")
                 api_client = get_k8s_api(
                     RAY_GKE_CLUSTER_NAME,
                     ray_gcp_project_id(),
                     RAY_GKE_CLUSTER_LOCATION,
                 )
+                cluster_guard.enforce_caps(api_client, self.user_id)
+                owns_cluster = True
                 create_namespace(api_client, self.namespace)
                 logger.info("Created namespace '%s'.", self.namespace)
+                stamp = cluster_guard.stamp(self.user_id, self.task_id)
                 create_ray_cluster(
                     api_client,
                     RAY_GKE_CLUSTER_NAME,
                     namespace=self.namespace,
-                    docker_image=ray_training_docker_uri(),
+                    docker_image=training_image,
+                    **stamp,
                     worker_replicas=num_workers,
                     worker_resources={
                         "requests": {"cpu": str(cpu_per_worker), "memory": memory_per_worker},

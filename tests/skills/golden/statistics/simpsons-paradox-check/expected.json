@@ -1,0 +1,48 @@
+{
+ "reference": {
+  "confounder": "deal_size",
+  "confounders": {
+   "deal_size": {
+    "mix_shares": {
+     "A": {
+      "large": 0.105263,
+      "medium": 0.263158,
+      "small": 0.631579
+     },
+     "B": {
+      "large": 0.631579,
+      "medium": 0.263158,
+      "small": 0.105263
+     }
+    },
+    "standardised": {
+     "A": 0.4,
+     "B": 0.5
+    },
+    "strata_kept": [
+     "large",
+     "medium",
+     "small"
+    ],
+    "verdict": "reversal",
+    "within_strata_higher": "B"
+   }
+  },
+  "crude": {
+   "A": 0.557895,
+   "B": 0.342105
+  },
+  "overall_higher": "A",
+  "reversal": true,
+  "within_strata_higher": "B",
+  "wording": "after adjusting for"
+ },
+ "seed": 20261129,
+ "skill": "statistics/simpsons-paradox-check",
+ "truth": {
+  "confounder": "deal_size",
+  "overall_higher": "A",
+  "reversal": true,
+  "within_strata_higher": "B"
+ }
+}

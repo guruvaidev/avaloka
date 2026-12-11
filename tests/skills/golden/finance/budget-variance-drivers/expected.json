@@ -1,0 +1,27 @@
+{
+ "reference": {
+  "offset_amount": -14850.01,
+  "offsetting_department": "Facilities",
+  "tie_out": true,
+  "top_departments": [
+   "Engineering",
+   "Sales",
+   "Marketing"
+  ],
+  "top_share": 0.8,
+  "total_delta": 148499.95,
+  "total_pct": 10.999996
+ },
+ "seed": 20261129,
+ "skill": "finance/budget-variance-drivers",
+ "truth": {
+  "offsetting_department": "Facilities",
+  "top_departments": [
+   "Engineering",
+   "Sales",
+   "Marketing"
+  ],
+  "top_share": 0.8,
+  "total_pct": 11.0
+ }
+}

@@ -1,0 +1,38 @@
+{
+ "reference": {
+  "channels": [
+   "display",
+   "email",
+   "search",
+   "social"
+  ],
+  "conversions": 3000,
+  "last_touch": {
+   "email": 0.2137,
+   "search": 0.7417,
+   "social": 0.0447
+  },
+  "last_touch_top": "search",
+  "linear": {
+   "display": 0.0349,
+   "email": 0.4539,
+   "search": 0.3977,
+   "social": 0.1135
+  },
+  "shapley": {
+   "display": 0.0349,
+   "email": 0.4539,
+   "search": 0.3977,
+   "social": 0.1135
+  },
+  "shapley_top": "email"
+ },
+ "seed": 20261129,
+ "skill": "marketing/multitouch-attribution",
+ "truth": {
+  "last_touch_share_search": 0.75,
+  "last_touch_top": "search",
+  "shapley_share_email": 0.45,
+  "shapley_top": "email"
+ }
+}

@@ -1,0 +1,68 @@
+{
+ "reference": {
+  "benford_flagged": [
+   "Acme Supplies"
+  ],
+  "benford_mad": {
+   "Acme Supplies": {
+    "mad": 0.155327,
+    "n": 296,
+    "p": 0.0
+   },
+   "Globex Cloud": {
+    "mad": 0.018725,
+    "n": 320,
+    "p": 0.038906
+   },
+   "Hooli Events": {
+    "mad": 0.012229,
+    "n": 358,
+    "p": 0.532563
+   },
+   "Initech Catering": {
+    "mad": 0.010417,
+    "n": 324,
+    "p": 0.774969
+   },
+   "Northwind Travel": {
+    "mad": 0.011207,
+    "n": 330,
+    "p": 0.660785
+   },
+   "Stark Hardware": {
+    "mad": 0.022394,
+    "n": 320,
+    "p": 0.023507
+   },
+   "Umbrella Office": {
+    "mad": 0.014551,
+    "n": 338,
+    "p": 0.376591
+   },
+   "Vandelay Imports": {
+    "mad": 0.018092,
+    "n": 326,
+    "p": 0.00231
+   },
+   "Wayne Consulting": {
+    "mad": 0.014673,
+    "n": 325,
+    "p": 0.33473
+   }
+  },
+  "near_duplicate_pairs": 10,
+  "under_limit_entries": 6,
+  "weekend_employee": "E042",
+  "weekend_entries": 25,
+  "weekend_top_count": 25
+ },
+ "seed": 20261129,
+ "skill": "finance/expense-anomalies",
+ "truth": {
+  "benford_vendor": "Acme Supplies",
+  "near_duplicate_pairs": 10,
+  "under_limit_entries": 6,
+  "weekend_employee": "E042",
+  "weekend_entries": 25
+ }
+}

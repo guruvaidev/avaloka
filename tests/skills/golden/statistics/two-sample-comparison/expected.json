@@ -1,0 +1,22 @@
+{
+ "reference": {
+  "cohens_d": 0.709882,
+  "headline_test": "mann_whitney",
+  "higher_group": "B",
+  "interval": [
+   3.212962,
+   5.459067
+  ],
+  "mann_whitney_p": 0.0,
+  "mean_difference": 4.320392,
+  "skewed": true,
+  "welch_p": 0.0
+ },
+ "seed": 20261129,
+ "skill": "statistics/two-sample-comparison",
+ "truth": {
+  "higher_group": "B",
+  "mean_difference": 4.0,
+  "skewed": true
+ }
+}

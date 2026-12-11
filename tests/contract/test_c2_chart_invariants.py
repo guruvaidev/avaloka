@@ -37,7 +37,7 @@ MUTABLE_TAGS = frozenset({"latest", "main", "master", "dev", "develop", "stable"
 
 # Workloads the chart ships everywhere, and the additions the UI merge brings in.
 # Split so the pin holds on both branches without losing its E6.08 evidence value.
-BASE_CHART_COMPONENTS = frozenset({"api", "langgraph", "redis", "chroma", "postgres", "ui"})
+BASE_CHART_COMPONENTS = frozenset({"api", "redis", "chroma", "postgres", "ui"})
 UI_MERGE_CHART_COMPONENTS = frozenset(
     {"webui", "supabase-db", "supabase-auth", "supabase-rest", "supabase-kong"}
 )
@@ -69,14 +69,23 @@ SERVING_CHART_COMPONENTS = frozenset({"model-server", "model-server-gpu"})
 # Background execution. E6.08 was the defect that none of this shipped; celery.yaml
 # now runs a worker and a beat/RedBeat scheduler, so these are expected workloads.
 EXECUTOR_CHART_COMPONENTS = frozenset({"celery", "celery-executor", "celery-redbeat"})
-# Opt-in tiers, all disabled by default: the layer-4 vector store and its etcd,
-# the local inference server, the remaining Supabase pieces, the /execute
-# service for the k8s execution path (executeService.enabled), and the one-shot
-# Celery result backfill Job (ops.backfillCeleryResults).
+# Where model-written code runs (templates/executor.yaml): no egress, no
+# secrets, no ServiceAccount token. Not a task executor in the E6.08 sense --
+# it runs a script the API hands it, it does not consume a queue.
+SANDBOX_CHART_COMPONENTS = frozenset({"code-executor"})
+# Opt-in tiers, all disabled by default: the local inference server, the remaining Supabase pieces, and the /execute
+# service for the k8s execution path (executeService.enabled).
+# The one-shot Celery result backfill Job (ops.backfillCeleryResults) is opt-in too.
 OPTIONAL_CHART_COMPONENTS = frozenset(
-    {"milvus", "etcd", "local-llm", "supabase-storage", "supabase-email-templates", "execute-service",
-     "ops-backfill-celery-results"}
+    {"local-llm", "supabase-storage", "supabase-email-templates", "execute-service",
+     "ops-backfill-celery-results", "langgraph",
+     # Layer 4's own Postgres, rendered only with memory.l4Backend=pgvector
+     "pgvector"}
 )
+# Labels on objects that run nothing: the NetworkPolicy around the KubeRay pods
+# (`ray`) and the Secret holding their auth token (`ray-auth`). The Ray pods
+# themselves come from deploy/helm/ray, applied after the chart.
+RAY_AUTH_CHART_COMPONENTS = frozenset({"ray", "ray-auth"})
 
 _CELERY_WORKER_RE = re.compile(r"celery[^\n]{0,120}\b(worker|beat)\b", re.IGNORECASE)
 _NETWORK_POLICY_RE = re.compile(r"^\s*kind:\s*NetworkPolicy\s*$", re.MULTILINE)
@@ -161,7 +170,7 @@ def test_e1_01_real_chart_is_present_and_identified() -> None:
 def test_e1_02_pins_chart_workload_inventory() -> None:
     """Pins the exact set of component labels the chart ships (line-scan of every chart file).
 
-    Pins the workload set behind E6.08: the chart runs API + langgraph + redis +
+    Pins the workload set behind E6.08: the chart runs API + redis +
     chroma + postgres + ui, plus the webui/Supabase stack once the UI merge is in
     the tree - and no task-executing component in either case. Adding a component
     must update this pin.
@@ -178,8 +187,10 @@ def test_e1_02_pins_chart_workload_inventory() -> None:
         - UNPINNED_LEGACY_COMPONENTS
         - STORAGE_CHART_COMPONENTS
         - EXECUTOR_CHART_COMPONENTS
+        - SANDBOX_CHART_COMPONENTS
         - OPTIONAL_CHART_COMPONENTS
         - SERVING_CHART_COMPONENTS
+        - RAY_AUTH_CHART_COMPONENTS
     )
     assert not unexpected, (
         f"chart gained unpinned workload(s) {sorted(unexpected)}; decide whether they belong "
@@ -409,7 +420,7 @@ def test_e6_09_pins_which_templates_claim_durable_storage() -> None:
 
     redis/chroma/postgres moved to volumeClaimTemplates and no longer appear
     here. mcp, seaweedfs and minio keep standalone claims on purpose -- see
-    DURABLE_STANDALONE_PVCS. milvus is off by default and brings its own.
+    DURABLE_STANDALONE_PVCS.
 
     seaweedfs is the in-cluster object store; minio is the same store it replaced,
     retained values-gated for one release so an on-prem install can roll back.
@@ -421,10 +432,10 @@ def test_e6_09_pins_which_templates_claim_durable_storage() -> None:
         for p in _chart_files()
         if re.search(r"^\s*kind:\s*PersistentVolumeClaim\s*$", _read(p), re.MULTILINE)
     }
-    # milvus, supabase and local-llm are all off by default and bring their own
-    # claims; they are listed so enabling one is not mistaken for drift.
+    # supabase and local-llm are off by default and bring their own claims;
+    # they are listed so enabling one is not mistaken for drift.
     expected = DURABLE_STANDALONE_PVCS | {
-        "templates/milvus.yaml", "templates/supabase.yaml", "templates/local-llm.yaml",
+        "templates/supabase.yaml", "templates/local-llm.yaml",
     }
     assert with_pvc == expected, (
         f"the set of templates claiming durable storage changed: {sorted(with_pvc)} -- "
@@ -451,6 +462,73 @@ def test_e7_09_mlflow_backend_is_chart_managed() -> None:
     )
     assert "MLFLOW_TRACKING_URI" in _read(CHART_ROOT / "templates" / "configmap.yaml")
     assert "MLFLOW_BACKEND_STORE_URI" in _read(CHART_ROOT / "templates" / "secret.yaml")
+
+
+def _run_mlflow_entrypoint(script: str, tmp_path: pathlib.Path, fail_db: bool = False):
+    """Run the rendered MLflow container script with a stub `mlflow` on PATH.
+
+    The stub records each invocation's argv on one line and exits 1 for
+    `mlflow db ...` when fail_db is set. Returns (returncode, recorded calls).
+    """
+    import subprocess
+
+    bindir = tmp_path / "bin"
+    bindir.mkdir(exist_ok=True)
+    log = tmp_path / "calls.log"
+    stub = bindir / "mlflow"
+    stub.write_text(
+        '#!/bin/sh\n'
+        f'echo "$*" >> "{log}"\n'
+        'if [ "$1" = db ] && [ -n "$STUB_FAIL_DB" ]; then exit 1; fi\n'
+        'exit 0\n'
+    )
+    stub.chmod(0o755)
+    log.write_text("")
+    env = {
+        "PATH": f"{bindir}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+        "MLFLOW_BACKEND_STORE_URI": "postgresql://mlflow@db:5432/mlflow",
+        "MLFLOW_ARTIFACTS_DESTINATION": "s3://bucket/mlflow-artifacts",
+        "MLFLOW_PORT": "5000",
+        "MLFLOW_WORKERS": "1",
+        "MLFLOW_ALLOWED_HOSTS": "localhost",
+    }
+    if fail_db:
+        env["STUB_FAIL_DB"] = "1"
+    run = subprocess.run(["/bin/sh", "-c", script], env=env, capture_output=True, text=True)
+    return run.returncode, [line for line in log.read_text().splitlines() if line]
+
+
+def test_mlflow_migrates_schema_before_serving(tmp_path) -> None:
+    """The MLflow pod runs `mlflow db upgrade` on every start, before the server.
+
+    A newer mlflow in the API image meets a tracking database at the old alembic
+    head. MLflow migrates by itself only when the release adds tables; for one
+    that only alters existing tables the server refuses to start. The step must
+    come first, must stop the container when it fails, and must be the
+    idempotent upgrade -- nothing that stamps, downgrades or runs only once.
+    """
+    code, docs, err = _render()
+    assert code == 0, err
+    mlflow = next(d for d in docs if d.get("kind") == "Deployment"
+                  and d["metadata"]["labels"].get("app.kubernetes.io/component") == "mlflow")
+    container = mlflow["spec"]["template"]["spec"]["containers"][0]
+    assert container["command"] == ["/bin/sh", "-c"], container["command"]
+    script = container["args"][0]
+    db_calls = re.findall(r"mlflow db (\S+)", script)
+    assert db_calls == ["upgrade"], f"the only schema step must be `mlflow db upgrade`: {db_calls}"
+
+    uri = "postgresql://mlflow@db:5432/mlflow"
+    for attempt in (1, 2):  # every start runs the same two steps, in the same order
+        rc, calls = _run_mlflow_entrypoint(script, tmp_path)
+        assert rc == 0, (attempt, calls)
+        assert len(calls) == 2, (attempt, calls)
+        assert calls[0] == f"db upgrade {uri}", (attempt, calls)
+        assert calls[1].startswith(f"server --backend-store-uri {uri} "), (attempt, calls)
+
+    rc, calls = _run_mlflow_entrypoint(script, tmp_path, fail_db=True)
+    assert rc != 0 and calls == [f"db upgrade {uri}"], (
+        f"a failed migration must stop the container before `mlflow server`: rc={rc} calls={calls}"
+    )
 
 
 # --------------------------------------------------------------------------- E11.10
@@ -708,14 +786,14 @@ def _env_sources(docs) -> dict:
 
 
 def test_lineage_default_install_gives_every_graph_compiling_pod_the_same_database() -> None:
-    """Lineage is recorded by the API pod and read by the LangGraph pod, or the reverse.
+    """Lineage is recorded by one graph pod and read by another.
 
     The store was a file under $HOME, so each pod kept its own and neither could
     answer for the other. It is now wherever AVALOKA_LINEAGE_DB_URL or
     POSTGRES_URL points (app/core/lineage.py), which only helps if every pod
     that compiles the graph is handed the same value.
     """
-    code, docs, err = _render()
+    code, docs, err = _render("--set", "langgraph.enabled=true")
     assert code == 0, err
     config = _one(docs, "ConfigMap", "-config")
     secret = _one(docs, "Secret", "-secrets")
@@ -835,14 +913,22 @@ def test_celery_role_can_run_scheduled_rayjobs_and_the_switch_removes_it() -> No
                                   ("ray.io", "rayjobs", "get"), ("", "configmaps", "create"),
                                   ("", "configmaps", "delete"), ("", "pods/log", "get")]:
         assert _grants(rules, group, resource, verb), (group, resource, verb)
-    assert not _grants(rules, "ray.io", "rayjobs", "delete"), "the worker never deletes a RayJob"
-    assert not any("rayclusters" in r.get("resources", []) or "rayservices" in r.get("resources", [])
-                   for r in rules)
+    # Training on the shared RayCluster runs from the worker too
+    # (app/infra/ray_training_job.py, ray_reaper.py): it deletes finished and
+    # cancelled RayJobs (no TTL is allowed on a job that keeps its cluster), and
+    # lists, re-applies, scales and deletes the shared RayCluster. The first live
+    # run (2026-11-28) stopped at 403 "cannot list resource rayclusters" without
+    # these. The RayService stays the API's alone.
+    assert _grants(rules, "ray.io", "rayjobs", "delete"), "the worker reaps finished training RayJobs"
+    for verb in ("get", "list", "watch", "create", "patch", "delete"):
+        assert _grants(rules, "ray.io", "rayclusters", verb), ("rayclusters", verb)
+    assert not any("rayservices" in r.get("resources", []) for r in rules), "the worker never manages the RayService"
 
     code, docs, err = _render("--set", "celery.rbac.rayJobs=false")
     assert code == 0, err
     rules = _celery_rules(docs)
     assert not _grants(rules, "ray.io", "rayjobs", "create")
+    assert not any("rayclusters" in r.get("resources", []) for r in rules), "the switch removes the cluster grant too"
     assert not _grants(rules, "", "configmaps", "create")
     assert _grants(rules, "", "pods/exec", "create"), "the executor-pod grant must survive the switch"
 

@@ -110,7 +110,7 @@ redis:
 # Chroma vector store (layer-2 usage context). When enabled the API talks to it as
 # an HttpClient via CHROMA_HOST/CHROMA_PORT instead of the local embedded store.
 # Memory plane tuning. The four tiers themselves are configured above
-# (redis / chroma / postgres / milvus); these are the cross-cutting knobs.
+# (redis / chroma / postgres); these are the cross-cutting knobs.
 memory:
   # Seconds before a retrieval is abandoned. Measured on a healthy deployment:
   # 5.8s cold, 4.4s warm. The historical 3.0 default aborted EVERY call, so the
@@ -123,22 +123,71 @@ memory:
   # failing fast beats silently hanging until the circuit breaker fires.
   # Air-gapped installs REQUIRE this, since the fetch cannot succeed at all.
   offlineEmbeddings: true
+  # Layer 4 episodic memory (recall of similar past insights by vector search).
+  # "none" (the default, and the only backend this chart ships) turns the tier
+  # off: recall returns nothing, a live analysis comes back with memory_hints=None,
+  # and a delete has nothing to delete there. The chart no longer deploys Milvus;
+  # a `milvus:` block left in an older values file is ignored.
+  l4Backend: none
+  # Used only when l4Backend is "pgvector". Layer 4 then lives in a Postgres with the
+  # `vector` extension. The main postgres above is postgres:16-alpine, which has none,
+  # and its volume must NOT be pointed at a Debian pgvector image (glibc vs musl
+  # collation silently breaks text indexes: docs/upgrade-l4-pgvector.md). So the
+  # recommended route is a SEPARATE Postgres for Layer 4, deployed by this chart:
+  #   --set memory.l4Backend=pgvector
+  # Nothing here renders while l4Backend is "none".
+  pgvector:
+    deploy: true          # run the chart's own pgvector Postgres (the default for pgvector)
+    # deploy=false: use externalUrl (a database that offers CREATE EXTENSION vector: a managed
+    # Postgres, or Supabase). With neither, the backend uses POSTGRES_URL, and disables itself
+    # (Layer 4 off, logged) if that server has no pgvector.
+    externalUrl: ""       # postgresql:// URL; carries a password, so it goes in the Secret
+    # Pinned by digest: the image index (amd64 + arm64) for pg16, pgvector 0.8.7, Debian 12.
+    image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+    pullPolicy: IfNotPresent
+    port: 5432
+    user: avaloka
+    password: avaloka
+    database: avaloka_l4
+    persistence:
+      enabled: true
+      size: 5Gi
+      storageClass: ""      # falls back to storage.className
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
   # Who embeds memory text (queries, hints, answers, and cached schema JSON with
   # table and column names). "local" (default) is the bundled sentence-transformer
   # in the API image: nothing leaves the cluster. "openai" sends that text to
   # api.openai.com, and only takes effect when EMBEDDING_OPENAI_API_KEY is also
   # set in the API's existingSecret; without it the API embeds locally and logs a warning.
   # Switching an existing install re-embeds nothing: vectors already stored by
-  # the other provider are skipped (Redis) or reported (Milvus), so drop or
-  # re-embed the Milvus collection after a switch.
+  # the other provider are skipped (Redis), so re-embed any Layer 4 store after
+  # a switch.
   embeddingProvider: local
 
 chroma:
   enabled: true
-  image: chromadb/chroma:latest
+  # Pinned by version and digest (a multi-arch index: amd64 and arm64). 1.5.9
+  # matches the chromadb client in the Avaloka images. Mirror it to a registry
+  # you control for anything long-lived, and keep the digest. This is not a
+  # security fix: no ChromaDB release fixes the open advisories (SECURITY.md).
+  image: chromadb/chroma:1.5.9@sha256:1e0b73a187a28757c572acba508c46f48c9e8b0acaf5c20e6d95cdedce1acdf6
   pullPolicy: IfNotPresent
   port: 8000
   externalHost: ""   # used only when chroma.enabled=false
+  # The server has no authentication, so a NetworkPolicy admits only this
+  # release's API and LangGraph pods to the port (templates/chroma.yaml). It
+  # does nothing on a CNI that does not enforce NetworkPolicy. There is no
+  # switch that removes it. Add peers here, each a standard NetworkPolicyPeer:
+  #   extraIngressFrom:
+  #     - podSelector:
+  #         matchLabels: { app: my-chroma-backup }
+  extraIngressFrom: []
   # Tier L2 of the memory plane. Without this the collection lives in an
   # emptyDir and every restart erases what the system learned.
   persistence:
@@ -156,10 +205,11 @@ chroma:
     # s3:// and https:// source forms, and unlike amazon/aws-cli its image still
     # carries the tar and wget the seed script needs. Mirror this one too.
     image: rclone/rclone:1.71.1
+  # 30-day use: 0.05 GiB; the 1Gi limit is the room for a larger collection.
   resources:
     requests:
-      cpu: 100m
-      memory: 256Mi
+      cpu: 50m
+      memory: 64Mi
     limits:
       cpu: 500m
       memory: 1Gi
@@ -168,6 +218,9 @@ chroma:
 # POSTGRES_URL pointed at this service instead of the dev-only SQLite fallback.
 postgres:
   enabled: true
+  # WARNING: never change this image on an existing volume (Alpine <-> Debian, other libc):
+  # it starts fine and silently breaks text indexes. See docs/INSTALL.md,
+  # "Changing the Postgres image under an existing data directory".
   image: postgres:16-alpine
   pullPolicy: IfNotPresent
   port: 5432
@@ -179,10 +232,11 @@ postgres:
     enabled: true
     size: 20Gi
     storageClass: ""        # falls back to storage.className
+  # 30-day use: 0.1 GiB, peak 0.12 GiB.
   resources:
     requests:
-      cpu: 100m
-      memory: 256Mi
+      cpu: 50m
+      memory: 192Mi
     limits:
       cpu: "1"
       memory: 1Gi
@@ -399,60 +453,28 @@ minio:
       cpu: "2"
       memory: 2Gi
 
-# Milvus (vector/timeseries insights). OFF by default: Milvus standalone also needs
-# etcd + MinIO, which is heavy for a 2-node kind cluster. The API tolerates its
-# absence (it connects lazily). Enable + point MILVUS_HOST/PORT at a real Milvus for
-# the full experience.
-milvus:
-  # Tier L4 of the memory plane: episodic recall by vector similarity, i.e. the
-  # part that makes the learning loop a loop. With this off, MemoryOrchestrator
-  # still constructs a Milvus client, episodic recall returns nothing, and a
-  # live analysis comes back with memory_hints=None -- the code was always
-  # present, the backend was not.
-  #
-  # Still OFF by default because standalone Milvus adds an etcd and a ~2Gi pod,
-  # which is more than a laptop kind cluster should carry unnoticed. Setting
-  # `enabled: true` now DEPLOYS it (templates/milvus.yaml) rather than merely
-  # expecting one to exist elsewhere; `host` remains for pointing at an external
-  # Milvus instead.
-  enabled: false
-  host: ""           # e.g. avaloka-milvus; empty = use the in-chart deployment
-  port: 19530
-  image: milvusdb/milvus:v2.5.4
-  etcdImage: quay.io/coreos/etcd:v3.5.16
-  # Milvus creates this bucket in the shared MinIO on first start.
-  bucket: milvus
-  pullPolicy: IfNotPresent
-  persistence:
-    enabled: true
-    size: 10Gi
-    etcdSize: 2Gi
-  resources:
-    requests:
-      cpu: 500m
-      memory: 2Gi
-    limits:
-      cpu: "2"
-      memory: 4Gi
-  etcdResources:
-    requests:
-      cpu: 50m
-      memory: 128Mi
-    limits:
-      cpu: 300m
-      memory: 512Mi
-
-# LangGraph runs-API server (`langgraph dev`) that hosts the avaloka agent graph
-# (app/api/langgraph_app.py:graph). The API's /threads routes proxy to it, so it is
-# required for the conversational/thread endpoints. Runs from the same API image.
+# Off by default: the API keeps the thread registry itself, in Redis
+# (app/api/thread_registry.py), and runs the agent graph in its own process.
+# Turn this on for a separate LangGraph runs-API server (`langgraph dev`) hosting
+# the graph (app/api/langgraph_app.py:graph); the API's /threads routes then
+# proxy to it. It runs the avaloka-langgraph image: the API image's build plus
+# langgraph-cli (requirements-langgraph-server.txt). That image is not publicly
+# pullable, so build it and load or push it yourself first.
 # Internal only: no Ingress routes to it, a NetworkPolicy admits only the api
 # pods, and every call but GET /ok needs LANGGRAPH_SERVICE_TOKEN
 # (secrets.langgraphServiceToken). For a look at it, port-forward:
 #   kubectl port-forward svc/<release>-langgraph 2024
 # and send Authorization: Bearer <the token from the release Secret>.
 langgraph:
-  enabled: true
+  enabled: false
   port: 2024
+  image:
+    # Empty: image.repository with avaloka-api -> avaloka-langgraph, so an overlay
+    # that moves image.repository to another registry moves this with it. Set it
+    # when image.repository does not name avaloka-api (rendering fails otherwise).
+    repository: ""
+    tag: ""          # empty: image.tag
+    pullPolicy: ""   # empty: image.pullPolicy
   externalUrl: ""    # used only when langgraph.enabled=false
   # Runs the same agent graph as the API, so it loads the same embedding models.
   # See the note on `resources:` below — 2Gi is not enough for the DTA pipeline.
@@ -479,10 +501,11 @@ mcp:
     size: 1Gi
     storageClass: ""
     mountPath: /app/registry
+  # 30-day use: 0.003 core, 0.11 GiB.
   resources:
     requests:
       cpu: 50m
-      memory: 256Mi
+      memory: 192Mi
     limits:
       cpu: "1"
       memory: 1Gi
@@ -548,6 +571,15 @@ supabase:
     storageClassName: ""   # empty -> storage.className, then the cluster default
   auth:
     image: supabase/gotrue:v2.177.0
+    # Autopilot bills on requests, and a container with none is billed the 500m/2Gi default.
+    # 30-day use: under 0.01 core, 0.03 GiB.
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: "1"
+        memory: 256Mi
     # Where the UI is reached (for redirect/confirm URLs).
     siteUrl: "http://localhost:30090"
     disableSignup: false
@@ -575,11 +607,27 @@ supabase:
   rest:
     image: postgrest/postgrest:v12.2.12
     port: 3000
+    # 30-day use: 0.01 core; memory p95 0.54 GiB on the incident day, 0.09 GiB since.
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
   kong:
     image: kong:2.8.1
     serviceType: NodePort
     port: 8000
     nodePort: 30091
+    # 30-day use: 0.002 core, a steady 0.19 GiB.
+    resources:
+      requests:
+        cpu: 50m
+        memory: 256Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
   # Edge Functions (supabase/edge-runtime + the UI's ui/supabase/functions, baked by
   # deploy/docker/Dockerfile.functions). Build/load with:
   #   docker build -f deploy/docker/Dockerfile.functions -t avaloka-functions:latest .
@@ -592,9 +640,9 @@ supabase:
     # Empty = the functions use the release's DB_ENCRYPTION_KEY (secrets.dbEncryptionKey,
     # else generated by the chart and kept across upgrades). Setting it here sets that key.
     # The old default ("avaloka-local-dev-encryption-key") is published; if given, it is
-    # replaced with a generated key (NOTES.txt warns).
-    # Changing the key makes every previously stored ciphertext undecryptable
-    # (AES-GCM auth-tag failure) — rotate only with a re-encrypt plan.
+    # replaced with a generated key (NOTES.txt warns). Changing the key makes every
+    # previously stored ciphertext undecryptable: connections saved under the old key
+    # must be registered again (docs/INSTALL.md, "Upgrade consequence").
     dbEncryptionKey: ""
     resources:
       requests:
@@ -608,10 +656,29 @@ supabase:
     port: 5000
     storageSize: 20Gi
     storageClassName: ""   # empty -> storage.className, then the cluster default
+    # 30-day use: 0.01 core, 0.09 GiB.
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        cpu: "1"
+        memory: 512Mi
+  # nginx serving the mail templates: 0.01 GiB in use.
+  emailTemplates:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 500m
+        memory: 128Mi
+  # supabase-db (Postgres). Memory stays at 512Mi: it was OOMKilled twice at 256Mi
+  # and its working set peaked at 0.86 GiB.
   resources:
     requests:
       cpu: 100m
-      memory: 256Mi
+      memory: 512Mi
     limits:
       cpu: "1"
       memory: 1Gi
@@ -666,6 +733,12 @@ webui:
   # Upstream the SSR server proxies browser calls to. Empty => in-cluster FQDN.
   # Read INSIDE the pod, so a browser-reachable URL is wrong here.
   apiBase: ""
+  # The API address users call from their own scripts (the inference cURL and
+  # Python snippets), e.g. the API Service's LoadBalancer or Ingress URL. It is
+  # published into the page. Empty => the snippets show <YOUR_API_URL>. The
+  # chart's Gateway routes no /api/ path to the API; add one before naming a
+  # gateway host here.
+  publicApiBase: ""
   # Supabase the browser authenticates against. Empty => the chart wires it to the
   # in-cluster Supabase (supabase.enabled) via its NodePort; set explicitly for cloud.
   supabaseUrl: ""
@@ -673,8 +746,11 @@ webui:
   # Supabase, otherwise the same external project as supabaseUrl.
   supabaseInclusterUrl: ""
   supabaseAnonKey: ""
+  # MCP addresses for the UI *server*; they are never published into the page.
   mcp:
     apiBase: ""
+    # Behind the connections health check (GET /health only). Empty =>
+    # config.mcpServerUrl, else the chart's own MCP Service when mcp.enabled.
     toolBase: ""
   resources:
     requests:
@@ -871,24 +947,40 @@ inference:
 localLLM:
   enabled: false
   engine: "ollama"                # ollama|vllm
-  # Qwen3-4B-Instruct-2507 (Apache-2.0). Any tag set here must be on the
-  # licence allowlist in tests/test_local_model_licence.py.
-  model: "qwen3:4b-instruct-2507-q4_K_M"    # Ollama tag or HuggingFace repo for vLLM
-  servedModelName: "qwen3:4b-instruct-2507-q4_K_M"
+  # Granite 4.0 3B (IBM, Apache-2.0): 2.1 GB on disk, about 5 GB resident at the
+  # 32k context below. The quality option is "gpt-oss:20b" (OpenAI, Apache-2.0):
+  # 13 GB on disk, 12-13 GB resident; with it raise ollama.resources to
+  # 16Gi / 24Gi (see below). For engine vllm set model to a HuggingFace repo,
+  # for example "openai/gpt-oss-20b" with the vLLM flags
+  # "--enable-auto-tool-choice --tool-call-parser openai" (not verified here).
+  # Any tag set here must be on the licence allowlist in
+  # tests/test_local_model_licence.py.
+  model: "granite4:3b"    # Ollama tag or HuggingFace repo for vLLM
+  servedModelName: "granite4:3b"
   persistence:
     enabled: false
     size: 20Gi
     storageClass: ""
   ollama:
+    # The upstream image carries NVIDIA CUDA libraries (about 3 GB) even though
+    # this runs on CPU, and upstream publishes no CPU-only tag. Left as it is:
+    # this engine is off by default. Mirror and pin an image of your own if you
+    # need a smaller or reproducible one (docs/deployment.md).
     image: "ollama/ollama:latest"
     pullPolicy: IfNotPresent
+    contextLength: "32768"        # OLLAMA_CONTEXT_LENGTH; granite4:3b is 2.5 GB at 4k, 5 GB at 32k, 13 GB at 128k
+    # Sized for granite4:3b (about 5 GB resident at 32k). For the quality option
+    # gpt-oss:20b (12-13 GB resident) set memory to 16Gi (request) / 24Gi (limit):
+    #   --set localLLM.model=gpt-oss:20b --set localLLM.servedModelName=gpt-oss:20b \
+    #   --set localLLM.ollama.resources.requests.memory=16Gi \
+    #   --set localLLM.ollama.resources.limits.memory=24Gi
     resources:
       requests:
-        cpu: "500m"
-        memory: 4Gi
-      limits:
-        cpu: "4"
+        cpu: "2"
         memory: 8Gi
+      limits:
+        cpu: "8"
+        memory: 12Gi
   vllm:
     image: "vllm/vllm-openai:latest"
     pullPolicy: IfNotPresent
@@ -909,12 +1001,21 @@ localLLM:
       limits:
         nvidia.com/gpu: "1"
 
+# Third-party usage beacons (daft, MLflow, Ray, ONNX Runtime, Hugging Face,
+# LangGraph and others) are off in every pod this chart runs. To turn one back
+# on, set its switch here, e.g. {MLFLOW_DISABLE_TELEMETRY: "false",
+# DO_NOT_TRACK: "false"}. docs/privacy-and-egress.md lists them. The Ray
+# manifests under deploy/helm/ray/ carry their own env.
+thirdPartyTelemetryEnv: {}
+
 # App runtime config surfaced through the ConfigMap.
 config:
-  # Who operates this deployment (AVALOKA_DEPLOYMENT, app/core/editions.py):
-  # "self_hosted" (the default: no plan gates, the operator pays for compute) or
-  # "avaloka_hosted" (a hosted service that bills plans; premium features follow
+  # Who operates this install (AVALOKA_DEPLOYMENT; app/core/editions.py,
+  # docs/deployment.md): "self_hosted" (the default: your own install, no plan
+  # caps, API docs public, the operator pays for compute) or "avaloka_hosted"
+  # (the Avaloka-operated hosted sites: plans are billed, premium features follow
   # the user's plan and a failed plan lookup answers 503 "plan check unavailable").
+  # Any other value fails the render.
   deployment: "self_hosted"        # self_hosted|avaloka_hosted
   # GCP project identity injected into API/Celery/Ray-facing workloads. The
   # deployment helper fills this from GCP_PROJECT_ID for PROVIDER=gcp.
@@ -932,7 +1033,18 @@ config:
   # chart fills it in automatically when minio.enabled adopts the storage backend;
   # set it explicitly for an external MinIO or Ceph RGW.
   s3EndpointUrl: ""
-  langgraphApiUrl: "http://localhost:2024/"
+  # Let botocore fall back to the cloud VM's instance credentials (the metadata
+  # service at 169.254.169.254) when no explicit S3 credentials are configured.
+  # Off: a pod with no credentials then gets none, rather than the node's role.
+  instanceMetadataCredentials: false
+  langgraphApiUrl: ""
+  # LangSmith tracing, off. LANGSMITH_TRACING and LANGCHAIN_TRACING_V2 are set to
+  # "false" on the API, Celery, executor, LangGraph and MCP pods, so a stray
+  # LANGSMITH_API_KEY cannot switch tracing on silently (the LangGraph server
+  # otherwise turns it on for any non-empty key). To trace deliberately, set
+  # config.langsmithTracing=true AND supply LANGSMITH_API_KEY through the release
+  # Secret; traces carry prompts, so this is egress (docs/privacy-and-egress.md).
+  langsmithTracing: false
   # Serving backend. modelserver (default since 2026-11): the chart's one
   # model-server Deployment, zero pods when idle (see modelServer:). rayserve:
   # the opt-in RayService (keeps a Ray head running). gateway: legacy, also
@@ -961,6 +1073,14 @@ config:
   # With deploy/helm/ray/raycluster.yaml applied:
   #   http://avaloka-raycluster-head-svc:8265
   rayDashboardUrlInCluster: ""
+  # Namespace the data transfer agent submits KubeRay RayJobs into when no Ray
+  # dashboard URL is set (kubectl mode). Empty means "<release>-dta-jobs", a
+  # namespace of its own: each job's database URLs and bucket keys go in a
+  # per-job Secret there, owned by the RayJob (deleted with it), and rbac.yaml
+  # grants the app Secret create/delete (never get) only there.
+  dtaJobNamespace: ""
+  # Create that namespace with the release. Set false if it is managed elsewhere.
+  createDtaJobNamespace: true
   # MTA scheduled training can reuse the dedicated general-purpose RayCluster
   # instead of creating a new GKE namespace and RayCluster for every run. Leave
   # empty to retain the legacy per-run GKE provisioning path. Do not point this
@@ -998,6 +1118,35 @@ config:
   # Empty => derived at runtime from the container memory limit (see
   # analysis_limits.py). Set an explicit byte count to pin it per environment.
   analysisMaxInmemoryBytes: ""     # ANALYSIS_MAX_INMEMORY_BYTES
+
+# Code executor: where model-written code runs (templates/executor.yaml,
+# app/executor). The API, LangGraph and Celery pods send it each generated
+# script with exactly its input files; it has no egress, no secrets, no
+# ServiceAccount token and no PVC. Disabling it puts generated code back into
+# the API process (still with a scrubbed environment) -- do that only to debug.
+executor:
+  enabled: true
+  replicas: 1
+  port: 8020
+  # Hard cap on one run, whatever AVALOKA_LOCAL_EXEC_TIMEOUT asks for.
+  maxTimeoutSeconds: 900
+  networkPolicy:
+    # Default-deny egress on the executor, plus a policy on postgres/redis
+    # that admits every pod except the executor.
+    enabled: true
+  # emptyDir limits for one run's inputs (recreated at their own paths) and
+  # its working files. Inputs reach the analysis cap (config.analysisMaxInmemoryBytes).
+  scratch:
+    tmp: 2Gi
+    varTmp: 8Gi
+    state: 4Gi
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 4Gi
 
 # Celery worker for async jobs and background task processing. It shares the same
 # app image and config/secret references as the API and runs the celery app in
@@ -1051,10 +1200,11 @@ celery:
         cpu: "1"
         memory: 512Mi
   executor:
+    # Idle between scheduled scripts: 0.01 GiB, peak 0.21 GiB. The 4Gi limit is the room for a script.
     resources:
       requests:
-        cpu: 100m
-        memory: 512Mi
+        cpu: 50m
+        memory: 128Mi
       limits:
         cpu: "2"
         memory: 4Gi
@@ -1112,6 +1262,77 @@ modelServer:
   # EKS a Karpenter/nvidia node label, AKS an agentpool label.
   gpu:
     enabled: false
+    # The published images are CPU-only. Name an image built with
+    # --build-arg ACCELERATOR=gpu (docs/deployment.md, "CPU and GPU images");
+    # with a CPU-only one the GPU server exits at start and says so.
+    image:
+      repository: ""   # empty: image.repository
+      tag: ""          # empty: image.tag
+    nodeSelector: {}
+    tolerations: []
+    resources:
+      requests: { cpu: 500m, memory: 2Gi }
+      limits: { cpu: "4", memory: 8Gi, nvidia.com/gpu: 1 }
+
+# The /execute service (templates/execute-service.yaml, app/executor/execute_service.py)
+# for the k8s execution path: a run with deploy_on_k8s set sends its code here.
+# Off by default; nothing else uses it. When on, it is ClusterIP-only behind a
+# NetworkPolicy (ingress from api/langgraph/celery, no egress), needs
+# EXECUTE_SERVICE_TOKEN on every call, runs as non-root on a read-only root
+# with its own ServiceAccount and no token, and runs each request in a child
+# with a scrubbed environment and these limits.
+executeService:
+  enabled: false
+  replicas: 1
+  port: 8080
+  timeoutSeconds: 240               # per request; below the caller's 300 s
+  memoryMb: 4096                    # address-space limit per request (0 = off)
+  scratchSize: 2Gi                  # /tmp emptyDir: per-request workspaces
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 6Gi
+
+# The model server: ONE Deployment serving every trained model from the MLflow
+# registry (app/serve/model_server.py). Zero replicas at install; the Celery
+# reaper (controller) sleeps it after idleTimeoutS and wakes it on demand, the
+# HPA scales 1..N under load. ClusterIP only; the API proxies predictions.
+modelServer:
+  enabled: true
+  port: 8000
+  initialReplicas: 0
+  maxReplicas: 4
+  targetCpuUtilization: 70
+  scaleDownStabilizationS: 300
+  idleTimeoutS: 7200                # 2 h unused -> replicas 0 (owner ruling)
+  maxModels: 16
+  memoryBudgetFraction: 0.7         # of the container memory limit, for the model LRU
+  # controller: the Celery reaper patches the Deployment's scale (no extra operator).
+  # keda: render a ScaledObject instead; KEDA must already be installed. Never a dependency.
+  scaleToZero: controller
+  keda:
+    triggers: []
+  resources:
+    requests:
+      cpu: 250m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 3Gi
+  # GPU on request only (a second zero-replica Deployment). Provider specifics
+  # are values, not code: e.g. GKE {cloud.google.com/gke-accelerator: nvidia-tesla-t4},
+  # EKS a Karpenter/nvidia node label, AKS an agentpool label.
+  gpu:
+    enabled: false
+    # The published images are CPU-only. Name an image built with
+    # --build-arg ACCELERATOR=gpu (docs/deployment.md, "CPU and GPU images");
+    # with a CPU-only one the GPU server exits at start and says so.
+    image:
+      repository: ""   # empty: image.repository
+      tag: ""          # empty: image.tag
     nodeSelector: {}
     tolerations: []
     resources:
@@ -1145,6 +1366,39 @@ mlflow:
     limits:
       cpu: "1"
       memory: 3Gi
+  # MLflow's built-in basic-auth (`mlflow server --app-name basic-auth`). The
+  # tracking server ran with no authentication at all, and with an RCE advisory
+  # against unauthenticated servers. With this on, every request but /health
+  # needs a user. The chart creates one admin user, adminUsername, whose
+  # password is secrets.mlflowAdminPassword or, when that is empty, generated on
+  # first install and kept on every upgrade (lookup of the release Secret), like
+  # MCP_SERVICE_TOKEN. Clients -- the API, LangGraph, Celery and the Ray pods --
+  # get it as MLFLOW_TRACKING_USERNAME / MLFLOW_TRACKING_PASSWORD from that
+  # Secret, which the mlflow client sends on every request. Never baked into an
+  # image, and no default password exists: MLflow 3.17 ships none, and a value
+  # published in this repository (or MLflow's old "password1234") is replaced.
+  auth:
+    enabled: true
+    adminUsername: "avaloka"
+    # Permission a user has on resources nobody granted it. Only the admin
+    # exists unless you create users; they start with nothing.
+    defaultPermission: "NO_PERMISSIONS"
+    # Where MLflow keeps its users. Empty = SQLite on the pod's own emptyDir:
+    # the admin user is re-created from the Secret on every start, so the
+    # password in the Secret is always the one that works (rotate it by changing
+    # the Secret and restarting), but users you add in the MLflow UI do not
+    # survive a restart. Set a SQLAlchemy URL (it goes into the release Secret,
+    # not the ConfigMap) to keep users; the container then migrates that
+    # database after `mlflow db upgrade` and before serving, and the admin
+    # password is only applied when the admin user is first created.
+    databaseUri: ""
+  # Only the workloads that are MLflow clients may open its port: api,
+  # langgraph, celery, celery-redbeat and the Ray pods (training and Serve).
+  # kubectl port-forward is not affected by a NetworkPolicy.
+  networkPolicy:
+    enabled: true
+    # Extra `from` peers, e.g. a notebook namespace.
+    extraIngressFrom: []
 
 # Ray wiring. When connectExisting=true the app talks to an external Ray cluster;
 # otherwise it uses the in-cluster RayCluster provisioned by KubeRay.
@@ -1153,6 +1407,40 @@ ray:
   address: ""                       # e.g. ray://my-ray-head:10001 (used when connectExisting=true)
   # In-cluster head service created by the RayCluster CR (deploy/helm/ray/raycluster.yaml).
   inClusterAddress: "ray://avaloka-raycluster-head-svc:10001"
+  # The image RayJobs and per-user RayClusters run: Ray plus the avaloka package
+  # (deploy/docker/Dockerfile.ray). Empty: image.repository with avaloka-api ->
+  # avaloka-ray, at image.tag.
+  image: ""
+  # Ray token authentication (RAY_AUTH_MODE=token, Ray >= 2.52). Ray's
+  # dashboard, Jobs API, client server and GCS had no authentication: anyone who
+  # could reach port 8265 could run code on the cluster. One token, generated on
+  # first install and kept on every upgrade like MCP_SERVICE_TOKEN (or
+  # secrets.rayAuthToken), is shared by:
+  #   - the app's Ray clients (API, LangGraph, Celery): RAY_AUTH_TOKEN from the
+  #     release Secret, RAY_AUTH_MODE from the ConfigMap; Ray's client and
+  #     JobSubmissionClient send it themselves, and the app's own HTTP calls to
+  #     the dashboard add it (app/infra/ray_auth.py);
+  #   - the shared RayCluster and RayService (deploy/helm/ray/*.yaml): every Ray
+  #     container, the autoscaler included, reads it by secretKeyRef from the
+  #     Secret <release>-ray-auth (key auth_token, the key KubeRay expects), and
+  #     spec.authOptions points the KubeRay operator at the same Secret so it can
+  #     still read job and Serve status;
+  #   - KubeRay-mode RayJobs: the job's own Secret <rayjob>-env carries it.
+  # Needs Ray 2.52+ in every image and the KubeRay operator 1.6+
+  # (app/infra/ray_manager.py KUBERAY_OPERATOR_VERSION); see docs/deployment.md.
+  auth:
+    enabled: true
+  # Ingress to every Ray pod in the Ray namespace (config.mtaRayNamespace, else
+  # the release namespace), and in rbac.rayJobSecretsNamespace when set: other
+  # Ray pods, the app's Ray clients (api, langgraph, celery, celery-redbeat) and
+  # the KubeRay operator. Nothing else. Ray pods carry no release labels (KubeRay
+  # creates them), so they are selected by KubeRay's ray.io/node-type label.
+  networkPolicy:
+    enabled: true
+    # Namespace the KubeRay operator runs in, or "" for any namespace (the
+    # operator pod is still selected by its app.kubernetes.io/name label).
+    operatorNamespace: ""
+    extraIngressFrom: []
 
 # Secrets. Provide at install time, e.g.:
 #   helm install ... --set-string secrets.groqPlanningKey=$GROQ_API_KEY_PLANNING_AGENT
@@ -1167,19 +1455,6 @@ secrets:
   stripeSecretKey: ""
   stripeWebhookSecret: ""
   paypalWebhookId: ""
-  # Shared API <-> MCP service secret (MCP_SERVICE_TOKEN). Empty = the chart
-  # generates one and keeps it across upgrades (lookup of the existing Secret); a
-  # published value is replaced. With existingSecret, that Secret must carry it.
-  mcpServiceToken: ""
-  # Shared graph pods <-> /execute service secret (EXECUTE_SERVICE_TOKEN). Empty =
-  # the chart generates one and keeps it across upgrades; a published value is
-  # replaced. With existingSecret, that Secret must carry it if executeService is on.
-  executeServiceToken: ""
-  # Shared API <-> LangGraph server secret (LANGGRAPH_SERVICE_TOKEN). The server
-  # answers 401 without it. Empty = the chart generates one and keeps it across
-  # upgrades; a published value is replaced. With existingSecret, that Secret
-  # must carry it: the api and langgraph pods read it by secretKeyRef.
-  langgraphServiceToken: ""
   # OpenRouter key: the default provider's credential (inference.provider
   # "openrouter", MP-01 2026-11-01). With provider "groq" it instead arms the
   # OpenRouter backup for Groq 429, 404 and 5xx.
@@ -1201,12 +1476,38 @@ secrets:
   # AES-GCM key for every sealed credential (cloud rows, MCP/GitHub tokens,
   # customer database passwords at rest and in transit, chat-typed passwords).
   # Empty = the chart generates one per release and keeps it across upgrades
-  # (lookup of the existing Secret); a published value is replaced the same way.
-  # With existingSecret, that Secret
+  # (lookup of the existing Secret); a published value is replaced. The edge
+  # functions read it from the release Secret. With existingSecret, that Secret
   # must carry DB_ENCRYPTION_KEY itself. Must match the edge functions' value
   # when pointing at a cloud Supabase project. To pin it:
   #   --set-string secrets.dbEncryptionKey="$(openssl rand -hex 32)"
   dbEncryptionKey: ""
+  # Shared API <-> MCP service secret (MCP_SERVICE_TOKEN). The API and the MCP
+  # pod both read it from this Secret. Empty = the chart generates one per
+  # release and keeps it across upgrades (lookup of the existing Secret); a
+  # published value is replaced. With existingSecret, that Secret must carry
+  # MCP_SERVICE_TOKEN itself. To pin it:
+  #   --set-string secrets.mcpServiceToken="$(openssl rand -hex 32)"
+  mcpServiceToken: ""
+  # Shared API <-> LangGraph server secret (LANGGRAPH_SERVICE_TOKEN). The server
+  # answers 401 without it. Empty = the chart generates one and keeps it across
+  # upgrades; a published placeholder is replaced. With existingSecret, that Secret
+  # must carry it: the api and langgraph pods read it by secretKeyRef.
+  langgraphServiceToken: ""
+  # Shared graph pods <-> /execute service secret (EXECUTE_SERVICE_TOKEN). Empty =
+  # the chart generates one and keeps it across upgrades (lookup of the existing
+  # Secret). With existingSecret, that Secret must carry it if executeService is on.
+  executeServiceToken: ""
+  # MLflow admin password (mlflow.auth). Empty = generated on first install and
+  # kept across upgrades (lookup of the existing Secret); a published value is
+  # replaced. With existingSecret, that Secret must carry MLFLOW_TRACKING_USERNAME,
+  # MLFLOW_TRACKING_PASSWORD and MLFLOW_FLASK_SERVER_SECRET_KEY.
+  mlflowAdminPassword: ""
+  # Ray auth token (ray.auth). Empty = generated and kept, as above. Set it to
+  # an external Ray cluster's token with ray.connectExisting. With
+  # existingSecret, that Secret must carry RAY_AUTH_TOKEN and you must create
+  # the Secret <release>-ray-auth with the same value under key auth_token.
+  rayAuthToken: ""
 
 # GCP service account credentials, mounted as a file so GOOGLE_APPLICATION_CREDENTIALS
 # can point at it. The key never goes in values.yaml — create the Secret out of band:
@@ -1222,6 +1523,39 @@ gcp:
 # chart-managed MLflow Deployment reads the database URI from the same Secret.
 existingSecret: ""                  # name of a pre-created Secret holding the above keys
 
+# Cost controls for RayClusters that something creates per job or per user. The
+# shared cluster (ray:) is not affected. A cluster that nobody deletes bills for as
+# long as it exists (Autopilot bills pods that cannot even pull their image), so
+# every one of these is bounded. Details: docs/operations.md, "Ray cost controls".
+rayCost:
+  # Opt-in per-job clusters (AVALOKA_ALLOW_LEGACY_RAY_CLUSTER=1): refuse to create one
+  # past these caps, with an error that names what is running. 0 disables a cap.
+  maxClustersPerUser: 2
+  maxClustersTotal: 6
+  # The reaper (Celery beat, every RAY_LEGACY_REAP_EVERY_S, 10 min) deletes a per-job
+  # cluster that is past its expiry, older than maxAgeHours, or has a pod stuck in
+  # ImagePullBackOff for stuckMinutes. ttlSeconds is the grace after a job ends.
+  maxAgeHours: 24
+  stuckMinutes: 20
+  ttlSeconds: 1800
+  # true: the reaper only logs what it WOULD delete. Leave it true for the first
+  # deploy, read the worker log ("[ray-guard] would delete ..."), then set false.
+  legacyReaperDryRun: true
+  # Creation gives up (and deletes the cluster) when it is not Ready after
+  # readyTimeoutSeconds, or after pullBackoffSeconds if a pod cannot pull its image.
+  readyTimeoutSeconds: 900
+  pullBackoffSeconds: 300
+  # Worker floor for per-job clusters. 0 = the autoscaler removes every idle worker.
+  minWorkers: 0
+  # Ask the registry whether the configured image tag exists before creating a cluster
+  # (one manifest HEAD). Turn off for air-gapped installs.
+  imagePreflight: true
+  # Per-user clusters (RAY_PER_USER_CLUSTERS=1): total cap, and how long a cluster that
+  # never became Ready and is unused is kept before it is deleted. Idle deletion
+  # (RAY_USER_CLUSTER_IDLE_MINUTES) already exists.
+  userClusterMaxTotal: 20
+  userClusterStuckMinutes: 30
+
 # RBAC so the in-cluster app can submit Ray jobs / patch RayServices / read status.
 rbac:
   create: true
@@ -1230,10 +1564,7 @@ rbac:
   # When set, rbac.yaml grants the API and Celery accounts what a job needs
   # there: RayJobs, the code ConfigMap, submitter logs, and create/delete (never
   # get) on Secrets for the job's own credentials Secret, which is owned by the
-  # RayJob. Data transfer RayJobs go there too (the ConfigMap sets
-  # KUBE_NAMESPACE to it), each with a Secret <rayjob>-env holding only that
-  # transfer's database URLs and bucket keys. Empty renders nothing. The
-  # namespace must already exist.
+  # RayJob. Empty renders nothing. The namespace must already exist.
   rayJobSecretsNamespace: ""
 serviceAccount:
   create: true
@@ -1270,3 +1601,13 @@ modelCache:
 nodeSelector: {}
 tolerations: []
 affinity: {}
+
+# Largest request body nginx passes to the app. The API enforces the real upload
+# limit -- the hosted plan, or a self-hosted server's disk and memory -- and
+# refuses an over-limit Content-Length before reading the body. This is the
+# outer bound, including for requests the API cannot pre-check (no
+# Content-Length). Keep it finite, and above the 300 MB a self-hosted install
+# must accept (D5). Rendered as client_max_body_size in the legacy webui nginx
+# config (templates/webui-configmap.yaml).
+upload:
+  maxBodySize: "1024m"

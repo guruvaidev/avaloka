@@ -1,0 +1,40 @@
+{
+ "reference": {
+  "all_pairs_equivalent": true,
+  "conditions": 6,
+  "kruskal_p": 0.326108,
+  "kruskal_significant": false,
+  "margin": 1274.316674,
+  "margin_percent": 5.0,
+  "max_tost_p": 0.044377,
+  "means": {
+   "arthritis": 25300.0002,
+   "asthma": 25400.0001,
+   "cancer": 25700.000211,
+   "diabetes": 25162.000033,
+   "hypertension": 25806.000189,
+   "obesity": 25550.000144
+  },
+  "medians": {
+   "arthritis": 23962.22,
+   "asthma": 24334.435,
+   "cancer": 24605.315,
+   "diabetes": 24399.43,
+   "hypertension": 25013.485,
+   "obesity": 24188.25
+  },
+  "spread_percent": 2.6,
+  "suppressed": [
+   "rare_condition"
+  ]
+ },
+ "seed": 20261129,
+ "skill": "healthcare/billing-equivalence",
+ "truth": {
+  "all_pairs_equivalent": true,
+  "conditions": 6,
+  "kruskal_significant": false,
+  "margin_percent": 5.0,
+  "spread_percent": 2.6
+ }
+}

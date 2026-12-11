@@ -1,0 +1,53 @@
+{
+ "reference": {
+  "alpha": 0.05,
+  "gap_pp": 20.3,
+  "leaking_segment": "mobile",
+  "leaking_step": 3,
+  "p_adjusted": 0.0,
+  "p_value": 0.0,
+  "step_rates": {
+   "desktop": [
+    0.6108,
+    0.5048,
+    0.7189,
+    0.7632
+   ],
+   "mobile": [
+    0.6067,
+    0.5082,
+    0.5162,
+    0.8115
+   ]
+  },
+  "users_per_stage": {
+   "desktop": {
+    "add_to_cart": 370,
+    "checkout": 266,
+    "purchase": 203,
+    "view_product": 733,
+    "visit": 1200
+   },
+   "mobile": {
+    "add_to_cart": 370,
+    "checkout": 191,
+    "purchase": 155,
+    "view_product": 728,
+    "visit": 1200
+   }
+  }
+ },
+ "seed": 20261129,
+ "skill": "marketing/funnel-conversion",
+ "truth": {
+  "gap_pp": 20,
+  "leaking_segment": "mobile",
+  "leaking_step": 3,
+  "step_rates_desktop": [
+   0.6,
+   0.5,
+   0.7,
+   0.8
+  ]
+ }
+}

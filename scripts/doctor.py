@@ -176,6 +176,21 @@ def check_numpy_torch_abi() -> None:
             "      ...or upgrade torch to a build that supports numpy 2.")
 
 
+def check_accelerator() -> None:
+    """Informational: say plainly when training will not use a GPU."""
+    try:
+        with _quiet():
+            import torch
+            has_cuda = torch.cuda.is_available()
+    except Exception:                                   # noqa: BLE001 - reported above
+        return
+    if has_cuda:
+        ok(f"CUDA GPU available to torch ({torch.version.cuda})")
+        return
+    build = "a CPU-only build" if torch.version.cuda is None else "a CUDA build that sees no GPU"
+    print(f"  {BOLD}·{OFF} torch is {build}: training and inference on this machine run on CPU")
+
+
 def check_no_source_builds_needed() -> None:
     """Report packages that would compile rather than install a wheel."""
     try:
@@ -248,6 +263,7 @@ def main() -> int:
     check_cli()
     check_no_source_builds_needed()
     check_numpy_torch_abi()
+    check_accelerator()
     check_build_tools()
 
     print()

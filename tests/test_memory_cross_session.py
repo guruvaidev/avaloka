@@ -1,7 +1,7 @@
 """Memory a returning user actually gets back.
 
 The layers that persist were keyed by session. A new login means a new
-session_id, so the Chroma "user signature" and the Milvus insight search --
+session_id, so the Chroma "user signature" and the Layer 4 insight search --
 the RAG path -- could never match anything an earlier session had written. The
 store was durable and the data was unreachable, which reads exactly like
 forgetting.
@@ -36,10 +36,10 @@ class TestMemoryScope:
 class TestRetrievalIsUserScoped:
     """The orchestrator must read and write the cross-session tiers by scope."""
 
-    def _orchestrator(self, chroma, milvus):
+    def _orchestrator(self, chroma, episodic):
         from app.services.memory_plane import MemoryOrchestrator
         orch = MemoryOrchestrator.__new__(MemoryOrchestrator)
-        orch.chroma, orch.milvus = chroma, milvus
+        orch.chroma, orch.episodic = chroma, episodic
         return orch
 
     def test_signature_written_in_one_session_is_read_in_the_next(self):

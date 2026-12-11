@@ -2,6 +2,8 @@
 the picked files when several were uploaded (PUT /threads/{id}/selected-datasets)."""
 import asyncio
 import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -127,3 +129,26 @@ def test_put_selection_of_someone_elses_chat_is_404(chat):
 
 def test_excluded_ids_survive_a_cold_reopen():
     assert "excluded_dataset_ids" in server._SESSION_SNAPSHOT_KEYS
+
+
+def test_catalog_selection_updates_the_chat_group_for_followup_analysis(monkeypatch):
+    group = _group()
+    dataset = {"dataset_id": "income", "user_id": "u1", "filename": "income.csv"}
+    monkeypatch.setattr(server.catalog_chat, "resolve_dataset",
+                        lambda state, reference: (SimpleNamespace(dataset_id="income"), None))
+    monkeypatch.setattr(server, "find_session_by_dataset_for_user", AsyncMock(return_value="income-session"))
+    monkeypatch.setattr(server, "get_session", AsyncMock(return_value=dataset))
+    monkeypatch.setattr(server, "refresh_session_ttl", AsyncMock())
+
+    async def update(sid, mutate):
+        assert sid == "g1"
+        mutate(group)
+        return group
+
+    monkeypatch.setattr(server, "update_session", update)
+    reply, updated, selected = _run(server._select_catalog_dataset("g1", "u1", "my.income"))
+    assert "income.csv" in reply
+    assert selected == dataset
+    assert updated["dataset_session_map"]["income"] == "income-session"
+    assert server._group_selected_ids(updated) == ["income"]
+    assert updated["dataset_ids"] == ["a", "b", "c", "income"]

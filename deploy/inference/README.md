@@ -26,49 +26,86 @@ Selection precedence (most specific wins): `AVALOKA_<AGENT>_PROVIDER` →
 `groq`. If the selected provider is not configured, the agent falls back to its
 deterministic path — exactly as it did when a `GROQ_API_KEY` was missing.
 
-## Local model choice — Qwen3-4B-Instruct-2507
+## Local model choice: Granite 4.0 3B by default, gpt-oss-20b as the quality option
 
-The default small local model is **Qwen3-4B-Instruct-2507**, served from the
-Ollama tag `qwen3:4b-instruct-2507-q4_K_M` (~2.5 GB):
+| | Default: `granite4:3b` | Quality option: `gpt-oss:20b` |
+|---|---|---|
+| Publisher / licence | IBM, Apache-2.0 | OpenAI, Apache-2.0 |
+| Ollama digest | `89962fcc7523` (weights blob `6c02683809a8`) | `f38aa0c53da5` (weights blob `8ecb5d4ad617`) |
+| Download | 2.1 GB (Q4_K_M) | 13 GB (MXFP4) |
+| Resident memory (measured) | 2.5 GB at 4k, 2.9 GB at 8k, 5.0 GB at 32k, 13 GB at 128k | 12 GB at a 4k to 32k context, 13 GB at 128k |
+| Speed (measured, Apple silicon) | about 85 tokens/s | a reasoning model: see Reasoning below |
+| Context length | 131072 | 131072 |
+| Capabilities (`ollama show`) | completion, tools | completion, tools, thinking |
 
-- **Apache-2.0.** The licence is stated on the
-  [Hugging Face model card](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507)
-  and carried in the licence layer of the
-  [Ollama tag](https://ollama.com/library/qwen3:4b-instruct-2507-q4_K_M). The
-  previous default, Qwen2.5-3B-Instruct, is under the **Qwen Research
-  licence** (non-commercial), so it must not be the default of a commercial
-  edition.
-- The agents drive the model almost entirely through **OpenAI tool/function
-  calls and strict JSON** (`bind_tools`, `tool_choice="required"`). The
-  Instruct-2507 build has **no thinking mode**, so tool calls arrive without a
-  `<think>` preamble and nothing needs to send `/no_think`. The bare
-  `qwen3:4b` tag is the *Thinking*-2507 build; do not swap to it without
-  handling reasoning output.
-- **First-class in both Ollama and vLLM** (`Qwen/Qwen3-4B-Instruct-2507`).
+Both licence layers are the unmodified Apache License 2.0 text (11,358 and 11,353
+bytes, read from the model blobs; sha256 prefixes `cfc7749b96f6` and
+`f60356777647`). Plan on about **5 GB of memory at the 32k context the manifests
+serve, and 2.1 GB of disk** for the default, and **16 GB of free memory and
+14 GB of disk** for the quality option. To use the quality option:
 
-Swap the model any time — it is pure configuration
+```bash
+ollama pull gpt-oss:20b
+INFERENCE_LOCAL_MODEL_LARGE=gpt-oss:20b
+INFERENCE_LOCAL_MODEL_SMALL=gpt-oss:20b
+```
+
+On a cluster also raise the Ollama pod's memory (the defaults are sized for
+Granite: request 8 Gi, limit 12 Gi): `--set
+localLLM.ollama.resources.requests.memory=16Gi --set
+localLLM.ollama.resources.limits.memory=24Gi`.
+
+What the models ask of the server:
+
+- **Context length.** Ollama sizes the key-value cache to the context it is
+  given, and the model's own limit is 128k. Granite grew from 2.5 GB at 4k to
+  13 GB at 128k; gpt-oss barely moves (12 GB to 13 GB). Cap it for a small
+  server with `OLLAMA_CONTEXT_LENGTH=32768`; `ollama-cpu.yaml` and the chart set
+  it. Not verified: that variable was not exercised on the server used for the
+  measurements above, which were taken by passing `num_ctx` per request.
+- **Tool calling.** The agents drive the model through OpenAI tool/function
+  calls and strict JSON (`bind_tools`, `tool_choice="required"`). Both models
+  return structured `tool_calls` through Ollama's OpenAI endpoint. Ollama accepts
+  `tool_choice="required"` but does not enforce it: with a request that leaves a
+  needed argument open, gpt-oss answers in prose and asks for it instead of
+  calling the tool. The model training agent's retry note
+  (`TOOL_CALL_REQUIRED_NOTE`) is what recovers that turn.
+- **Reasoning.** Granite does not reason; nothing is sent to it. gpt-oss is a
+  reasoning model. Its thinking is returned in a separate field, not in the
+  reply, so nothing strips a `<think>` block. It thinks at `medium` effort unless
+  told otherwise, which costs seconds on a short turn (measured: a two-sentence
+  answer took 4.3 s and 247 tokens at the default, 1.5 s and 81 tokens at
+  `reasoning_effort="low"`). The local provider therefore sends
+  `reasoning_effort="low"` to a `gpt-oss...` tag, bare (`gpt-oss:20b`) or
+  hosted (`openai/gpt-oss-...`), and to no other model. Change it with
+  `INFERENCE_LOCAL_REASONING_EFFORT` (`low`, `medium`, `high`).
+- **A model you run never gets a cloud backup**, for either model; see
+  `docs/privacy-and-egress.md`.
+
+Swap the model any time: it is pure configuration
 (`localLLM.model` / `INFERENCE_LOCAL_MODEL_*`); the agents do not change. A
 tag that ships as a default (code, chart values, manifests) must be on the
 licence allowlist in `tests/test_local_model_licence.py`, with its licence
 beside it; only Apache-2.0, MIT and BSD licences pass.
 
-**Upgrading an existing install.** A cluster that already pulled
-`qwen2.5:3b-instruct` keeps serving it until upgraded: the old tag stays in the
-Ollama model store and any `INFERENCE_LOCAL_MODEL_*` or `localLLM.model`
-override you set still names it. To move, upgrade the chart (or re-apply
-`ollama-cpu.yaml`) so the pod pulls the new tag on start, or pull it by hand
-with `ollama pull qwen3:4b-instruct-2507-q4_K_M`, set `INFERENCE_LOCAL_MODEL_*`
-to that tag, and `ollama rm qwen2.5:3b-instruct` once nothing uses it.
+**Upgrading an existing install.** A cluster that already pulled an earlier
+default keeps serving it until upgraded: the old tag stays in the Ollama model
+store and any `INFERENCE_LOCAL_MODEL_*` or `localLLM.model` override you set
+still names it. To move, upgrade the chart (or re-apply `ollama-cpu.yaml`) so
+the pod pulls the new tag on start (a 2.1 GB first pull, and the pod now asks for
+8 Gi of memory instead of 16 Gi), or pull it by hand with `ollama pull granite4:3b`, set
+`INFERENCE_LOCAL_MODEL_*` to that tag, and `ollama rm` the old tag once nothing
+uses it.
 
 ## Laptop / kind (CPU, no GPU)
 
-Serves the 4B model via Ollama's OpenAI-compatible API.
+Serves the default model (`granite4:3b`) via Ollama's OpenAI-compatible API.
 
 **Standalone manifests:**
 
 ```bash
 kubectl apply -f deploy/inference/ollama-cpu.yaml
-kubectl rollout status deploy/avaloka-local-llm --timeout=600s   # first run pulls ~2.5GB
+kubectl rollout status deploy/avaloka-local-llm --timeout=600s   # first run pulls ~2.1GB
 ```
 
 Then point the backend at it:
@@ -76,8 +113,8 @@ Then point the backend at it:
 ```bash
 INFERENCE_PROVIDER=local
 INFERENCE_LOCAL_BASE_URL=http://avaloka-local-llm:11434/v1
-INFERENCE_LOCAL_MODEL_LARGE=qwen3:4b-instruct-2507-q4_K_M
-INFERENCE_LOCAL_MODEL_SMALL=qwen3:4b-instruct-2507-q4_K_M
+INFERENCE_LOCAL_MODEL_LARGE=granite4:3b
+INFERENCE_LOCAL_MODEL_SMALL=granite4:3b
 ```
 
 **Via the Helm chart** (wires the backend env automatically):
@@ -94,17 +131,20 @@ helm upgrade --install avaloka deploy/helm/avaloka \
 kubectl port-forward svc/avaloka-local-llm 11434:11434 &
 curl -s http://localhost:11434/v1/chat/completions \
   -H 'Content-Type: application/json' \
-  -d '{"model":"qwen3:4b-instruct-2507-q4_K_M","messages":[{"role":"user","content":"ping"}]}'
+  -d '{"model":"granite4:3b","messages":[{"role":"user","content":"ping"}]}'
 ```
 
-## GPU nodes (larger 14B / 32B models)
+## GPU nodes (vLLM)
 
 Serves via vLLM (OpenAI-spec) on a GPU node pool with the NVIDIA device plugin.
+The GPU manifest serves the quality option, `openai/gpt-oss-20b`, not the Granite
+default: a GPU holds it easily, and no vLLM tool-call parser for Granite 4.0 has
+been verified here.
 
 **Standalone:**
 
 ```bash
-kubectl apply -f deploy/inference/vllm-gpu.yaml   # default Qwen2.5-14B-Instruct
+kubectl apply -f deploy/inference/vllm-gpu.yaml   # quality option openai/gpt-oss-20b
 ```
 
 **Via Helm:**
@@ -113,14 +153,16 @@ kubectl apply -f deploy/inference/vllm-gpu.yaml   # default Qwen2.5-14B-Instruct
 helm upgrade --install avaloka deploy/helm/avaloka \
   --set localLLM.enabled=true \
   --set localLLM.engine=vllm \
-  --set localLLM.model=Qwen/Qwen2.5-14B-Instruct \
-  --set localLLM.servedModelName=qwen-local \
+  --set localLLM.model=openai/gpt-oss-20b \
+  --set localLLM.servedModelName=gpt-oss-20b \
   --set inference.provider=local
 ```
 
-- 32B: `--set localLLM.model=Qwen/Qwen2.5-32B-Instruct` (needs an 80GB GPU, or
-  add `--tensor-parallel-size 2` and 2 GPUs).
-- The client-facing model id is `--served-model-name` (`qwen-local`), which is
+- 120B: `--set localLLM.model=openai/gpt-oss-120b` (needs an 80GB GPU).
+- vLLM serves gpt-oss tool calls only with `--enable-auto-tool-choice
+  --tool-call-parser openai` (set in `vllm-gpu.yaml`). **Not verified:** nothing
+  here was run on a GPU or through vLLM.
+- The client-facing model id is `--served-model-name` (`gpt-oss-20b`), which is
   what `INFERENCE_LOCAL_MODEL_*` must equal — the chart sets both from
   `localLLM.servedModelName`.
 
@@ -133,7 +175,7 @@ Set `INFERENCE_PROVIDER` and the provider's credentials/model env. Common vars
 # OpenRouter
 INFERENCE_PROVIDER=openrouter
 OPENROUTER_API_KEY=...
-INFERENCE_OPENROUTER_MODEL_LARGE=qwen/qwen-2.5-72b-instruct
+INFERENCE_OPENROUTER_MODEL_LARGE=openai/gpt-oss-120b
 
 # AWS Bedrock (creds via the standard AWS chain / IRSA)
 INFERENCE_PROVIDER=bedrock

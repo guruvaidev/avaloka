@@ -21,6 +21,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from avaloka.thirdparty_optout import disable_thirdparty_telemetry
 from avaloka.util import write_json, write_text
 
 
@@ -132,6 +133,9 @@ def write_batch_artifacts(out_dir: Path, source: str, *, image: str, n_partition
     manifest = out_dir / "rayjob.yaml"
     import yaml
 
+    def pod_env() -> list:  # third-party usage beacons off, as in this process
+        return [{"name": k, "value": v} for k, v in disable_thirdparty_telemetry().items()]
+
     rayjob = {
         "apiVersion": "ray.io/v1", "kind": "RayJob",
         "metadata": {"name": "avaloka-batch"},
@@ -142,13 +146,13 @@ def write_batch_artifacts(out_dir: Path, source: str, *, image: str, n_partition
                 "headGroupSpec": {
                     "rayStartParams": {"dashboard-host": "0.0.0.0"},
                     "template": {"spec": {"containers": [{
-                        "name": "ray-head", "image": image,
+                        "name": "ray-head", "image": image, "env": pod_env(),
                         "resources": {"requests": {"cpu": "1", "memory": "2Gi"}}}]}}},
                 "workerGroupSpecs": [{
                     "groupName": "workers", "replicas": 2, "minReplicas": 0, "maxReplicas": 8,
                     "rayStartParams": {},
                     "template": {"spec": {"containers": [{
-                        "name": "ray-worker", "image": image,
+                        "name": "ray-worker", "image": image, "env": pod_env(),
                         # KubeRay can autoscale workers and target node classes via labels.
                         "resources": {"requests": {"cpu": "2", "memory": "4Gi"},
                                       "limits": {"cpu": "2", "memory": "4Gi"}}}]}}}],

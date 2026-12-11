@@ -19,6 +19,7 @@ HF_HUB_OFFLINE=1.
 from __future__ import annotations
 
 import logging
+import os
 import socket
 import sys
 import types
@@ -60,6 +61,23 @@ def egress(monkeypatch):
 
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", transport)
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", atransport)
+    # The openai SDK 3.x (langchain-openai 1.x) sends through httpx2, a fork of httpx
+    # with its own transport classes; patching httpx alone would let an embeddings
+    # call reach the socket layer below before it is refused (still refused, but
+    # recorded as "connect ..." rather than the URL). Refuse it at the transport too.
+    try:
+        import httpx2
+    except ImportError:  # openai <3 still on httpx
+        pass
+    else:
+        def transport2(self, request):
+            _refuse(f"{request.method} {request.url}", httpx2.ConnectError("refused by test", request=request))
+
+        async def atransport2(self, request):
+            _refuse(f"{request.method} {request.url}", httpx2.ConnectError("refused by test", request=request))
+
+        monkeypatch.setattr(httpx2.HTTPTransport, "handle_request", transport2)
+        monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", atransport2)
     monkeypatch.setattr(requests.Session, "send", req_send)
     monkeypatch.setattr(socket.socket, "connect", connect)
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
@@ -287,59 +305,13 @@ def test_redis_semantic_search_still_matches_same_space_vectors(monkeypatch):
     assert rc.search_schema_semantically("u1", "anything") == {"table": "qqq"}
 
 
-def test_milvus_warns_once_when_stored_rows_come_from_another_space(caplog):
-    from app.services.db.milvus_client import MilvusClientImpl
-
-    queries = []
-
-    class _Coll:
-        def query(self, **kw):
-            queries.append(kw)
-            return [{"vector": _openai_like_vec()}, {"vector": _local_vec()}]
-
-        def insert(self, *a, **k):
-            pass
-
-        def flush(self):
-            pass
-
-    mc = MilvusClientImpl()
-    mc._collection = _Coll()
-    with caplog.at_level(logging.WARNING):
-        mc.insert_insight(session_id="s", content="c", vector=_local_vec())
-        mc.insert_insight(session_id="s", content="c", vector=_local_vec())
-
-    assert len(queries) == 1, "the stored-vector check must run once per process"
-    assert "1 of 2 sampled rows" in caplog.text and "re-embed" in caplog.text
-
-
-def test_milvus_space_check_never_breaks_an_insert():
-    from app.services.db.milvus_client import MilvusClientImpl
-
-    inserted = []
-
-    class _Coll:
-        def query(self, **kw):
-            raise RuntimeError("vector output not supported")
-
-        def insert(self, data, **k):
-            inserted.append(data)
-
-        def flush(self):
-            pass
-
-    mc = MilvusClientImpl()
-    mc._collection = _Coll()
-    mc.insert_insight(session_id="s", content="c", vector=_local_vec())
-    assert len(inserted) == 1
-
-
 # --- the real bundled model (runs where it is cached, e.g. the API image) -------
 
 
 def test_real_local_model_returns_nonzero_vectors_and_makes_no_request(egress, monkeypatch):
     pytest.importorskip("sentence_transformers")
     import app.services.embedding_utils as mod
+    from app.core.offline import ModelNotCached
 
     for key in ("EMBEDDING_PROVIDER", "EMBEDDING_OPENAI_API_KEY", "APP_ENV",
                 "SENTENCE_TRANSFORMER_MODEL"):
@@ -351,9 +323,15 @@ def test_real_local_model_returns_nonzero_vectors_and_makes_no_request(egress, m
     monkeypatch.setattr(mod, "_warned", set(), raising=False)
     try:
         mod._get_st_model("all-MiniLM-L6-v2")
-    except Exception:   # 1.6 has no offline loader: a cache miss surfaces as OSError & co.
-        pytest.skip("all-MiniLM-L6-v2 is not in the local HF cache")
-    egress.clear()   # this is about embedding, not loading
+    except ModelNotCached:
+        # Under CI a skip here would be a green line that tested nothing: the
+        # gate must supply the model (scripts/prefetch_test_embedding_model.py).
+        if os.environ.get("CI", "").strip().lower() not in ("", "0", "false"):
+            pytest.fail("all-MiniLM-L6-v2 is not in the HF cache and CI is set; run "
+                        "scripts/prefetch_test_embedding_model.py before the gate")
+        pytest.skip("all-MiniLM-L6-v2 is not in the local HF cache "
+                    "(scripts/prefetch_test_embedding_model.py)")
+    egress.clear()   # loading is covered by test_offline_egress; this is about embedding
 
     vec = mod.embed_text(SYNTH, target_dim=1536)
 

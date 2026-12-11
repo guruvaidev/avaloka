@@ -1,0 +1,78 @@
+{
+ "reference": {
+  "day_basis": "calendar",
+  "dispersion_p": 0.0,
+  "kruskal_p": 0.343785,
+  "location_differs": false,
+  "median_ratio": 1.0,
+  "open_orders_excluded": 20,
+  "p90_ratio": 1.931677,
+  "pairwise_dispersion_holm": {
+   "S1": 1.0,
+   "S2": 1.0,
+   "S3": 1.0,
+   "S4": 0.0,
+   "S6": 1.0
+  },
+  "quantiles": {
+   "S1": {
+    "cv": 0.26,
+    "mean": 12.06,
+    "median": 11.0,
+    "n": 400,
+    "p90": 17.0,
+    "p95": 18.0
+   },
+   "S2": {
+    "cv": 0.26,
+    "mean": 12.48,
+    "median": 12.0,
+    "n": 400,
+    "p90": 17.0,
+    "p95": 19.0
+   },
+   "S3": {
+    "cv": 0.26,
+    "mean": 12.35,
+    "median": 12.0,
+    "n": 400,
+    "p90": 16.1,
+    "p95": 18.0
+   },
+   "S4": {
+    "cv": 0.87,
+    "mean": 15.61,
+    "median": 12.0,
+    "n": 400,
+    "p90": 31.1,
+    "p95": 41.0
+   },
+   "S5": {
+    "cv": 0.25,
+    "mean": 12.44,
+    "median": 12.0,
+    "n": 400,
+    "p90": 16.1,
+    "p95": 18.0
+   },
+   "S6": {
+    "cv": 0.25,
+    "mean": 12.44,
+    "median": 12.0,
+    "n": 400,
+    "p90": 16.0,
+    "p95": 18.0
+   }
+  },
+  "widest_tail_supplier": "S4"
+ },
+ "seed": 20261129,
+ "skill": "operations/lead-time-variability",
+ "truth": {
+  "dispersion_p_max": 0.01,
+  "location_differs": false,
+  "p90_ratio_min": 1.8,
+  "same_median": true,
+  "widest_tail_supplier": "S4"
+ }
+}

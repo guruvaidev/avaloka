@@ -1,5 +1,4 @@
 import { supabase } from "@/integrations/supabase/client";
-import { BACKEND_API_BASE } from "@/lib/api/backend-config";
 
 export type AnalysisVersion = {
   prompt_ts: string;
@@ -34,7 +33,6 @@ async function proxyBackend(path: string, init?: { method?: string; body?: unkno
   const headers: Record<string, string> = {
     Authorization: `Bearer ${token}`,
     "X-Backend-Path": path,
-    "X-Backend-Base": BACKEND_API_BASE,
   };
   if (init?.body !== undefined) headers["Content-Type"] = "application/json";
   return fetch("/api/public/backend-proxy", {

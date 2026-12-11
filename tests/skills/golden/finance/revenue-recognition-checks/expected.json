@@ -1,0 +1,18 @@
+{
+ "reference": {
+  "before_start": 4,
+  "clean_contracts_tie_out": true,
+  "contracts_with_exception": 16,
+  "deferred_balance_clean": 0.0,
+  "over_recognised": 7,
+  "schedule_mismatch": 5
+ },
+ "seed": 20261129,
+ "skill": "finance/revenue-recognition-checks",
+ "truth": {
+  "before_start": 4,
+  "clean_contracts_tie_out": true,
+  "over_recognised": 7,
+  "schedule_mismatch": 5
+ }
+}

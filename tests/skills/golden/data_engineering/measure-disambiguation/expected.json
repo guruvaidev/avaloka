@@ -1,0 +1,43 @@
+{
+ "reference": {
+  "candidates": [
+   "gross_revenue",
+   "net_revenue"
+  ],
+  "derivable": {
+   "net_revenue": "gross_revenue - discount"
+  },
+  "excluded": [
+   "revenue_rank"
+  ],
+  "independent": [
+   "gross_revenue"
+  ],
+  "totals": {
+   "gross_revenue": 531432.84,
+   "net_revenue": 504245.24
+  },
+  "units": {
+   "gross_revenue": null,
+   "net_revenue": null
+  },
+  "verdict": "ask",
+  "word": "revenue"
+ },
+ "seed": 20261129,
+ "skill": "data_engineering/measure-disambiguation",
+ "truth": {
+  "candidates": [
+   "gross_revenue",
+   "net_revenue"
+  ],
+  "derivable": {
+   "net_revenue": "gross_revenue - discount"
+  },
+  "excluded": [
+   "revenue_rank"
+  ],
+  "verdict": "ask",
+  "word": "revenue"
+ }
+}

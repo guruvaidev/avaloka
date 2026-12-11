@@ -139,16 +139,16 @@ def test_local_returns_chatopenai_at_incluster_default(monkeypatch):
     assert type(llm).__name__ == "ChatOpenAI"
     from app.core.inference import DEFAULT_LOCAL_MODEL
 
-    assert llm.model_name == DEFAULT_LOCAL_MODEL == "qwen3:4b-instruct-2507-q4_K_M"
+    assert llm.model_name == DEFAULT_LOCAL_MODEL == "granite4:3b"
     assert str(llm.openai_api_base) == "http://avaloka-local-llm:11434/v1"
 
 
 def test_local_base_url_and_model_env_override(monkeypatch):
     monkeypatch.setenv("INFERENCE_PROVIDER", "local")
     monkeypatch.setenv("INFERENCE_LOCAL_BASE_URL", "http://my-llm:8000/v1")
-    monkeypatch.setenv("INFERENCE_LOCAL_MODEL_LARGE", "qwen-local")
+    monkeypatch.setenv("INFERENCE_LOCAL_MODEL_LARGE", "my-local-model")
     llm = _mk()
-    assert llm.model_name == "qwen-local"
+    assert llm.model_name == "my-local-model"
     assert str(llm.openai_api_base) == "http://my-llm:8000/v1"
 
 

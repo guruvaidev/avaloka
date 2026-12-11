@@ -42,6 +42,9 @@ def render_rayjob_yaml_from_file(
         "__CLOUD_SECRET_NAME__": cloud_secret_name,
     }
 
+    from app.infra.ray_manager import apply_ray_image
+
+    text = apply_ray_image(text)
     for k, v in replacements.items():
         text = text.replace(k, v)
 

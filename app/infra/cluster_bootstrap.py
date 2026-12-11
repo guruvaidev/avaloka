@@ -63,6 +63,8 @@ def provision(args) -> int:
         kp = LocalKindProvider()
         for img in (
             deploy_stack.API_IMAGE,
+            # The langgraph pod's image (avaloka-api -> avaloka-langgraph in the chart).
+            deploy_stack.LANGGRAPH_IMAGE,
             deploy_stack.RAY_IMAGE,
             deploy_stack.WEBUI_IMAGE,
             # supabase.functions pulls this IfNotPresent, so it must reach the node.
@@ -161,7 +163,8 @@ def _finish(results: List[dict], provider: str | None = None) -> int:
             print("  • Ray dashboard:  http://localhost:8265  (kind NodePort)")
         else:
             print("  • Avaloka API:    kubectl port-forward svc/avaloka 9000:9000  (try /health, /docs)")
-            print("  • Ray dashboard:  kubectl port-forward svc/avaloka-raycluster-head-svc 8265:8265")
+            print("  • Ray dashboard:  kubectl port-forward svc/avaloka-raycluster-head-svc 8265:8265"
+                  "  (token: Secret avaloka-ray-auth, key auth_token)")
         print("  • Inference:      kubectl port-forward svc/avaloka-inference-serve-svc 8000:8000")
         print("  • Pods:           kubectl get pods")
     print("=" * 60)
@@ -176,7 +179,7 @@ def main(argv: List[str] | None = None) -> int:
     p.add_argument("--ray-address", default=None, help="Existing Ray address for connect mode (or set RAY_ADDRESS).")
     p.add_argument("--service-type", default=None, help="Override avaloka Service type (ClusterIP/NodePort/LoadBalancer).")
     p.add_argument("--skip-serve", action="store_true", help="Skip deploying the Ray Serve inference app.")
-    p.add_argument("--data-stack", nargs="*", default=[], help="Optional data-stack components (postgres kafka milvus neo4j opensearch).")
+    p.add_argument("--data-stack", nargs="*", default=[], help="Optional data-stack components (postgres kafka neo4j opensearch).")
     args = p.parse_args(argv)
 
     return connect(args) if args.mode == "connect" else provision(args)

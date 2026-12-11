@@ -79,6 +79,25 @@ def idle_minutes() -> int:
     return max(1, int(os.getenv("RAY_USER_CLUSTER_IDLE_MINUTES", "60")))
 
 
+def max_total() -> int:
+    """Most per-user clusters that may exist at once (0 = no cap). One per user is
+    already the rule; this bounds the sum, so a burst of sign-ups cannot start a
+    fleet of 4-CPU/16 GiB workers."""
+    try:
+        return int(os.getenv("RAY_USER_CLUSTER_MAX_TOTAL", "20"))
+    except ValueError:
+        return 20
+
+
+def stuck_minutes() -> float:
+    """A cluster that is still not Ready this long after it was created is deleted."""
+    return float(os.getenv("RAY_USER_CLUSTER_STUCK_MINUTES", "30"))
+
+
+class UserClusterLimitReached(RuntimeError):
+    """Starting one more per-user cluster would pass RAY_USER_CLUSTER_MAX_TOTAL."""
+
+
 def _plans() -> set:
     raw = os.getenv("RAY_PER_USER_CLUSTER_PLANS", "professional")
     return {p.strip().lower() for p in raw.split(",") if p.strip()}
@@ -193,8 +212,19 @@ def _state(obj: Optional[Dict[str, Any]]) -> str:
 _VERSION_RE = re.compile(r":(\d+\.\d+\.\d+)")
 
 
+# The app's own Ray release (requirements.txt): Ray Client refuses a version
+# mismatch between this process and the head it connects to, so a user cluster
+# built from a default image must run the Ray the app pins. The py311 tag
+# matches the API image's interpreter (Ray Client checks the Python minor too).
+# tests/test_ray_version_alignment.py holds this with every other Ray pin.
+# The Avaloka Ray image (deploy/docker/Dockerfile.ray, FROM that release): jobs
+# import avaloka.io and install nothing at start, so a stock Ray image will not do.
+DEFAULT_IMAGE = "avaloka-ray:latest"
+DEFAULT_RAY_VERSION = "2.56.0"
+
+
 def _image() -> str:
-    return (os.getenv("RAY_USER_CLUSTER_IMAGE") or "rayproject/ray:2.10.0").strip()
+    return (os.getenv("RAY_USER_CLUSTER_IMAGE") or os.getenv("AVALOKA_RAY_IMAGE") or DEFAULT_IMAGE).strip()
 
 
 def _ray_version(image: str) -> str:
@@ -202,7 +232,7 @@ def _ray_version(image: str) -> str:
     if explicit:
         return explicit
     match = _VERSION_RE.search(image)
-    return match.group(1) if match else "2.10.0"
+    return match.group(1) if match else DEFAULT_RAY_VERSION
 
 
 def _logical_cpus(cpu: str) -> str:
@@ -241,6 +271,8 @@ def build_manifest(user_id: str, now: Optional[datetime] = None) -> Dict[str, An
     # registry: ":latest" defaults to Always and would fail to pull. Set
     # IfNotPresent (or Never) for it, the same as the shared cluster.
     pull_policy = (os.getenv("RAY_USER_CLUSTER_IMAGE_PULL_POLICY") or "").strip()
+    if not pull_policy and "/" not in image:
+        pull_policy = "IfNotPresent"
 
     def pod(container: Dict[str, Any]) -> Dict[str, Any]:
         if pull_policy:
@@ -373,6 +405,20 @@ def _ensure_network_policy(user_id: str) -> None:
 def start(user_id: str) -> Dict[str, str]:
     """Create the user's cluster; returns at once (state 'starting')."""
     name = cluster_name(user_id)
+    if _get(name) is None:
+        # Only a NEW cluster is checked: an existing one is never refused its own restart.
+        from app.core import image_check
+        image_check.require(_image(), setting="RAY_USER_CLUSTER_IMAGE")
+        cap = max_total()
+        if cap > 0:
+            existing = ((_custom().list_namespaced_custom_object(
+                group=GROUP, version=VERSION, namespace=namespace(), plural=PLURAL,
+                label_selector=f"{LABEL_MANAGED}=true") or {}).get("items") or [])
+            if len(existing) >= cap:
+                raise UserClusterLimitReached(
+                    f"{len(existing)} per-user Ray clusters already exist (limit {cap}: "
+                    "RAY_USER_CLUSTER_MAX_TOTAL). Try again in a few minutes, or ask an operator "
+                    "to raise the limit.")
     try:
         _custom().create_namespaced_custom_object(
             group=GROUP, version=VERSION, namespace=namespace(), plural=PLURAL,
@@ -443,16 +489,16 @@ def ensure_running(user_id: str, timeout_s: Optional[float] = None,
     deadline = _monotonic() + timeout_s
     started = False
     while True:
-        state = _state(_get(name))
-        if state == "stopped":
+        phase = _state(_get(name))          # the cluster's phase, a short string
+        if phase == "stopped":
             start(user_id)
             started = True
-        elif state == "running" and _dashboard_answers(url):
+        elif phase == "running" and _dashboard_answers(url):
             if not started:
                 _touch_name(name)
             return url
         if _monotonic() >= deadline:
-            logger.warning("[user-ray] %s not ready after %.0fs (state=%s)", name, timeout_s, state)
+            logger.warning("[user-ray] %s not ready after %.0fs (phase=%s)", name, timeout_s, phase)
             return None
         _sleep(poll_s)
 
@@ -498,6 +544,18 @@ def reap_idle(now: Optional[datetime] = None) -> Dict[str, Any]:
         last = _parse((meta.get("annotations") or {}).get(ANN_LAST_ACTIVE)) \
             or _parse(meta.get("creationTimestamp")) or now
         idle_s = (now - last).total_seconds()
+        # Never became Ready (image that cannot be pulled, no capacity): do not wait
+        # out the idle limit, nothing is using it and it is billed meanwhile.
+        created = _parse(meta.get("creationTimestamp"))
+        # Both clocks must be past the limit: a cluster in use (heartbeat, job) keeps
+        # last-active fresh and is never taken for a stuck one.
+        if (created is not None and _state(obj) == "starting"
+                and (now - created).total_seconds() >= stuck_minutes() * 60
+                and idle_s >= stuck_minutes() * 60):
+            _delete_name(name)
+            summary["deleted"].append(name)
+            summary.setdefault("stuck", []).append(name)
+            continue
         if idle_s < limit_s:
             summary["kept"] += 1
             continue

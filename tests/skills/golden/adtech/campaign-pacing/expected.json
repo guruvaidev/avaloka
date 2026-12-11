@@ -1,0 +1,15 @@
+{
+ "reference": {
+  "earliest_exhaustion": "C07",
+  "over_pacing": 6,
+  "too_early": 2,
+  "under_pacing": 5
+ },
+ "seed": 20261129,
+ "skill": "adtech/campaign-pacing",
+ "truth": {
+  "earliest_exhaustion": "C07",
+  "over_pacing": 6,
+  "under_pacing": 5
+ }
+}

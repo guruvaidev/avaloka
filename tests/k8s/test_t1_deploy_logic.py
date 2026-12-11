@@ -263,7 +263,7 @@ def test_t1_8_api_port_probes_and_nodeport(rendered_chart):
 
 # --------------------------------------------------------------------------- T1.9
 def test_t1_9_single_source_ray_version():
-    """D2 guard: ray image tag == both CR rayVersion == requirements ray pin == 2.49.2."""
+    """D2 guard: ray image tag == both CR rayVersion == requirements ray pin == RAY_VERSION."""
     dockerfile = (REPO_ROOT / "deploy/docker/Dockerfile.ray").read_text()
     m = re.search(r"FROM rayproject/ray:([0-9.]+)-py311", dockerfile)
     assert m, "could not find ray base image tag"
@@ -278,8 +278,9 @@ def test_t1_9_single_source_ray_version():
     rs_ver = rs["spec"]["rayClusterConfig"]["rayVersion"]
 
     req = (REPO_ROOT / "requirements.txt").read_text()
-    rm = re.search(r"ray\[ml\]==([0-9.]+)", req)
-    assert rm, "could not find ray[ml] pin in requirements.txt"
+    # The extras changed from [ml] to [air,serve]; match the pin, not the extras.
+    rm = re.search(r"^ray\[[a-z,]+\]==([0-9.]+)", req, re.M)
+    assert rm, "could not find the ray pin in requirements.txt"
     req_ver = rm.group(1)
 
     assert img_tag == rc_ver == rs_ver == req_ver == RAY_VERSION, (
@@ -294,7 +295,7 @@ def test_t1_10_rbac_rayservices_and_ray_serve_url(rendered_chart):
     """D3 guard: rbac grants rayservices patch verbs; ConfigMap carries RAY_SERVE_URL."""
     docs = [d for d in yaml.safe_load_all(rendered_chart) if d]
     role = next(d for d in docs if d.get("kind") == "Role")
-    ray_rules = [r for r in role["rules"] if "ray.io" in r.get("apiGroups", [])]
+    ray_rules = [r for r in role["rules"] if any(g == "ray.io" for g in r.get("apiGroups", []))]
     assert ray_rules, "no ray.io rules in Role"
     rule = ray_rules[0]
     assert "rayservices" in rule["resources"]

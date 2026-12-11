@@ -1,0 +1,60 @@
+{
+ "reference": {
+  "ari_vs_planted": 1.0,
+  "k": 4,
+  "segment_sizes": [
+   400,
+   400,
+   400,
+   400
+  ],
+  "silhouette_by_k": {
+   "2": 0.559142,
+   "3": 0.683432,
+   "4": 0.78344,
+   "5": 0.667712,
+   "6": 0.561974,
+   "7": 0.433552,
+   "8": 0.421015
+  },
+  "stability_ari": 1.0,
+  "traits": {
+   "0": {
+    "avg_basket": 32.28,
+    "days_since_last": 150.05,
+    "discount_share": 0.15,
+    "orders_per_month": 0.47
+   },
+   "1": {
+    "avg_basket": 20.07,
+    "days_since_last": 5.4,
+    "discount_share": 0.05,
+    "orders_per_month": 5.94
+   },
+   "2": {
+    "avg_basket": 12.64,
+    "days_since_last": 19.9,
+    "discount_share": 0.41,
+    "orders_per_month": 3.02
+   },
+   "3": {
+    "avg_basket": 90.85,
+    "days_since_last": 60.3,
+    "discount_share": 0.02,
+    "orders_per_month": 0.98
+   }
+  }
+ },
+ "seed": 20261129,
+ "skill": "ml/clustering-segmentation",
+ "truth": {
+  "k": 4,
+  "min_ari": 0.9,
+  "segment_sizes": [
+   400,
+   400,
+   400,
+   400
+  ]
+ }
+}

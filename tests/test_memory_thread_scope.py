@@ -98,7 +98,7 @@ class _KeyedSignatures:
 
 
 class _KeyedInsights:
-    """Milvus: rows filed under the session_id they are inserted with; a search
+    """Layer 4: rows filed under the session_id they are inserted with; a search
     returns that key's rows (the ranking is not what is under test)."""
 
     _vector_dim = 8
@@ -157,7 +157,7 @@ def _orchestrator():
     mo.redis.search_schema_semantically.side_effect = cache.search_schema_semantically
     mo.redis.get_json.return_value = None
     mo.chroma = _KeyedSignatures()
-    mo.milvus = _KeyedInsights()
+    mo.episodic = _KeyedInsights()
     mo._embed = MagicMock(return_value=[0.0] * 8)
     mo._extract_context_with_llm = _fake_learner
     return mo
@@ -342,7 +342,7 @@ def test_an_explicit_preference_crosses_threads_but_a_task_instruction_does_not(
                              session_id=a["thread_id"], scope_id=USER)
     import time
     deadline = time.monotonic() + 30
-    while len(sum(mo.milvus.rows.values(), [])) < 2 and time.monotonic() < deadline:
+    while len(sum(mo.episodic.rows.values(), [])) < 2 and time.monotonic() < deadline:
         time.sleep(0.05)
     memory = _turn(mo, AGE_Q, _thread("c"))
     assert UNITS_PREF in memory["memory_hints"]
@@ -371,8 +371,8 @@ def test_unscoped_rows_stored_before_the_fix_are_not_served_to_any_thread():
     for sig in (MISS_SIG, WORK_SIG):
         mo.chroma.update_user_signature(USER, sig)
     mo.chroma.update_user_signature("sess-c", WORK_SIG)
-    mo.milvus.insert_insight(USER, WORK_HINT, "memory_llm")
-    mo.milvus.insert_insight("sess-c", MISS_HINT, "memory_llm")
+    mo.episodic.insert_insight(USER, WORK_HINT, "memory_llm")
+    mo.episodic.insert_insight("sess-c", MISS_HINT, "memory_llm")
     memory = _turn(mo, AGE_Q, _thread("c"))
     assert not _leaks(_memory_text(memory)), memory
     assert not _leaks(_memory_section(_planner_csv_info(memory)))

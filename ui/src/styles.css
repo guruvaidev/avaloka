@@ -13,8 +13,33 @@
 /* ----------------------------------------------------------------------------
  * Avaloka brand overrides on top of the Untitled UI default theme.
  * Brand palette is anchored on Figma utility-brand-600 = #1565ef.
- * Body / display font is General Sans (loaded in __root.tsx via Fontshare).
+ * Body / display font is Figtree, served from this origin (public/fonts).
+ *
+ * It used to be General Sans from api.fontshare.com: every page view sent the
+ * viewer's IP to a third party, and an offline install rendered fallback type.
+ * General Sans is not bundled instead because its licence (ITF FFL 2.0, s.02)
+ * forbids redistributing the font files, and this repository is public.
+ * Figtree is SIL OFL 1.1 (public/fonts/figtree/OFL.txt), which permits it.
  * -------------------------------------------------------------------------- */
+@font-face {
+  font-family: "Figtree Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 900;
+  src: url("/fonts/figtree/figtree-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Figtree Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 900;
+  src: url("/fonts/figtree/figtree-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 @theme {
   --color-ai-canvas: #f3f6fb;
   --color-ai-surface: #ffffff;
@@ -53,8 +78,8 @@
   --color-ai-subtle: #667085;
   --color-ai-line: #eaecf0;
   --color-ai-thead: #f9fafb;
-  --font-body: "General Sans", ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-display: "General Sans", ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-body: "Figtree Variable", ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Figtree Variable", ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif;
 
   --color-brand-50: #eff5ff;
   --color-brand-100: #dbe7ff;
@@ -366,13 +391,13 @@
 .ai-modal .ai-selected { border-color: var(--color-ai-primary); background: var(--color-ai-soft); }
 .ai-selected .ai-nav-number { background: var(--color-ai-primary); color: var(--color-ai-surface); }
 .ai-chart-card { min-width: 0; min-height: 500px; display: flex; flex-direction: column; padding: 20px 20px 12px; position: relative; overflow: hidden; }
-.ai-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 0 52px; }
-.ai-chart-title { min-width: 0; flex: 1; }
+.ai-card-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 0 52px; }
+.ai-chart-title { min-width: 0; flex: 1 1 220px; }
 .ai-chart-title h3 { font-size: 22px; font-weight: 700; line-height: 29px; }
 .ai-takeaway { color: var(--color-ai-muted); font-size: 14px; line-height: 20px; margin-top: 7px; }
 .ai-takeaway p { max-height: 120px; overflow: hidden; }
 .ai-more { font-size: 12px; margin-top: 2px; }
-.ai-card-tools { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.ai-card-tools { flex-shrink: 0; margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .ai-view-toggle { display: flex; border-radius: 8px; padding: 2px; background: var(--color-ai-neutral); }
 .ai-view-toggle .ai-control { font-size: 11px; padding: 7px 8px; color: var(--color-ai-muted); }
 .ai-modal .ai-view-active { background: var(--color-ai-surface); color: var(--color-ai-text); }
@@ -392,8 +417,8 @@
 .ai-rail-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; margin-bottom: 12px; }
 .ai-all-columns { font-size: 11px; text-decoration: underline; color: var(--color-ai-primary); }
 .ai-column-block { padding: 12px; border-bottom: 1px solid var(--color-ai-border); }
-.ai-column-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; font-size: 13px; }
-.ai-column-heading strong { overflow-wrap: anywhere; }
+.ai-column-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; font-size: 13px; }
+.ai-column-heading strong { overflow-wrap: break-word; max-width: 100%; }
 .ai-pill { display: inline-block; white-space: nowrap; border-radius: 6px; padding: 3px 7px; font-size: 10px; font-weight: 600; }
 .ai-value-high { background: var(--color-ai-success-soft); color: var(--color-ai-success); }
 .ai-value-medium, .ai-type-date { background: var(--color-ai-warning-soft); color: var(--color-ai-warning); }
@@ -577,8 +602,7 @@
 .analysis-workspace-scroll[data-table-view="true"] .analysis-main-section { flex: 1; min-height: 0; }
 .data-workspace-content[data-table-view="true"] { display: flex; flex-direction: column; overflow: auto; }
 .data-workspace-content[data-table-view="true"] > div { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.data-workspace-content[data-table-view="true"] [aria-label="Analysis results"] { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.data-workspace-content[data-table-view="true"] [aria-label="Analysis results"] > :last-child { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.data-workspace-content[data-results-view="true"] { display: flex; flex-direction: column; min-width: 0; overflow-x: hidden; overflow-y: auto; }
 .data-workspace-content[data-table-view="true"] div:has(> div > div > table) { height: auto; min-height: 0; flex: 1; }
 .data-workspace-content[data-table-view="true"] div:has(> div > div > div > table),
 .data-workspace-content[data-table-view="true"] div:has(> div > div > div > div > table) { display: flex; flex-direction: column; flex: 1; min-height: 0; }

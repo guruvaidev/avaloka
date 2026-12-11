@@ -1,0 +1,40 @@
+{
+ "reference": {
+  "card_tail_kept": true,
+  "changed_columns": [
+   "card_number",
+   "email",
+   "phone"
+  ],
+  "direct": {
+   "card_number": "credit_card",
+   "email": "email",
+   "phone": "phone"
+  },
+  "kinds": {
+   "card_number": "credit_card",
+   "email": "email",
+   "phone": "phone"
+  },
+  "untouched": [
+   "charge",
+   "notes",
+   "patient_id",
+   "visit_count"
+  ]
+ },
+ "seed": 20261129,
+ "skill": "data_engineering/pii-detection",
+ "truth": {
+  "clean_columns": [
+   "notes",
+   "visit_count",
+   "charge"
+  ],
+  "direct_columns": {
+   "card_number": "credit_card",
+   "email": "email",
+   "phone": "phone"
+  }
+ }
+}

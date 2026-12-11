@@ -55,7 +55,7 @@ def _require(tool: str) -> str:
 def _clean_env(home: Path, extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     """The caller's environment minus anything that would aim git or the script elsewhere."""
     drop = ("SRC_BRANCH", "REMOTE", "PUBLISH_REMOTE", "PUBLISH_BRANCH", "PUBLISH_BASE",
-            "PUBLISH_CONFIRM", "DST_BRANCH", "GEN_BRANCH")
+            "PUBLISH_CONFIRM", "PUBLISH_FORCE", "DST_BRANCH", "GEN_BRANCH")
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k not in drop}
     env.update({
         "HOME": str(home),
@@ -183,7 +183,7 @@ def test_c8_04_branch_model_doc_describes_two_hops() -> None:
     doc = BRANCH_MODEL_DOC.read_text(encoding="utf-8")
     assert not re.search(r"generate-oss\.sh\s+--write", doc), (
         "docs/oss-branch-model.md still tells the reader to run --write")
-    flow = [line for line in doc.splitlines() if line.startswith("develop-1.6  ──")]
+    flow = [line for line in doc.splitlines() if line.startswith("source branch  ──")]
     assert flow, "docs/oss-branch-model.md lost its flow line"
     assert all("oss/1.6" not in line for line in flow), (
         f"the flow line still routes through the retired branch: {flow}")
@@ -316,6 +316,87 @@ def test_c8_10_dry_run_matches_what_publish_would_build(source_repo, tmp_path: P
 
 
 # ---------------------------------------------------------------------------
+# The manifest declares every top-level path the public tree carries
+# ---------------------------------------------------------------------------
+#
+# Exclusion alone is a one-sided guard: a directory that lands on the source
+# branch and is not named under ``exclude`` ships on the next generation, and
+# nothing says whether that was decided or overlooked. ``top_level`` is the
+# other side. The entries of the tracked tree that survive the exclusions must
+# equal it exactly, so a new top-level path has to be either listed (published
+# on purpose) or excluded (withheld on purpose) before it can go anywhere.
+
+MANIFEST = REPO_ROOT / "oss" / "manifest.yaml"
+
+
+def _tracked_paths() -> list:
+    """``git ls-files`` of this checkout: what ``git archive`` would publish."""
+    _require("git")
+    run = subprocess.run(["git", "ls-files", "-z"], cwd=REPO_ROOT, capture_output=True, text=True)
+    if run.returncode != 0:
+        message = f"git ls-files failed in {REPO_ROOT}; cannot enumerate the tracked tree"
+        if os.environ.get("CI", "").strip().lower() not in ("", "0", "false"):
+            pytest.fail(message + f". CI is set, so this is a failure rather than a skip.\n{run.stderr}")
+        pytest.skip(message)
+    return [p for p in run.stdout.split("\0") if p]
+
+
+def _survives(rel: str, excludes: list) -> bool:
+    """Whether the generator leaves ``rel`` in the tree, by the manifest's rules.
+
+    The same semantics as the ``== excluding ==`` step of the script: a ``path``
+    ending in ``/`` withholds the directory, otherwise the one file; an entry
+    with ``keep_globs`` keeps the files whose basename matches one of them.
+    """
+    import fnmatch
+
+    for entry in excludes:
+        path = str(entry["path"]).strip().strip('"')
+        if path.endswith("/"):
+            if not rel.startswith(path):
+                continue
+        elif rel != path and not rel.startswith(path + "/"):
+            continue
+        keep = entry.get("keep_globs") or []
+        if keep and any(fnmatch.fnmatch(rel.rsplit("/", 1)[-1], g) for g in keep):
+            continue
+        return False
+    return True
+
+
+def test_c8_11_manifest_declares_every_published_top_level_path() -> None:
+    """``top_level`` equals the top-level entries that survive ``exclude``, exactly.
+
+    Both directions matter. An entry in the tree but not in the list is a new
+    path nobody decided about; an entry in the list but not in the tree is a
+    stale declaration, which is how a list like this stops being read.
+    """
+    import yaml
+
+    manifest = yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))
+    declared = manifest.get("top_level")
+    assert declared, "oss/manifest.yaml has no top_level section"
+    assert len(declared) == len(set(declared)), f"top_level lists an entry twice: {declared}"
+    assert declared == sorted(declared), "top_level is kept sorted so a diff reads as one line per change"
+    excludes = manifest.get("exclude") or []
+    wholly_excluded = {str(e["path"]).strip('"').rstrip("/") for e in excludes if "/" not in str(e["path"]).strip('"').rstrip("/")}
+    assert not set(declared) & wholly_excluded, (
+        f"listed as published and withheld at once: {sorted(set(declared) & wholly_excluded)}")
+
+    survivors = {rel.split("/", 1)[0] for rel in _tracked_paths() if _survives(rel, excludes)}
+    # A root-level overlay file (DCO, GOVERNANCE.md, MAINTAINERS.md) is tracked
+    # only on the generated public tree, where this test also runs; the overlay
+    # section is the decision that published it, so it is not "undeclared"
+    # there. On the source branch it is not tracked at the root, so it is not
+    # "stale" either: top_level keeps listing what the source tree carries.
+    overlaid = {str(o).split("/", 1)[0] for o in (manifest.get("overlay") or []) if "/" not in str(o)}
+    undeclared = sorted(survivors - set(declared) - overlaid)
+    stale = sorted(set(declared) - survivors)
+    assert not undeclared, (
+        f"top-level path(s) would reach the public tree without a decision: {undeclared}. "
+        "Add each to top_level in oss/manifest.yaml to publish it, or to exclude to withhold it.")
+    assert not stale, (
+        f"top_level in oss/manifest.yaml lists path(s) that are no longer tracked: {stale}")
 # Splices and invariants: the public tree can differ from the source line by
 # line, and every such difference is checked rather than assumed
 # ---------------------------------------------------------------------------
@@ -474,3 +555,205 @@ def test_c8_17_an_optional_row_may_be_absent_but_not_miscounted(source_repo, tmp
     run = _run_generator(src, {**env, "OSS_OUT_DIR": str(tmp_path / "twice")})
     assert run.returncode != 0, run.stdout
     assert "FAIL row 2: NOTES.md -- text occurs 2 times, expected 0|1" in run.stdout, run.stdout
+
+
+# ---------------------------------------------------------------------------
+# Internal records are withheld AND guarded
+# ---------------------------------------------------------------------------
+#
+# docs/ is published broadly and only named subtrees are withheld, so an
+# exclude entry on its own is one edit from silently republishing what it
+# hides. The manifest pairs each with an assert_no_paths guard, which makes
+# the generator refuse to write rather than ship the path. This test holds
+# both halves of that pairing for the records that have been published by
+# accident before, or whose branches arrived with the pairing already made.
+#
+# Frozen deliberately: a new internal record is a visible edit here with a
+# reason, not something that quietly joins (or quietly leaves) the set.
+
+#: (path as the exclude entry spells it, where the record actually lives)
+WITHHELD_INTERNAL_RECORDS = (
+    # The defect register. It shipped from tests/plan_execution/ until it moved
+    # here (DEF-016 says why it cannot be published as it stands).
+    ("docs/defects/", "docs/defects/findings.json"),
+    ("docs/design/DOMAIN-UNDERSTANDING-1.6-1.8.md", "docs/design/DOMAIN-UNDERSTANDING-1.6-1.8.md"),
+    ("docs/operations/PLATFORM-ADMIN-DESIGN.md", "docs/operations/PLATFORM-ADMIN-DESIGN.md"),
+    ("docs/design/1.7-INSTANT-ANALYSIS.md", "docs/design/1.7-INSTANT-ANALYSIS.md"),
+)
+
+
+def _manifest() -> dict:
+    import yaml
+
+    return yaml.safe_load((REPO_ROOT / "oss" / "manifest.yaml").read_text("utf-8"))
+
+
+@pytest.mark.parametrize("entry,record", WITHHELD_INTERNAL_RECORDS, ids=[e for e, _ in WITHHELD_INTERNAL_RECORDS])
+def test_c8_18_an_internal_record_is_excluded_and_guarded(entry: str, record: str) -> None:
+    """The record exists, the manifest excludes its path, and assert_no_paths guards it."""
+    from tests.contract.test_c3_release_coherence import _withheld_from_public_tree
+
+    if not (REPO_ROOT / record).exists() and _withheld_from_public_tree(entry):
+        # The generated public tree is the one place the record is rightly
+        # absent: the exclusion worked. The existence half runs at source.
+        pytest.skip(f"{record} is withheld from the public tree by oss/manifest.yaml")
+    assert (REPO_ROOT / record).is_file(), (
+        f"{record} is absent; if it moved, update WITHHELD_INTERNAL_RECORDS and the "
+        "manifest together -- an exclude on a path that no longer exists protects nothing")
+    manifest = _manifest()
+    excluded = {e["path"] for e in manifest["exclude"] if isinstance(e, dict) and "path" in e}
+    assert entry in excluded, (
+        f"oss/manifest.yaml no longer excludes {entry}; the next generation publishes {record}")
+    guard = entry.rstrip("/") + "/**/*" if entry.endswith("/") else entry
+    assert guard in set(manifest["assert_no_paths"]), (
+        f"oss/manifest.yaml excludes {entry} but assert_no_paths has no {guard!r}, so a "
+        "dropped or mistyped exclude would ship it without the generator refusing")
+
+
+def test_c8_19_the_defect_register_is_not_under_a_published_tree() -> None:
+    """The old location stays empty: tests/ is published, docs/defects/ is not."""
+    assert not (REPO_ROOT / "tests" / "plan_execution" / "findings.json").exists(), (
+        "the defect register is back under tests/plan_execution/, which the public tree "
+        "carries; it belongs in docs/defects/ (withheld)")
+
+
+# ---------------------------------------------------------------------------
+# --publish: a generic message, and no clobbering of an existing public branch
+# ---------------------------------------------------------------------------
+#
+# The squash commit is public history, so its message names no internal branch
+# and no source commit. And the push used to be unconditionally forced (``+``),
+# which would silently replace the head of any branch already on the public
+# remote (an open pull request's branch, say). ``--publish`` now reads the
+# remote branch first (git ls-remote, read-only) and picks a mode.
+# The "remote" in these cases is a local bare repository: no network.
+
+def _publish_fixture(source_repo, tmp_path: Path):
+    """The source repo plus a bare ``github`` remote holding ``main`` (one commit)."""
+    src, env = source_repo
+    bare = tmp_path / "public.git"
+    _git(tmp_path, env, "init", "-q", "--bare", "-b", "main", str(bare))
+    # A forced push to a bare repo that refuses non-fast-forwards is rejected by
+    # the remote itself, so a "no force" claim is checked by git, not by grep.
+    _git(bare, env, "config", "receive.denyNonFastForwards", "true")
+    seed = tmp_path / "seed"
+    seed.mkdir()
+    _git(seed, env, "init", "-q", "-b", "main")
+    _write(seed, "unchanged.txt", "same on both sides\n")
+    _git(seed, env, "add", "-A")
+    _git(seed, env, "commit", "-q", "-m", "published")
+    _git(seed, env, "push", "-q", str(bare), "main")
+    _git(src, env, "remote", "add", "github", str(bare))
+    _write(src, "VERSION", "2.0.0\n")
+    _git(src, env, "add", "-A")
+    _git(src, env, "commit", "-q", "-m", "version")
+    _git(src, env, "update-ref", "refs/remotes/origin/develop-1.6", "HEAD")
+    return src, env, bare, seed
+
+
+def _head(bare: Path, env, branch: str) -> str:
+    run = subprocess.run(["git", "rev-parse", "--verify", "-q", f"refs/heads/{branch}"],
+                         cwd=bare, env=env, capture_output=True, text=True)
+    return run.stdout.strip()
+
+
+def _unrelated_branch(seed: Path, bare: Path, env, branch: str) -> str:
+    """A branch on the remote whose head is not an ancestor of anything we build."""
+    _git(seed, env, "checkout", "-q", "--orphan", branch)
+    _write(seed, "other.txt", "someone else's work\n")
+    _git(seed, env, "add", "-A")
+    _git(seed, env, "commit", "-q", "-m", "other")
+    _git(seed, env, "push", "-q", str(bare), branch)
+    return _git(seed, env, "rev-parse", "HEAD").strip()
+
+
+def test_c8_20_the_publish_message_names_no_branch_and_no_commit(source_repo, tmp_path: Path) -> None:
+    """The squash commit is public history: no internal branch name, no source sha."""
+    src, env, bare, _seed = _publish_fixture(source_repo, tmp_path)
+    source_sha = _git(src, env, "rev-parse", "HEAD").strip()
+
+    publish = _run_generator(src, env, "--publish")
+    assert publish.returncode == 0, f"{publish.stdout}\n{publish.stderr}"
+    commit = re.search(r"git push github ([0-9a-f]{40}):refs/heads/main", publish.stdout).group(1)
+    message = _git(src, env, "log", "-1", "--format=%B", commit)
+
+    assert message.startswith("Sync the public tree (Avaloka 2.0.0)"), message
+    assert not re.search(r"develop-|release/|merge/|hotfix/|integration/", message), message
+    assert not re.search(r"\b[0-9a-f]{7,40}\b", message), message
+    assert source_sha[:8] not in message
+    # The operator still sees where it came from, on stdout, not in history.
+    shown = re.search(r"^   source: develop-1\.6@([0-9a-f]+)$", publish.stdout, re.M)
+    assert shown and source_sha.startswith(shown.group(1)), publish.stdout
+
+
+def test_c8_21_a_new_branch_is_pushed_without_force(source_repo, tmp_path: Path) -> None:
+    src, env, bare, _seed = _publish_fixture(source_repo, tmp_path)
+    run = _run_generator(src, {**env, "PUBLISH_BRANCH": "release/new", "PUBLISH_BASE": "main",
+                               "PUBLISH_CONFIRM": "yes"}, "--publish")
+    assert run.returncode == 0, f"{run.stdout}\n{run.stderr}"
+    assert "push mode: new branch" in run.stdout, run.stdout
+    assert _head(bare, env, "release/new"), "the new branch was not pushed"
+    assert "FORCE" not in run.stdout
+
+
+def test_c8_22_a_different_existing_head_is_refused_without_publish_force(source_repo, tmp_path: Path) -> None:
+    src, env, bare, seed = _publish_fixture(source_repo, tmp_path)
+    other = _unrelated_branch(seed, bare, env, "release/existing")
+    run = _run_generator(src, {**env, "PUBLISH_BRANCH": "release/existing", "PUBLISH_BASE": "main",
+                               "PUBLISH_CONFIRM": "yes"}, "--publish")
+    assert run.returncode != 0, run.stdout
+    assert other in run.stdout and "PUBLISH_FORCE=yes" in run.stdout, run.stdout
+    assert "REFUSE" in run.stdout
+    assert "pushed to" not in run.stdout
+    assert _head(bare, env, "release/existing") == other, "the existing head was overwritten"
+
+
+def test_c8_23_publish_force_pushes_and_warns(source_repo, tmp_path: Path) -> None:
+    src, env, bare, seed = _publish_fixture(source_repo, tmp_path)
+    other = _unrelated_branch(seed, bare, env, "release/existing")
+    # The bare repo refuses non-fast-forwards; allow them for this case, which is
+    # the one that is supposed to force.
+    _git(bare, env, "config", "receive.denyNonFastForwards", "false")
+    run = _run_generator(src, {**env, "PUBLISH_BRANCH": "release/existing", "PUBLISH_BASE": "main",
+                               "PUBLISH_CONFIRM": "yes", "PUBLISH_FORCE": "yes"}, "--publish")
+    assert run.returncode == 0, f"{run.stdout}\n{run.stderr}"
+    assert "FORCE PUSH" in run.stdout and other in run.stdout, run.stdout
+    assert _head(bare, env, "release/existing") not in ("", other)
+
+
+def test_c8_24_a_fast_forward_is_pushed_without_force(source_repo, tmp_path: Path) -> None:
+    src, env, bare, _seed = _publish_fixture(source_repo, tmp_path)
+    before = _head(bare, env, "main")
+    # The bare remote rejects any non-fast-forward, so a forced push could not
+    # have gone through; a PUBLISH_FORCE the operator did not set is not needed.
+    run = _run_generator(src, {**env, "PUBLISH_CONFIRM": "yes"}, "--publish")
+    assert run.returncode == 0, f"{run.stdout}\n{run.stderr}"
+    assert "push mode: fast-forward" in run.stdout, run.stdout
+    after = _head(bare, env, "main")
+    assert after != before
+    assert _git(bare, env, "rev-parse", f"{after}^").strip() == before
+
+
+def test_c8_25_without_publish_confirm_nothing_is_ever_pushed(source_repo, tmp_path: Path) -> None:
+    """Every mode, PUBLISH_FORCE included: no PUBLISH_CONFIRM, no push; the dry run names the mode."""
+    src, env, bare, seed = _publish_fixture(source_repo, tmp_path)
+    other = _unrelated_branch(seed, bare, env, "release/existing")
+    main_before = _head(bare, env, "main")
+    cases = [
+        ({}, "fast-forward", "git push github "),
+        ({"PUBLISH_BRANCH": "release/fresh", "PUBLISH_BASE": "main"}, "new branch", "git push github "),
+        ({"PUBLISH_BRANCH": "release/existing", "PUBLISH_BASE": "main"}, "REFUSE", None),
+        ({"PUBLISH_BRANCH": "release/existing", "PUBLISH_BASE": "main", "PUBLISH_FORCE": "yes"},
+         "FORCE", "git push github +"),
+    ]
+    for extra, mode, cmd in cases:
+        run = _run_generator(src, {**env, **extra}, "--publish")
+        assert run.returncode == 0, f"{mode}: {run.stdout}\n{run.stderr}"
+        assert "push mode" in run.stdout and mode in run.stdout, (mode, run.stdout)
+        if cmd:
+            assert cmd in run.stdout, (mode, run.stdout)
+        else:
+            assert "git push github" not in run.stdout, (mode, run.stdout)
+    assert _head(bare, env, "main") == main_before
+    assert _head(bare, env, "release/existing") == other
+    assert not _head(bare, env, "release/fresh")

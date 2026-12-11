@@ -1,11 +1,11 @@
 # How the public branch is produced
 
-The public repository's `main` is **generated** from `develop-1.6`. It is not a
+The public repository's `main` is **generated** from an internal source branch. It is not a
 parallel branch, and editing it directly is not supported — the next generation
 overwrites it.
 
 ```
-develop-1.6  ──(scripts/generate-oss.sh --publish)──▶  one squash commit  ──▶  github.com/guruvaidev/avaloka  main
+source branch  ──(scripts/generate-oss.sh --publish)──▶  one squash commit  ──▶  github.com/guruvaidev/avaloka  main
 ```
 
 There are two hops and no branch in between. The generator builds the public
@@ -13,30 +13,31 @@ tree in a temporary directory, checks it, and lands it as a single commit on
 top of the public `main`. The public repository's own history is the record of
 what was published; nothing else holds a copy of it.
 
-The two remotes this involves are `origin` (the internal repository) and `github`
+The two remotes this involves are `origin`
+(the private development repository) and `github`
 (`git@github.com:guruvaidev/avaloka.git`, public) — `git remote -v` in a
-checkout of this branch shows both. `SRC_BRANCH` defaults to `develop-1.6`
-(`scripts/generate-oss.sh:41`).
+checkout shows both. `SRC_BRANCH` names the source branch
+(`scripts/generate-oss.sh`).
 
 ## Why this changed
 
-The public tree used to be a branch of its own, `oss/1.6`, maintained by hand
-and merged from `develop-1.6` when someone remembered. Measured before the
+The public tree used to be a branch of its own, maintained by hand and merged
+from the source branch when someone remembered. Measured before the
 switch:
 
 | | |
 |---|---|
-| Commits on `develop-1.6` absent from `oss/1.6` | 114 |
-| Commits on `oss/1.6` absent from `develop-1.6` | 57 |
+| Commits on the source branch absent from the public branch | 114 |
+| Commits on the public branch absent from the source branch | 57 |
 | Files differing in content under `app/`, `avaloka/`, `tests/` | 61 (+5,791 / −1,199) |
-| A test merge of `develop-1.6` into `oss/1.6` | 20 conflicts across 113 files |
+| A test merge of the source branch into the public branch | 20 conflicts across 113 files |
 
 Drift that size is not a merge problem, it is a process problem. Three concrete
 consequences had already reached the public branch:
 
 - **Third-party LaTeX templates shipped in an Apache-2.0 tree.** `natbib.sty`
   (Patrick W Daly), `iclr2026_conference.bst` (Hal Daumé III), `fancyhdr.sty`
-  and the ICLR class file sat on `oss/1.6` for weeks.
+  and the ICLR class file sat on the public branch for weeks.
 - **A stray file leaked a developer's machine.** A 7 KB file named `2.2.0` —
   captured `pip` output — carried a local Windows path and username.
 - **Committed test output.** `artifacts/` is listed in `.gitignore` on both
@@ -48,7 +49,7 @@ exactly what a hand-maintained mirror accumulates.
 ## The failure this is designed to prevent
 
 The public quickstart deliberately does **not** assume `SUPABASE_JWT_SECRET` or
-a running `redis-server`; the internal one does. Copying `develop-1.6`'s README
+a running `redis-server`; the internal one does. Copying the source branch's README
 onto the public tree silently reverts that, along with the scale-boundary language
 (`support@avaloka.ai`, "at your own risk", "Not tested on"). That has happened.
 
@@ -89,8 +90,8 @@ $ grep -c '>=3.10,<3.13' pyproject.toml
 
 So the invariant **fails and generation refuses to write** until the manifest is
 updated to `">=3.11,<3.13"`. This is the mechanism working — the assertion
-exists because `pyarrow==16.1.0` ships cp38–cp312 wheels only and an uncapped
-floor sends a 3.13+ interpreter into an Arrow C++ source build — but it is also
+exists because the CI matrix and the images run 3.11 and 3.12 only, and an
+uncapped floor offers an untested interpreter — but it is also
 the mechanism's cost: a substring assertion has to be maintained alongside the
 file it guards. Fix the manifest, do not delete the assertion.
 
@@ -108,10 +109,10 @@ file, not to add a content filter.
 ## Two trees, one source
 
 The goal is not a smaller public tree for its own sake. It is that
-`develop-1.6` and the public tree stay as close as possible, differing only
+the source branch and the public tree stay as close as possible, differing only
 where there is a reason:
 
-| | `develop-1.6` | public `main` |
+| | source branch | public `main` |
 |---|---|---|
 | Product code | full | full |
 | Enterprise features | yes | withheld |
@@ -125,16 +126,16 @@ where there is a reason:
 `docs/Avaloka-1.6-Master-Test-Plan.xlsx`, `research_paper/` and the sources
 under `docs/research/` — and nothing else. Every other file under `docs/` is
 published, so **a document that should not be public has to be deleted from
-`develop-1.6` or added to `exclude:`; there is no third state.**
+the source branch or added to `exclude:`; there is no third state.**
 
 Four documents were published that way until the 1.6 documentation refresh, and
-they were retired from `develop-1.6` rather than added to `exclude:`, because
+they were retired from the source branch rather than added to `exclude:`, because
 each was stale on *both* branches rather than merely internal:
 
 | Retired | Why |
 | --- | --- |
 | `docs/OSS_LAUNCH_READINESS.md` | A launch plan for a date that has passed, naming the internal GCP project id, the hosted Supabase project URL and twelve internal PR numbers, with its go/no-go boxes still unticked — so a reader could not tell whether the credential rotation it describes ever happened |
-| `docs/TEST_PLAN-1.5.2.md`, `docs/TEST_REPORT-1.5.2.md` | 58 KB of QA material for `feature/k8s-deploy-1.5.2`, a branch two releases gone. Three of its four Day-0 blockers are now false — the chart has `celery.yaml`, `mlflow.yaml` and `mcp.yaml` — and its defect register of P0 findings carried no way to tell which entries were still open |
+| `docs/TEST_PLAN-1.5.2.md`, `docs/TEST_REPORT-1.5.2.md` | 58 KB of QA material for the 1.5.2 Kubernetes deployment work, two releases gone. Three of its four Day-0 blockers are now false — the chart has `celery.yaml`, `mlflow.yaml` and `mcp.yaml` — and its defect register of P0 findings carried no way to tell which entries were still open |
 | `docs/TASK-conversational-friendliness.md` | An internal ticket (`Owner: TBD`), whose two headline findings were measured against a `track6` harness that is not on this branch |
 
 Git history keeps all four. The durable lessons were folded into the documents
@@ -149,7 +150,7 @@ surviving document is for.
 > stale register. Check the issue tracker, not this directory, for defect
 > status — `docs/` has never been the right place for it.
 
-The research split is the clearest case. `develop-1.6` keeps the whole ICLR
+The research split is the clearest case. The source branch keeps the whole ICLR
 bundle — `.tex`, `.bib`, and the templates — so the paper can actually be
 rebuilt for a submission. The public tree carries the compiled PDFs, because
 the templates are third-party licensed and cannot ship under Apache-2.0. That
@@ -158,14 +159,14 @@ is expressed as `keep_globs: ["*.pdf"]` rather than as two diverging trees.
 ## Reconciling, not overwriting
 
 Generation is one-way, so anything valuable that only exists in the public
-tree must be moved to `develop-1.6` first or it is lost. Before switching, every
+tree must be moved to the source branch first or it is lost. Before switching, every
 public-only path was checked against develop rather than assumed stale — the
 avatar work is the worked example, and the manifest records the date evidence
 for why the older implementation goes and the newer one stays.
 
 Run the dry run and read the removals — the lines marked `D` — before every
 `--publish`. A file disappearing that you did not expect is the signal that
-something needs to go back to `develop-1.6` first.
+something needs to go back to the source branch first.
 
 The first pass found eleven files where the hand-maintained branch was ahead. They were sorted
 by last-touched date on each branch rather than by assuming the internal branch
@@ -173,12 +174,12 @@ leads:
 
 | | |
 |---|---|
-| Moved to `develop-1.6` | `avaloka/version.py`, `tests/plan_execution/host_checks.py`, three dataset tests, `tests/test_supabase_url_default.py`, `tests/k8s/README.md`, `tests/test_oss_readiness.py` |
+| Moved to the source branch | `avaloka/version.py`, `tests/plan_execution/host_checks.py`, three dataset tests, `tests/test_supabase_url_default.py`, `tests/k8s/README.md`, `tests/test_oss_readiness.py` |
 | Left alone — equivalent fix on both sides | `tests/test_memory_semantics.py` |
 | Left alone — cosmetic | `app/agents/mta_v2/training_reply_classifier.py` |
 | Moved to `oss/overlay/` — commercial boundary | `app/infra/providers/factory.py` |
 
-`avaloka/version.py` is the one worth noting: `develop-1.6` hardcoded `0.3.0`
+`avaloka/version.py` is the one worth noting: the source branch hardcoded `0.3.0`
 while its own `VERSION` file and `pyproject.toml` both said `1.6.0`. The fix
 had been sitting on the public branch.
 
@@ -190,9 +191,9 @@ invariants assert the gate survives generation.
 ## Publishing is a squash, never a push of an internal branch
 
 `git push <internal-branch> <public-remote>` carries every commit behind that
-branch, no matter how clean its tip tree is. `develop-1.6` has 50 commits
+branch, no matter how clean its tip tree is. The source branch has 50 commits
 touching a `.env` that was force-added in July 2026 and deleted in August, and
-so did the hand-maintained `oss/1.6`. A tree-level check passes on such a branch
+so did the hand-maintained public branch. A tree-level check passes on such a branch
 and tells you nothing.
 
 That is not hypothetical — it happened. A test branch pushed to the public repo
@@ -252,7 +253,7 @@ same variables `--publish` reads.
 ### There is no intermediate branch
 
 An earlier version of this flow had a third hop: `--write` committed the
-generated tree onto `oss/1.6`, and that branch was then pushed to the public
+generated tree onto an intermediate branch, and that branch was then pushed to the public
 repository. Once publishing became a squash onto the public tip, nothing read
 the intermediate branch any more. It kept existing, fell behind what was
 actually published, and still looked like a branch one could open a pull
@@ -260,7 +261,7 @@ request against — a second copy of the public tree, and the wrong one.
 
 So it is retired. `--write` now exits with an error that names the two modes
 above instead of committing anywhere, and the generator no longer reads or
-writes `oss/1.6`. Changes go to `develop-1.6`; the public `main` is where the
+writes that branch. Changes go to the source branch; the public `main` is where the
 published tree lives.
 
 `oss/manifest.yaml` is the whole contract: what is withheld, what is added,
@@ -268,12 +269,12 @@ what is spliced, what is asserted. Change the manifest, not the output.
 
 ### The public tree numbers its own releases
 
-The public repository's first tagged release is 1.0.0; `develop-1.6` keeps the
-1.6 line. The public number is set only in the manifest: `VERSION` is an
+The public repository's first tagged release is 1.0.0; the source branch keeps
+its own version line. The public number is set only in the manifest: `VERSION` is an
 overlay, and splices set `pyproject.toml`, the chart's `version` and
 `appVersion`, the release entry at the top of `CHANGELOG.md`, the advisory in
 `SECURITY.md`, and the docs that name image tags or the chart version. The
-version lines are matched by pattern, so a bump on `develop-1.6` leaves the
+version lines are matched by pattern, so a bump on the source branch leaves the
 public number alone. `assert_present` requires `1.0.0` in each of those files
 and `assert_absent` refuses `1.6.0` in `VERSION`, `pyproject.toml` and
 `Chart.yaml`.
@@ -283,14 +284,32 @@ replacement (`with` or `from`). An anchor that matches no line, or more than
 one, fails the generation. A splice that silently did nothing would publish
 the source text it was meant to replace.
 
-Text whose old form must not be published at all -- internal change numbers,
-branch names, commit ids, the 1.6 line's wording -- is replaced from a table,
-`oss/internal/public-text.tsv`, that the public tree does not carry
-(`replace_table:` in the manifest; the path is excluded and asserted absent).
-Each row is a literal replacement that must match exactly as often as it says.
-`assert_no_match` then checks the result with patterns: no "#" followed by three
-or four digits in Markdown, the CSV reports or the manifest, unless written as
-a GitHub reference, and no commit id in the demo guide.
+On the 1.6 line, text whose old form must not be published at all -- internal
+change numbers, branch names, commit ids, that line's own release wording -- is
+replaced from a table, `oss/internal/public-text.tsv`, that the public tree does
+not carry (`replace_table:` in its manifest; the path is excluded and asserted
+absent). Each row is a literal replacement that must match exactly as often as
+it says, and `assert_no_match` then checks the result with patterns: no "#"
+followed by three or four digits in Markdown, the CSV reports or the manifest,
+unless written as a GitHub reference, and no commit id in the demo guide.
+
+This line takes the other route. Its documents were reworded at source so
+that no internal change number, branch name or hosting name remains in a
+published file, and its manifest carries no replacement table: there is
+nothing left to replace at generation time. What it does carry is
+`assert_no_match`, with the same "#" pattern over every published Markdown,
+CSV and YAML file (a GitHub reference, "GitHub #NN", is allowed), so a number
+that reappears fails the generation rather than publishing. A second pattern
+forbids the names of internal development branches -- the integration line,
+the development lines other than this one, remote-qualified refs,
+work-in-progress snapshots and version-prefixed or hyphenated feature, fix and
+hotfix names -- over documents and code alike, because a docstring or a code
+comment publishes as surely as a page. One development line's name is still
+admitted, because the generator and some older files use it; this document, the
+manifest's prose and the image workflow do not.
+`tests/contract/test_c8_internal_refs.py` applies the same entries to the
+tracked tree without the generator, and proves the entries as written parse
+and bite.
 
 To look at the generated tree, or run its tests, keep a copy:
 `OSS_OUT_DIR=<new dir> scripts/generate-oss.sh`. The copy is written only after
@@ -300,6 +319,6 @@ every check has passed.
 
 Anything genuinely public-first — governance, the DCO, community docs — belongs
 in `oss/overlay/`. Anything else that lands only in the public repository and matters
-should be committed to `develop-1.6` instead, or it will be erased on the next
+should be committed to the source branch instead, or it will be erased on the next
 run. The
 57 divergent commits are how the current gap was built.

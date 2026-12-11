@@ -1,0 +1,20 @@
+{
+ "reference": {
+  "adjusted_lift_pct": 8.13,
+  "post": 146811,
+  "pre": 119542,
+  "ratio_adjusted_lift_pct": 7.09,
+  "raw_lift_pct": 22.81,
+  "seasonal_lift_pct": 14.68,
+  "window_weeks": 6,
+  "wording": "associational"
+ },
+ "seed": 20261129,
+ "skill": "marketing/campaign-pre-post",
+ "truth": {
+  "adjusted_lift_pct": 7,
+  "raw_lift_pct": 22,
+  "seasonal_lift_pct": 15,
+  "wording": "associational"
+ }
+}

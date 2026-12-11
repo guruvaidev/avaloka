@@ -41,7 +41,8 @@ By participating you agree to abide by our [Code of Conduct](CODE_OF_CONDUCT.md)
 
 - **Python 3.11 or 3.12.** `pyproject.toml` pins `>=3.11,<3.13`: 3.11 is the
   floor because `app/services/session_service.py` uses `asyncio.timeout`, and
-  3.13 is excluded because `pyarrow==16.1.0` ships no wheel for it. The
+  3.13 is excluded because the CI matrix and the published images are 3.11 and
+  3.12 only; nothing in the resolved set has been run on 3.13. The
   container images use `python:3.11-slim`, and the app and the Ray cluster must
   run matching Ray versions — see [`docs/versions.md`](docs/versions.md).
 - **Graphviz** (the system package, not just the pip binding) if you are
@@ -266,7 +267,7 @@ Forgot on the last commit: `git commit --amend -s`. On several:
 ## Project Structure
 
 ```text
-avaloka-dev/
+avaloka/
 ├── app/
 │   ├── agents/                    # Core agent implementations
 │   │   ├── planner.py             # User-facing planning agent (with persistence tools)
@@ -371,7 +372,7 @@ avaloka-dev/
 │   │   │   ├── aws_eks.py         # Amazon EKS
 │   │   │   ├── azure_aks.py       # Azure Kubernetes Service
 │   │   │   └── base.py            # run_command + provider interface
-│   │   └── manifests/             # Helm values (Postgres, Kafka, Milvus, etc.)
+│   │   └── manifests/             # Helm values (Postgres, Kafka, etc.)
 │   ├── core/                      # Shared runtime utilities
 │   │   ├── celery_app.py          # Celery/RedBeat scheduler backend
 │   │   ├── cache.py               # Redis cache with circuit-breaker

@@ -1,0 +1,146 @@
+{
+ "reference": {
+  "censored_cohorts": 3,
+  "cohorts": {
+   "2024-01": {
+    "acquired": 60,
+    "censored": false,
+    "ltv_12m": 179.91,
+    "margin_to_date": 230.65,
+    "max_age": 23
+   },
+   "2024-02": {
+    "acquired": 60,
+    "censored": false,
+    "ltv_12m": 179.9,
+    "margin_to_date": 228.22,
+    "max_age": 22
+   },
+   "2024-03": {
+    "acquired": 60,
+    "censored": false,
+    "ltv_12m": 180.26,
+    "margin_to_date": 226.74,
+    "max_age": 21
+   },
+   "2024-04": {
+    "acquired": 60,
+    "censored": false,
+    "ltv_12m": 180.04,
+    "margin_to_date": 223.46,
+    "max_age": 20
+   },
+   "2024-05": {
+    "acquired": 60,
+    "censored": false,
+    "ltv_12m": 179.83,
+    "margin_to_date": 220.37,
+    "max_age": 19
+   },
+   "2024-06": {
+    "acquired": 60,
+    "censored": false,
+    "ltv_12m": 179.2,
+    "margin_to_date": 216.16,
+    "max_age": 18
+   },
+   "2024-07": {
+    "acquired": 60,
+    "censored": false,
+    "ltv_12m": 180.1,
+    "margin_to_date": 213.17,
+    "max_age": 17
+   },
+   "2024-08": {
+    "acquired": 60,
+    "censored": false,
+    "ltv_12m": 179.05,
+    "margin_to_date": 208.12,
+    "max_age": 16
+   },
+   "2024-09": {
+    "acquired": 60,
+    "censored": false,
+    "ltv_12m": 178.84,
+    "margin_to_date": 202.99,
+    "max_age": 15
+   },
+   "2024-10": {
+    "acquired": 60,
+    "censored": false,
+    "ltv_12m": 179.62,
+    "margin_to_date": 198.65,
+    "max_age": 14
+   },
+   "2024-11": {
+    "acquired": 60,
+    "censored": false,
+    "ltv_12m": 198.09,
+    "margin_to_date": 212.75,
+    "max_age": 13
+   },
+   "2024-12": {
+    "acquired": 60,
+    "censored": false,
+    "ltv_12m": 196.27,
+    "margin_to_date": 204.18,
+    "max_age": 12
+   },
+   "2025-01": {
+    "acquired": 60,
+    "censored": false,
+    "ltv_12m": 197.64,
+    "margin_to_date": 197.64,
+    "max_age": 11
+   },
+   "2025-02": {
+    "acquired": 60,
+    "censored": true,
+    "ltv_12m": null,
+    "margin_to_date": 173.03,
+    "max_age": 10
+   },
+   "2025-03": {
+    "acquired": 60,
+    "censored": true,
+    "ltv_12m": null,
+    "margin_to_date": 162.23,
+    "max_age": 9
+   },
+   "2025-04": {
+    "acquired": 60,
+    "censored": true,
+    "ltv_12m": null,
+    "margin_to_date": 153.12,
+    "max_age": 8
+   }
+  },
+  "margin_rate": 0.4,
+  "mature": {
+   "2024-01": 179.91,
+   "2024-02": 179.9,
+   "2024-03": 180.26,
+   "2024-04": 180.04,
+   "2024-05": 179.83,
+   "2024-06": 179.2,
+   "2024-07": 180.1,
+   "2024-08": 179.05,
+   "2024-09": 178.84,
+   "2024-10": 179.62,
+   "2024-11": 198.09,
+   "2024-12": 196.27,
+   "2025-01": 197.64
+  }
+ },
+ "seed": 20261129,
+ "skill": "customer/customer-lifetime-value",
+ "truth": {
+  "censored_cohorts": 3,
+  "mature_ltv_12m": 180.0,
+  "uplift_cohorts": [
+   "2024-11",
+   "2024-12",
+   "2025-01"
+  ]
+ }
+}

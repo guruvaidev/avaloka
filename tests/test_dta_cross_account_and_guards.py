@@ -22,6 +22,7 @@ from app.agents.data_transfer_agent.data_transfer_agent import (
     _make_cloud_upload_helper_code,
     _make_cloud_download_helper_code,
     _unsafe_script_literals,
+    _unsafe_literals_messages,
 )
 from app.infra import ray_job_runner
 
@@ -71,6 +72,16 @@ def test_quote_and_injection_in_table_or_path_are_rejected():
     assert _unsafe_script_literals({"destination_table": 'order"details'})
     assert _unsafe_script_literals({"source_file": 'x"; import os; os.system("id"); "'})
     assert _unsafe_script_literals({"source_table": "a\\b"})
+
+
+def test_rejected_names_reach_the_user_but_not_the_log():
+    # The reply has to quote the offending value so the user can fix it; the log
+    # line only names the field -- table and file names are customer data.
+    unsafe = _unsafe_script_literals({"destination_table": 'cust"orders', "source_file": "in\\x.csv"})
+    error_message, log_message = _unsafe_literals_messages(unsafe)
+    assert repr('cust"orders') in error_message and repr("in\\x.csv") in error_message
+    assert "destination table" in log_message and "source file" in log_message
+    assert 'cust"orders' not in log_message and "x.csv" not in log_message
 
 
 # ── 3. intent-gate scope ──────────────────────────────────────────────────────

@@ -90,7 +90,8 @@ When it finishes:
 | Streamlit UI (opt-in) | `--set ui.enabled=true`; NodePort 30086 → port 8501. Off by default. A different thing from the React UI above. |
 | Local Supabase gateway | <http://localhost:30091> (kong) |
 | Object store (S3 API) | `kubectl port-forward svc/avaloka-seaweedfs 8333:8333` — SeaweedFS has no console and no host port is mapped |
-| Ray dashboard | <http://localhost:8265> (kind NodePort 30265) |
+| Ray dashboard | `kubectl port-forward svc/avaloka-raycluster-head-svc 8265:8265`, then sign in with the token (see [Ray and MLflow authentication](#ray-and-mlflow-authentication)). There is no NodePort any more; kind's host port 8265 mapping is unused. |
+| MLflow | `kubectl port-forward svc/avaloka-mlflow 5000:5000`, then sign in as `MLFLOW_TRACKING_USERNAME` / `MLFLOW_TRACKING_PASSWORD` from `avaloka-secrets` |
 | Inference | `kubectl port-forward svc/avaloka-inference-serve-svc 8000:8000` |
 
 > **Port 9000 vs 9010.** The container and the Service both use 9000, so
@@ -134,8 +135,8 @@ make connect RAY_ADDRESS=ray://<head-host>:10001
 ## Images: pull, or build
 
 Avaloka's own images are published to **GHCR** by
-`.github/workflows/images.yml`, which runs on pushes to `main` and
-`develop-1.6`, and on `v*` tags — but only when something that actually goes
+`.github/workflows/images.yml`, which runs on pushes to `main`
+(and to the project's development branch) and on `v*` tags — but only when something that actually goes
 into an image changes (`app/`, `ui/`, `requirements.txt`, `pyproject.toml`,
 `deploy/docker/**`). All four images are currently published and pull
 anonymously:
@@ -157,11 +158,12 @@ gh attestation verify oci://ghcr.io/guruvaidev/avaloka-api:main \
 
 **Which tags exist.** Verified against the registry: every one of the four
 repositories serves `main` and `latest`, plus the content tags described below
-and a `sha-<short>` tag per build. **Semver tags start at 1.0.0** —
-`images.yml` publishes them on a `v*` git tag, so `v1.0.0` gives `:1.0.0` and
-`:1.0`; no earlier semver tag exists. There is also no
-`develop-1.6` tag today, despite that branch being a build trigger. Use `main`,
-or a content tag, and check before you pin:
+and a `sha-<short>` tag per build. From 2.0, every build also carries the
+release number read from the `VERSION` file of the branch it was built from —
+`:2.0.0` and `:2.0` for the 2.0 line, `:1.6.0` and `:1.6` for a branch whose
+`VERSION` still says 1.6.0 — so the tag is decided by the tree, not by a
+branch-name table. Those tags move with the branch until a `v*` git tag is
+pushed. Check before you pin:
 
 ```bash
 docker manifest inspect ghcr.io/guruvaidev/avaloka-api:main
@@ -212,7 +214,7 @@ the question you actually want answered before a deployment.
 The build cache is pushed to `ghcr.io/guruvaidev/avaloka-<image>:buildcache` as
 well as GitHub's Actions cache. The Actions cache is scoped to one repository
 and evicted after a week; the registry cache persists, is shared across
-branches, and a local `docker build` can use it too — so `develop-1.6` reuses
+branches, and a local `docker build` can use it too — so a development branch reuses
 `main`'s layers rather than rebuilding them.
 
 ### Which tag does the chart use?
@@ -238,8 +240,8 @@ branches, and a local `docker build` can use it too — so `develop-1.6` reuses
 > else.** This is the same defect class the warning above describes, still
 > present in the Ray manifests.
 
-> **This is where a release broke before.** The chart once pinned
-> `develop-1.6`, a tag that has never existed on GHCR, so `helm install` hit
+> **This is where a release broke before.** The chart once pinned a
+> development-branch name as the image tag, a tag that has never existed on GHCR, so `helm install` hit
 > `ImagePullBackOff` on every service. Before changing an image tag in
 > `values.yaml`, resolve it against the registry — a tag that reads plausibly
 > and 404s costs every user of that chart a debugging session.
@@ -273,6 +275,86 @@ version outright — but it is there so that a dependency without a wheel for
 `linux/arm64` still builds rather than failing the release. The runtime stage
 copies only the virtualenv, so none of the toolchain reaches the shipped image.
 
+### CPU and GPU images
+
+**Every image built with the default arguments, those the release workflow
+publishes included, is CPU-only:** no `nvidia-*`, `cuda-*`, `cupy` or `triton` package, on
+`linux/amd64` and `linux/arm64`. The build fails if one appears. Nothing in a
+default install needs a GPU: the language model is either a hosted provider
+(your API key) or a model server you run (`INFERENCE_LOCAL_BASE_URL`), and
+analysis, training and serving run on the CPU.
+
+Teams with NVIDIA GPUs build their own images with `ACCELERATOR=gpu`. torch then
+comes from PyPI with its CUDA libraries and `xgboost` is the full build; the
+node supplies the driver (the NVIDIA device plugin, or `docker run --gpus all`).
+These images are several GB larger and are not published.
+
+| Dockerfile | What it is | Build context |
+| --- | --- | --- |
+| `deploy/docker/Dockerfile.api` | API, LangGraph server, MCP, Celery, model server | repo root |
+| `deploy/docker/Dockerfile.ray` | Ray head and workers: training, transforms | repo root |
+| `app/agents/mta_v2/training_docker_image/Dockerfile` | standalone training job | its folder |
+| `app/agents/mta_v2/inference_docker_image/Dockerfile` | batch inference job | its folder |
+| `app/agents/mta_v2/inference_service_image/Dockerfile` | training/inference service | its folder |
+
+(`deploy/docker/Dockerfile.avaloka` and the two under
+`deploy/avaloka/charts/avaloka-backend/docker/` take the same argument. The
+data-transfer image is always CPU-only.)
+
+```bash
+V=$(cat VERSION)
+docker build --platform linux/amd64 --build-arg ACCELERATOR=gpu \
+  -f deploy/docker/Dockerfile.api -t registry.example/avaloka-api:$V-gpu .
+docker build --platform linux/amd64 --build-arg ACCELERATOR=gpu \
+  -f deploy/docker/Dockerfile.ray -t registry.example/avaloka-ray:$V-gpu .
+```
+
+For a particular CUDA release, `Dockerfile.api` also takes
+`--build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu126` (or another of
+[PyTorch's indexes](https://pytorch.org/get-started/locally/)).
+
+Then point the workloads that use a GPU at those images:
+
+- **Your own language model on a GPU** needs none of the above: run vLLM
+  (`localLLM.engine=vllm`, or `deploy/inference/vllm-gpu.yaml`) or any
+  OpenAI-compatible server, and set `inference.provider=local`. Avaloka's images
+  only call it over HTTP.
+- **Trained-model server:** `modelServer.gpu.enabled=true` with
+  `modelServer.gpu.image.repository` and `.tag` naming the `-gpu` API image. A
+  CPU-only image there exits at start and says so. ONNX models are still served
+  by the CPU build of ONNX Runtime.
+- **Ray training and batch inference:** set `AVALOKA_RAY_IMAGE` to the `-gpu`
+  Ray image when provisioning, and give the worker group in
+  `deploy/helm/ray/raycluster.yaml` an `nvidia.com/gpu` limit (it has none). A
+  job that asks a CPU-only image for a GPU fails at once and says why. Training
+  on one machine without a GPU still falls back to the CPU and reports it.
+
+Analysis RayJobs and per-user RayClusters run the Avaloka Ray image (Ray plus
+the `avaloka` package and its loaders): `ray.image` in the chart
+(`AVALOKA_RAY_IMAGE` outside it), by default the `avaloka-ray` beside
+`image.repository` at `image.tag`. Mirror that image wherever you mirror the API
+image; a stock `rayproject/ray` image cannot run these jobs.
+
+The GPU builds of the API, Ray and training images have been built for
+`linux/amd64` and their packages listed. Nothing has run on GPU hardware, so try
+one on yours before relying on it.
+
+At the time of writing, PyPI's Linux torch (and so a default GPU build) is the
+CUDA 13.2 build: check that your NVIDIA driver supports it. For an older CUDA
+release, `Dockerfile.api` takes `TORCH_INDEX`; the Ray and job images have no
+such argument yet.
+
+Two things a CPU install may still download that do contain CUDA files, both
+published by others:
+
+- `localLLM.engine=ollama` (off by default) runs `ollama/ollama`, which bundles
+  NVIDIA's CUDA libraries (about 3 GB unpacked on arm64) and has no CPU-only
+  variant. It still runs on CPU nodes. Ollama installed on the host, as the
+  quickstart uses it, avoids the download.
+- The Ray images start from `rayproject/ray`, whose CPU variant includes
+  `cupy-cuda12x`. The default build removes the package; its bytes remain in
+  the inherited base layer.
+
 ---
 
 ## 4. A cluster you already run
@@ -290,11 +372,11 @@ distribution refuses it.** `get_provider()` raises
 Be precise about where that gate lives: it is in
 `oss/overlay/app/infra/providers/factory.py`, the overlay
 `scripts/generate-oss.sh` applies when it builds the public tree from
-`develop-1.6` per `oss/manifest.yaml`. The copy of `factory.py` on
-`develop-1.6` has **no** such check — it resolves all four providers
+the development tree per `oss/manifest.yaml`. The copy of `factory.py` in
+the development tree has **no** such check — it resolves all four providers
 unconditionally. So the refusal is real in the open-source release you
 installed, and absent in an internal development checkout. If you are working
-from `develop-1.6` directly, nothing stops `make up PROVIDER=gcp` from creating
+from the development tree directly, nothing stops `make up PROVIDER=gcp` from creating
 a billable cluster; check your `PROVIDER` rather than relying on the gate.
 
 What open source *does* support is deploying into a cluster you provisioned
@@ -345,7 +427,7 @@ python -m app.infra.cluster_bootstrap --mode provision --provider local --namesp
 ```
 
 Useful flags: `--service-type ClusterIP|NodePort|LoadBalancer`, `--skip-serve`,
-`--data-stack postgres kafka milvus neo4j opensearch`.
+`--data-stack postgres kafka neo4j opensearch`.
 
 ## 6. The Helm chart
 
@@ -361,34 +443,34 @@ Useful flags: `--service-type ClusterIP|NodePort|LoadBalancer`, `--skip-serve`,
 | `ui.enabled` | Opt-in **Streamlit** UI as a second Deployment/Service on `:8501` (NodePort 30086). Off by default. Not the React UI. |
 | `seaweedfs.enabled` | In-cluster S3 object store (SeaweedFS). **On by default.** |
 | `minio.enabled` | The store SeaweedFS replaced, kept for one release as a rollback path. Off by default; the chart refuses to render with both enabled. |
-| `config.deployment` | `AVALOKA_DEPLOYMENT`: who operates this install. `self_hosted` (default) or `avaloka_hosted`. See [Deployment type](#deployment-type) below. |
+| `config.deployment` | `AVALOKA_DEPLOYMENT`: who operates the install. `self_hosted` (default) or `avaloka_hosted`; anything else fails the render. See [Who operates the install](#who-operates-the-install-avaloka_deployment). |
 | `config.inferenceBackend` / `config.rayServeUrl` | `rayserve` (default) posts predictions to the in-cluster Ray Serve service; `gateway` uses the MTA v2 managed path. |
 | `ray.connectExisting` / `ray.address` | Attach to an external Ray cluster vs. use the in-cluster one. |
 | `ray.inClusterAddress` | `ray://avaloka-raycluster-head-svc:10001`. |
 | `secrets.groqPlanningKey` / `groqCodingKey` / `jwtSecret` / `existingSecret` | Planner and coder LLM keys + JWT secret, injected at install; or reference a pre-created Secret. `secrets.groqApiKey` is a third, separate key read only by `app/agents/visualization_agent.py`. |
 | `inference.provider` | `groq` by default; `local`, `openai`, `openrouter`, `bedrock`, `vertex` or `azure`. Always emitted as `INFERENCE_PROVIDER`, so it overrides the key-aware default in `app/core/inference.py`. |
 | `secrets.openrouterKey` | Optional OpenRouter key arming the planner's backup provider on 429/404/5xx. Omitted from the Secret when empty. |
-| `secrets.mcpServiceToken` | `MCP_SERVICE_TOKEN`, the shared API <-> MCP service secret. Reaches the API through the Secret and the MCP pod through a `secretKeyRef`. Required for DB registration and DB-to-DB transfers; see Safety. |
+| `secrets.mcpServiceToken` | `MCP_SERVICE_TOKEN`, the shared API <-> MCP service identity the planner presents to the onboarding routes. The API and the MCP pod read it from the same Secret. Empty generates one per release, kept across upgrades; with `existingSecret`, that Secret must carry it. See Safety. |
 | `secrets.langgraphServiceToken` | `LANGGRAPH_SERVICE_TOKEN`, the shared API <-> LangGraph server secret. Generated and kept across upgrades when empty. Reaches the api and langgraph pods through a `secretKeyRef` (so with `existingSecret`, that Secret must carry it). The LangGraph server answers `401` to every call without it except `GET /ok`; it is internal-only, with no Ingress route and a NetworkPolicy that admits only the api pods. |
 | `admin.emails` | Administrator addresses (list). **Empty by default, which means no admin.** See [Administrators](#administrators) below. |
 | `rbac.create` / `serviceAccount` | In-cluster RBAC so the app can submit Ray jobs and patch RayServices. |
 | `resources`, `nodeSelector`/`tolerations`/`affinity` | Standard scheduling/scaling controls. |
 
-### Deployment type
+### Who operates the install (`AVALOKA_DEPLOYMENT`)
 
-`config.deployment` renders `AVALOKA_DEPLOYMENT` into every app pod
-(`app/core/editions.py`, `declared_deployment`). It is the single signal the
-plan gates, billing and the plan-lookup fail mode read:
+One variable says whether an install is your own or one of the Avaloka-operated
+hosted sites. It is read in one place, `deployment_state()` in
+`app/core/editions.py`, by every check that differs between the two.
 
-| `AVALOKA_DEPLOYMENT` | Premium features (data transfer, model training, model inference) | A failed plan lookup |
-| --- | --- | --- |
-| `self_hosted` (chart default) | Always allowed: the operator pays for the compute | Allowed |
-| `avaloka_hosted` | Follow the user's plan; a plan without the feature gets `403 plan_upgrade_required` | `503 plan check unavailable`, never an upgrade prompt |
-| unset or unrecognised (undeclared) | Always allowed, as before this setting existed, plus one warning in the log | Allowed |
+| Value | Meaning |
+| ----- | ------- |
+| `self_hosted` | Your own install. No billing or plan caps; local auth may be enabled; the API docs and `/debug/whoami` are public. **The default** in the Helm chart (`config.deployment`), the quickstart and the scheduler compose file. |
+| `avaloka_hosted` | An Avaloka-operated hosted site. Billing and plan caps apply; local auth is refused; `/openapi.json`, `/docs`, `/docs/oauth2-redirect`, `/redoc` and `/debug/whoami` need a login. |
+| unset, or any other word | *Undeclared*. Each check keeps the default it had before the variable could be declared: billing and plan caps treat the install as hosted, while editions, local auth and the API docs treat it as self-hosted. The server logs one warning, naming only whether the variable is set. Declare it. |
 
-Billing (upload and message limits) is on for `avaloka_hosted`. For
-`self_hosted` and undeclared it follows `AVALOKA_EDITION` as before (`oss` or
-`community` is unbilled); `AVALOKA_PLAN_LIMITS=off` turns it off everywhere.
+`-` and `_` are interchangeable and case is ignored (`avaloka-hosted` works). The
+chart refuses any value but the two above, so a typo cannot render an undeclared
+install. `/api/capabilities` is public on both.
 
 A service that bills its users by plan sets the hosted value in its own
 values overlay:
@@ -404,7 +486,7 @@ on every `helm upgrade`; otherwise it renders `self_hosted` and premium features
 are open to every plan.
 
 `values-gke.yaml` is also a hosted service's overlay, so it declares
-`avaloka_hosted`. `make up` (`app/infra/deploy_stack.py`) always passes
+`avaloka_hosted` (and `values-gke-app.yaml` repeats it). `make up` (`app/infra/deploy_stack.py`) always passes
 `--set-string config.deployment=self_hosted`, for every provider, so an install it
 makes is self-hosted whatever its overlay says. Installing `values-gke.yaml` by
 hand on your own cluster, add `--set config.deployment=self_hosted`.
@@ -594,9 +676,9 @@ written before a newer one merged.
   every unrecorded local migration, older ones included.
 - **The chart hook is unaffected.** It records each file by full name and runs
   every unrecorded file, whatever its version.
-- **Prevention.** `tests/test_migration_versions_unique.py` fails a change whose
-  new migration sorts before the newest migration already merged: against the
-  destination branch in pull-request pipelines, and always against
+- **Prevention.** `tests/contract/test_migration_versions.py` and
+  `tests/test_migration_versions_unique.py` fail a change whose new migration sorts before the newest migration already merged: against
+  the destination branch in pull-request pipelines, and always against
   `MERGED_MIGRATIONS` in that file, which each migration change appends to.
   Give a new migration a version later than every merged one.
 - **Merged out of version order on 1.6.** `20261103145000_dedupe_seed_departments_roles.sql`
@@ -633,10 +715,13 @@ helm template deploy/helm/avaloka
   worker group scales to zero when idle.
 - **Training is a RayJob on the shared cluster, submit-only.** The worker applies a
   `RayJob` with `clusterSelector: {ray.io/cluster: avaloka-raycluster}` (no
-  `rayClusterSpec`, `shutdownAfterJobFinishes: false`, TTL 600 s, a GPU request
-  only when the plan asked for one), after `ensure_shared_cluster()` has re-applied
-  the cluster if needed and waited for it to be ready (`RAY_ENSURE_TIMEOUT_S`,
-  600). Nothing waits in the worker: `poll_training_job` follows the CR on a
+  `rayClusterSpec`, `shutdownAfterJobFinishes: false` and therefore no TTL --
+  KubeRay refuses the pair at validation; finished CRs are removed by the hourly
+  `reap_orphan_ray` -- a GPU request only when the plan asked for one, and a
+  `submitterPodTemplate` that runs the cluster's own image under the label
+  `avaloka.ai/role: rayjob-submitter`, which the chart's Ray NetworkPolicy admits),
+  after `ensure_shared_cluster()` has re-applied the cluster if needed and waited
+  for it to be ready (`RAY_ENSURE_TIMEOUT_S`, 600). Nothing waits in the worker: `poll_training_job` follows the CR on a
   15→60 s countdown chain, reads the result from the submitter's logs, registers
   the model, lists its endpoint ready-on-demand, closes the run record and rings
   the bell. `resume-stale-training-polls` (every 300 s) re-arms a chain the broker
@@ -649,8 +734,107 @@ helm template deploy/helm/avaloka
   them with a ClusterIP head Service only; nothing creates a public
   LoadBalancer any more. The shared cluster is deleted after
   `RAY_IDLE_TEARDOWN_S` (2 h) without a job and re-applied on the next one.
-- **Operator version** is `1.4.2`, the default of `KUBERAY_OPERATOR_VERSION` in
-  `app/infra/ray_manager.py:34`; override it with that environment variable.
+- **Operator version** is `1.6.2`, the default of `KUBERAY_OPERATOR_VERSION` in
+  `app/infra/ray_manager.py`; override it with that environment variable, but not
+  below 1.6: that is the first operator that can read a token-authenticated
+  dashboard with a token from a Secret we name (`authOptions.secretName`), and
+  without it RayJobs never finish and the RayService never turns ready. Helm never
+  upgrades CRDs, so `install_kuberay_operator()` (and `k8s_invoker`'s install path)
+  first applies the chart's CRDs server-side (`helm show crds … | kubectl apply
+  --server-side`) and then installs the operator with `--skip-crds`.
+
+### Upgrading a 1.x install to these versions
+
+What a running 1.x install (KubeRay 1.4.x, Ray 2.49, open MLflow) has to do, in
+order. Verified on a kind cluster on 2026-11-28; the GKE sites follow the same steps.
+
+1. **CRDs first, by hand or through the app.** `helm upgrade` of the operator
+   never touches CRDs that already exist, and the 1.6 `RayCluster`/`RayJob`
+   schemas carry fields the 1.4 ones do not (`authOptions`, `raycronjobs.ray.io`
+   is new). Apply them server-side before the operator:
+   `helm show crds kuberay/kuberay-operator --version 1.6.2 | kubectl apply --server-side --force-conflicts -f -`,
+   then `helm upgrade --install kuberay-operator kuberay/kuberay-operator --version 1.6.2 --skip-crds -n <ns>`.
+   `python -m app.infra.cluster_bootstrap` does both. On Helm 4 do not drop
+   `--skip-crds`: Helm 4 server-side-applies the chart's `crds/` on every install
+   and the KubeRay CRDs are large enough to time out on a busy apiserver.
+2. **Secrets appear on their own.** The chart generates `RAY_AUTH_TOKEN`,
+   `MLFLOW_TRACKING_PASSWORD` and `MLFLOW_FLASK_SERVER_SECRET_KEY` into
+   `avaloka-secrets`, and `auth_token` into `avaloka-ray-auth`, on the first
+   upgrade that renders them, and keeps them afterwards. Set
+   `secrets.rayAuthToken` / `secrets.mlflowAdminPassword` only to choose the
+   values yourself. With `existingSecret`, add `RAY_AUTH_TOKEN`,
+   `MLFLOW_TRACKING_USERNAME`, `MLFLOW_TRACKING_PASSWORD`,
+   `MLFLOW_FLASK_SERVER_SECRET_KEY` to it and create `avaloka-ray-auth` yourself.
+3. **Re-apply the Ray manifests after the chart, with a rebuilt Ray image.**
+   The RayCluster (and the RayService, if `INFERENCE_BACKEND=rayserve`) read the
+   token by `secretKeyRef` and need the 2.56 image, which must be built from this
+   tree (it now carries `s3fs`; a 2.56 image built before this fix cannot read
+   the chart's S3 store): `kubectl apply -f deploy/helm/ray/raycluster.yaml`
+   after `helm upgrade`, which `make up` / `cluster_bootstrap` already order this
+   way. **KubeRay does not restart a running head when the pod template changes**
+   -- after the apply the workers roll to the new image but the head keeps the
+   old one (seen live) -- so delete the head pod
+   (`kubectl delete pod -l ray.io/node-type=head`) or the whole RayCluster and
+   let the operator recreate it. A 2.49 head stays up but every 2.56 client is
+   refused; a 2.56 head with no token in its environment never starts (the Secret
+   ref is not optional).
+   Ray Train writes its checkpoints to the same store (`<bucket>/ray-results`,
+   `training_docker_image/ray_storage.py`); an install without an object store
+   can point `RAY_TRAIN_STORAGE_PATH` at a shared filesystem, since `/tmp` only
+   works when head and workers share one node.
+4. **Ray and MLflow clients outside the chart** (notebooks, a CI runner) now
+   need the token and the MLflow user; see [Ray and MLflow authentication](#ray-and-mlflow-authentication).
+5. **RBAC for the worker.** The chart's Celery Role now grants `rayclusters`
+   (get/list/watch/create/patch/delete) beside `rayjobs`; an install that
+   manages RBAC itself (`rbac.create=false`) must add the same, or every
+   training submission stops at `cannot list resource "rayclusters"`.
+6. **`helm upgrade --wait`** fails on a cluster whose default StorageClass binds
+   `WaitForFirstConsumer` while a chart PVC has no consumer: `avaloka-minio` is
+   rendered with MinIO disabled (kept as the rollback path), and `avaloka-mcp`
+   when `mcp.enabled=false`. The release's objects are applied regardless; use
+   `kubectl rollout status` on the Deployments, or `--wait` with those PVCs bound.
+
+### Ray and MLflow authentication
+
+Both used to accept anyone who could reach them. Now:
+
+- **Ray** runs with token authentication (`RAY_AUTH_MODE=token`, Ray 2.52+). One
+  token, generated by the chart on first install and kept on every upgrade
+  (`ray.auth`, `secrets.rayAuthToken`), is shared by the app's Ray clients
+  (`RAY_AUTH_TOKEN` in `avaloka-secrets`, `RAY_AUTH_MODE` in `avaloka-config`), the
+  RayCluster and RayService (every container, the autoscaler included, reads
+  `auth_token` from `avaloka-ray-auth` by `secretKeyRef`; `authOptions` hands the
+  operator the same Secret), and KubeRay-mode RayJobs (the job's own
+  `<rayjob>-env` Secret carries it). Ray's client and `JobSubmissionClient` send
+  it themselves; the app's plain HTTP calls to a dashboard add it
+  (`app/infra/ray_auth.py`).
+- **MLflow** runs `mlflow server --app-name basic-auth` (`mlflow.auth`). Its admin
+  user is `MLFLOW_TRACKING_USERNAME` with password `MLFLOW_TRACKING_PASSWORD`, both
+  in `avaloka-secrets`, the password generated and kept like the token. Every
+  MLflow client gets both from that Secret and the mlflow client sends them. The
+  user store is SQLite on the pod's emptyDir unless `mlflow.auth.databaseUri` is
+  set, so the admin is re-created from the Secret on every start.
+- **NetworkPolicies** admit only the clients: `api`, `langgraph`, `celery`,
+  `celery-redbeat` and the Ray pods to MLflow; those four, other Ray pods and the
+  KubeRay operator to the Ray pods. Neither has a NodePort or LoadBalancer.
+
+From a workstation, `kubectl port-forward` (unaffected by the NetworkPolicies),
+then:
+
+```bash
+# MLflow: the UI asks for the user and password; a script exports them.
+export MLFLOW_TRACKING_URI=http://localhost:5000 MLFLOW_TRACKING_USERNAME=avaloka
+export MLFLOW_TRACKING_PASSWORD="$(kubectl get secret avaloka-secrets -o jsonpath='{.data.MLFLOW_TRACKING_PASSWORD}' | base64 -d)"
+# Ray: paste the token into the dashboard's login page, or for the CLI:
+export RAY_AUTH_MODE=token
+export RAY_AUTH_TOKEN="$(kubectl get secret avaloka-ray-auth -o jsonpath='{.data.auth_token}' | base64 -d)"
+ray job submit --address http://localhost:8265 -- python -c 'print(1)'
+```
+
+Rotating either: change the value in the Secret(s) (for Ray, `RAY_AUTH_TOKEN` in
+`avaloka-secrets` and `auth_token` in `avaloka-ray-auth` together), then restart
+the MLflow pod, the Ray clusters (re-apply `deploy/helm/ray/*.yaml`) and the app
+pods.
 
 Because the app and the Ray cluster communicate over the Ray Client protocol
 (`ray://…:10001`), **the Ray version must match on both ends** — the app image
@@ -682,7 +866,9 @@ instead and the reaper stands down; KEDA is never a dependency.
 **GPU on request.** `modelServer.gpu.enabled: true` adds a second zero-replica
 Deployment with the provider's `nodeSelector`/`tolerations` given as values
 (no cloud code); only registry versions tagged `avaloka.requires_gpu=true` are
-deployed to it, under the same 2 h rule.
+deployed to it, under the same 2 h rule. It needs an image built for a GPU,
+named in `modelServer.gpu.image` ([CPU and GPU images](#cpu-and-gpu-images));
+with the default CPU-only image its pods exit at start with that message.
 
 **RBAC.** The app and celery service accounts get `get`/`patch` on
 `deployments/scale`, scoped by `resourceNames` to the two model-server
@@ -724,7 +910,7 @@ kubectl get svc -A | grep LoadBalancer                          # nothing of our
 
 ## 8. Optional data stack
 
-Postgres / Kafka / Milvus / Neo4j / OpenSearch are opt-in and disabled by
+Postgres / Kafka / Neo4j / OpenSearch are opt-in and disabled by
 default:
 
 ```bash
@@ -754,7 +940,6 @@ needs replication the database itself understands:
 | Postgres | streaming replication — [CloudNativePG](https://cloudnative-pg.io/) or Patroni |
 | Redis | Sentinel or Redis Cluster |
 | Chroma | not available in open-source Chroma (single-node) |
-| Milvus | the Milvus operator in cluster mode |
 
 The chart deliberately does not run any of these. When you need them, point the
 chart at a managed service — `postgres.enabled=false` + `postgres.externalUrl`,
@@ -774,7 +959,7 @@ storage:
 helm upgrade --install avaloka deploy/helm/avaloka --set storage.className=longhorn
 ```
 
-Every claim in the chart — Redis, Postgres, Chroma, SeaweedFS, MCP, Milvus, Supabase
+Every claim in the chart — Redis, Postgres, Chroma, SeaweedFS, MCP, Supabase
 — resolves through that one value. Any component can still override it with its
 own `persistence.storageClass`.
 
@@ -847,6 +1032,122 @@ The object store and MCP keep their existing claims and are untouched by the
 upgrade. An `avaloka-minio` claim from an earlier install is kept too, but its
 contents are not copied into SeaweedFS.
 
+### Changing the Postgres image under an existing data directory
+
+> **Warning: do not change the Postgres image under an existing data directory.**
+> Swapping `postgres:16-alpine` for a Debian-based image (for example
+> `pgvector/pgvector:pg16`), or the reverse, or moving to an image with a
+> different libc, locale or glibc version, **starts without any warning and then
+> returns wrong query results**. Take a backup first, then use the dump and
+> restore path below.
+
+**What happens.** Postgres accepts the data directory ("Database directory
+appears to contain a database; Skipping initialization"), reports healthy, and
+serves queries. Nothing in the log or in `pg_database` complains. The text
+indexes on that volume were built with one libc's sort order and are now read
+with another's, so they are silently inconsistent. In a measured swap of a
+300,000-row, 261 MB cluster from `postgres:16-alpine` (musl) to
+`pgvector/pgvector:pg16` (Debian 12, glibc 2.36), on the same volume:
+
+- `pg_amcheck --heapallindexed` failed **4 of the 6 text btree indexes**, one
+  of them unique ("item order invariant violated", "high key invariant
+  violated"). The same check was clean on the alpine instance before the swap.
+- `WHERE email >= 'a' AND email < 'b'` returned **0 rows** through the index and
+  **38,464** by sequential scan. Lookups through a damaged index miss rows, and
+  a damaged unique index can admit duplicates.
+- `ORDER BY` changed: musl sorts by byte (`Bob | Zoe | a b | a-b | a_b | apple |
+  bob | Ärger`), glibc by locale (`a b | a-b | a_b | apple | Ärger | bob | Bob |
+  Zoe`).
+
+**Why.** Text indexes store keys in the order the C library's collation gives.
+musl compares bytes; glibc applies the locale's rules, and those rules differ
+between libc implementations and even between glibc versions (a glibc 2.28
+collation change is commonly reported; that is general knowledge, not something
+measured here). Both clusters call their collation `en_US.utf8`,
+so the name matches while the order does not. Postgres can warn about this only
+when the cluster recorded a collation version at creation. An Alpine cluster
+records none (`datcollversion` is empty), so there is nothing to compare and no
+warning. The same applies to any image pair whose libc, locale data or glibc
+version differs, not only pgvector.
+
+**How to detect it.** For every database on the instance (`psql -l` lists
+them, including `postgres` and `template1`):
+
+```bash
+pg_amcheck -U avaloka -d <database> --install-missing --heapallindexed
+```
+
+No output means no problem found. Any `item order invariant violated` or `high
+key invariant violated` line means a damaged index. `pg_amcheck` checks btree
+indexes and the heap; it does not check GIN or GiST on Postgres 16. A quick spot check that
+needs no extension compares a count through an index with the same count
+without one:
+
+```sql
+SET enable_seqscan = off;
+SELECT count(*) FROM users WHERE email >= 'a' AND email < 'b';   -- through the index
+RESET enable_seqscan;
+SET enable_indexscan = off; SET enable_bitmapscan = off;
+SELECT count(*) FROM users WHERE email >= 'a' AND email < 'b';   -- sequential scan
+```
+
+Two different numbers means the index is wrong. Equal numbers prove nothing
+about the other indexes.
+
+**If you already swapped.** Stop writes. A swap under load serves wrong answers
+until the repair finishes. Then, in every database (`postgres`, `template1` and
+your own), rebuild all indexes, not only the btree ones, and check again:
+
+```bash
+psql -U avaloka -d <database> -c "REINDEX DATABASE <database>"
+pg_amcheck -U avaloka -d <database> --heapallindexed
+```
+
+On the measured cluster this took 4 seconds and left `pg_amcheck` clean, with
+row counts and checksums identical to the original. It scales with data size.
+Rows written while the indexes were damaged (for example duplicates a unique
+index let through) are not repaired by a reindex; the reindex of a unique index
+fails if duplicates exist, and you then have to remove them first. A dump and
+restore is cleaner.
+
+**The safe path: dump from the old image, restore into a fresh volume with the
+new one.** Every index is then built under the new libc. Back up first (a
+volume snapshot, or keep the dump file), and keep the old volume until the
+checks below pass.
+
+```bash
+# 1. Stop writers (scale the API and workers to 0), then dump everything
+#    (roles, grants, all databases) from the OLD image:
+pg_dumpall -U avaloka -f all.sql
+
+# 2. Start the NEW image on an EMPTY volume (a new volume, never the old one),
+#    then restore. The only expected errors are `role "avaloka" already exists`
+#    and `database "avaloka" already exists` (the image's bootstrap objects):
+psql -U avaloka -d postgres -f all.sql
+
+# 3. Check, per database. Compare row counts with the old instance, and a
+#    checksum that does not depend on sort order (ORDER BY the primary key):
+pg_amcheck -U avaloka -d <database> --install-missing --heapallindexed
+psql -U avaloka -d <database> -c "SELECT count(*), md5(string_agg(col::text, ',' ORDER BY id)) FROM <table>"
+```
+
+With Docker the same commands run through `docker exec` (add `-i` when feeding
+a file on stdin). On Kubernetes, run them in the Postgres pod
+(`kubectl exec -i <release>-postgres-0 -- ...`); stop the API first, create a
+new PVC and StatefulSet for the new image, restore, move the Service, and delete
+the old volume only after the checks pass. In the measured run the dump of 37 MB
+took under a second and the restore 5 seconds; roles, grants and extensions
+came through, and the restored cluster passed `pg_amcheck --heapallindexed`
+with row counts and order-independent checksums equal to the original.
+
+**What was not tested.** GIN indexes after a swap (the trigram and jsonb
+indexes were not examined; assume they are damaged and reindex them), volumes of
+production size, Postgres major versions other than 16, image pairs other than
+Alpine 16 to Debian 16, and the Kubernetes form of the dump and restore (the
+commands above were run with Docker; the `kubectl` steps are the same commands
+run in the pod and were not run here). The chart default is unchanged:
+`postgres.image` stays `postgres:16-alpine`.
+
 ---
 
 ## 9. Verifying a deployment
@@ -861,9 +1162,11 @@ curl http://localhost:9010/health
 kubectl port-forward svc/avaloka 9000:9000 &
 curl http://localhost:9000/health
 
-# Ray dashboard / version (should match the version matrix)
+# Ray dashboard / version (should match the version matrix). Token auth is on:
+# read the token into a variable, never echo it.
 kubectl port-forward svc/avaloka-raycluster-head-svc 8265:8265 &
-curl http://localhost:8265/api/version
+RAY_AUTH_TOKEN="$(kubectl get secret avaloka-ray-auth -o jsonpath='{.data.auth_token}' | base64 -d)"
+curl -H "Authorization: Bearer $RAY_AUTH_TOKEN" http://localhost:8265/api/version
 
 # Inference (Ray Serve)
 kubectl port-forward svc/avaloka-inference-serve-svc 8000:8000 &
@@ -889,11 +1192,26 @@ Use it as the source of truth for what "a working deployment" must prove.
   and `SUPABASE_JWT_SECRET` via environment/Secrets, never in committed values
   files. The variable is `SUPABASE_JWT_SECRET`; `JWT_SECRET` is only the Python
   name it is bound to (`app/api/server.py:322`) and setting it does nothing.
-- **Set `MCP_SERVICE_TOKEN` on both the API and the MCP server**, to the same
-  value. Every `/customers` route on the MCP server requires an identity (the
-  customer's api_key, or this token plus the end user's id), and
-  `/customers/{id}/credentials` releases a database password only to the token
-  holder. Unset, the MCP server fails closed: no password is released, so
-  DB-to-DB transfers cannot fetch credentials, and `/admin/customers` refuses
-  registrations. Generate it per install: `openssl rand -hex 32`.
+- **Generated secrets** (`DB_ENCRYPTION_KEY`, `MCP_SERVICE_TOKEN`,
+  `AVALOKA_PII_KEY`) are created per install and kept: the chart generates
+  each into the release Secret and keeps it across upgrades (a published value,
+  such as the old `avaloka-local-dev-encryption-key` default, is replaced, and
+  connections saved under it must be registered again: see INSTALL.md,
+  "Upgrade consequence");
+  `scripts/quickstart.sh` and `scripts/install.sh` write them to the env file.
+  See [INSTALL.md](INSTALL.md), Configuration.
+- **`MCP_SERVICE_TOKEN`** (`secrets.mcpServiceToken`) is generated per
+  install: `scripts/quickstart.sh` writes one to `.env.quickstart`, and the
+  chart generates one per release and keeps it across upgrades (pin your own
+  with `openssl rand -hex 32`; with `existingSecret`, that Secret must carry
+  it). Every `/customers` route on the MCP server requires an identity: the
+  customer's api_key, a signed user assertion from the API, or this token
+  plus the end user's id. `/customers/{id}/credentials` never returns a
+  password to anyone, only a handle sealed under `DB_ENCRYPTION_KEY`, and only
+  to the API: a signed user assertion for a database that user owns, or this
+  token. A customer's api_key gets 403. The token is the one identity that
+  reaches a customer registered before owners were recorded, so DB-to-DB
+  transfers from such a legacy database need it; unset, that path fails
+  closed. `/admin/*` never accepts it: those routes take only the onboarding
+  service's signed MAC.
 - **Don't expose the Ray dashboard publicly** — it has no authentication.

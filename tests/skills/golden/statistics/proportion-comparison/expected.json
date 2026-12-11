@@ -1,0 +1,34 @@
+{
+ "reference": {
+  "chi_square_p": 0.016206,
+  "difference": 0.03,
+  "difference_interval": [
+   0.005567,
+   0.054433
+  ],
+  "headline_test": "two_proportion_z",
+  "higher_group": "email",
+  "lower_group": "paid_search",
+  "p": 0.016206,
+  "rate_a": 0.12,
+  "rate_b": 0.15,
+  "relative_change": 0.25,
+  "wilson_a": [
+   0.104518,
+   0.137423
+  ],
+  "wilson_b": [
+   0.132825,
+   0.168963
+  ],
+  "wording": "differs between"
+ },
+ "seed": 20261129,
+ "skill": "statistics/proportion-comparison",
+ "truth": {
+  "difference": 0.03,
+  "higher_group": "email",
+  "rate_a": 0.12,
+  "rate_b": 0.15
+ }
+}

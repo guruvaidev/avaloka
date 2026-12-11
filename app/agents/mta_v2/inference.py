@@ -386,10 +386,11 @@ class InferenceInterface:
             except (ValueError, TypeError):
                 scaler = ((cfg.preprocessing or {}).get("feature_scaling") or {}).get(feat) or {}
                 value = float(scaler.get("mean", 0.0))
+                # The value is a cell of the customer's row; log its type only.
                 logger.warning(
-                    "Feature '%s' value %r cannot be cast to float — defaulting to its training mean.",
+                    "Feature '%s' value of type %s cannot be cast to float — defaulting to its training mean.",
                     feat,
-                    raw,
+                    type(raw).__name__,
                 )
 
         return InferenceInterface._scale_feature_value(feat, value, cfg)
@@ -988,11 +989,17 @@ class InferenceInterface:
         num_workers       = ray_config.get("num_workers", 4)
         use_gpu           = ray_config.get("use_gpu", False)
 
+        from app.agents.mta_v2.gcp import cluster_guard
+        from app.core import image_check
+
+        inference_image = _ray_inference_docker_uri()
+        image_check.require(inference_image, setting="RAY_INFERENCE_DOCKER_URI")
         api_client = get_k8s_api(
             _RAY_GKE_CLUSTER_NAME,
             _ray_gcp_project_id(),
             _RAY_GKE_CLUSTER_LOCATION,
         )
+        cluster_guard.enforce_caps(api_client, os.getenv("AVALOKA_SYSTEM_USER_ID", "inference"))
 
         def _schedule_deletion(delay_s: int = 60 * 30) -> None:
             """Delete the Ray cluster in a background thread after delay_s seconds."""
@@ -1021,7 +1028,8 @@ class InferenceInterface:
                 api_client,
                 _RAY_GKE_CLUSTER_NAME,
                 namespace=namespace,
-                docker_image=_ray_inference_docker_uri(),
+                docker_image=inference_image,
+                **cluster_guard.stamp(os.getenv("AVALOKA_SYSTEM_USER_ID", "inference"), task_id),
                 worker_replicas=num_workers,
                 worker_resources={
                     "requests": {"cpu": str(cpu_per_worker), "memory": memory_per_worker},

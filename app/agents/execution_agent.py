@@ -19,14 +19,16 @@ import numpy as np
 import pandas as pd
 import requests
 from langchain_core.messages import AIMessage
+from app.api import reply_segments as _rs
 from app.agents.infra_agent import infra_agent_node
-from app.agents.result_renderer import render_response
+from app.agents.result_renderer import render_response, render_response_segments
 from app.agents.lineage_hooks import record_analysis_lineage
 from app.analytics.schema import column_count_bucket, row_count_bucket
 from pathlib import Path
 
 from app.graph.etl_state import ETLState
 from app.utils import generate_filename_timestamp
+from app.executor.client import run_script
 from app.infra.ray_job_runner import run_rayjob_from_yaml
 from app.core import job_ledger
 
@@ -52,8 +54,7 @@ import concurrent.futures
 from urllib.parse import urlparse
 
 from app.api.cloud_connections import get_cloud_connection
-from app.infra.k8s_secrets import cloud_secret_env
-from app.executor.env import scrubbed_env
+from app.infra.k8s_secrets import cloud_secret_env, s3_storage_options
 from app.executor.execute_service import URL_ENV as EXECUTE_SERVICE_URL_ENV, auth_headers, configured_host_port
 
 logger = logging.getLogger(__name__)
@@ -176,32 +177,165 @@ def _resolve_read_paths(state) -> dict:
             mapping[str(meta["alias"])] = path
     return mapping
 
-def _brief_error(detail, limit: int = 220) -> str:
-    """One customer-readable line from an arbitrary error/traceback.
 
-    Customers must never see a wall of technical output in chat — the full
-    detail goes to the server logs. A Python traceback's LAST line is the
-    actual error, so surface that; otherwise the first non-empty line.
+def _resolve_read_sheets(state) -> dict:
+    """alias/file name -> sheet, for each dataset that is one sheet of a workbook
+    file the code reads directly (not a per-sheet CSV export)."""
+    sheets = {}
+    for meta in state.get("multi_dataset_state") or []:
+        path, sheet = meta.get("data_source_location"), meta.get("sheet_name")
+        if not (path and sheet) or _format_reader.input_kind(str(path)) != "excel":
+            continue
+        for key in (meta.get("alias"), meta.get("filename") and os.path.basename(str(meta["filename"]))):
+            if key:
+                sheets[str(key)] = str(sheet)
+    return sheets
+
+
+class ReadMapError(ValueError):
+    """Generated code reads a path that is none of the turn's datasets, or
+    reads one dataset under two names. Never resolved by guessing."""
+
+
+#: Names the coder is told the primary input has (app/agents/coder.py).
+_PRIMARY_PLACEHOLDERS = frozenset({"input.csv"})
+_AMBIGUOUS = object()
+
+
+def _read_lookup(read_path_map: Optional[dict], read_sheet_map: Optional[dict]) -> dict:
+    """Every name a read may use -> (path, sheet), or _AMBIGUOUS.
+
+    The multi-dataset prompt advertises each dataset's csv_path, so a read is
+    resolved by that path and its file name as well as by alias and file
+    name. Before this, ``/var/tmp/.../input_<id>.csv`` -- the path the prompt
+    itself gave -- was in no map, and both sheets of a workbook fell back to
+    the primary: one sheet read twice, every count doubled (rc3, 2026-10-19).
     """
-    text = str(detail or "").strip()
-    if not text:
-        return "an unknown error occurred"
-    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    line = lines[-1] if "Traceback (most recent call last)" in text else lines[0]
-    if len(line) > limit:
-        line = line[:limit].rstrip() + "…"
-    return line
+    sheets = {str(k): v for k, v in (read_sheet_map or {}).items()}
+    lookup: dict = {}
+    by_path: Dict[str, set] = {}
+    for key, path in (read_path_map or {}).items():
+        if not path:
+            continue
+        sheet = sheets.get(str(key))
+        lookup[str(key)] = (str(path), sheet)
+        by_path.setdefault(str(path), set()).add(sheet)
+    for path, path_sheets in by_path.items():
+        target = (path, next(iter(path_sheets))) if len(path_sheets) == 1 else _AMBIGUOUS
+        for name in (path, os.path.basename(path)):
+            if lookup.get(name, target) != target:
+                target = _AMBIGUOUS     # a file name two different datasets share
+            lookup[name] = target
+    return lookup
+
+
+def _annotate_reads(state, reads) -> list:
+    """Each frame the run read, with the alias and sheet of its dataset: what
+    the basis statement and the claim verifier treat as "the data used"."""
+    metas = [m for m in state.get("multi_dataset_state") or [] if isinstance(m, dict)]
+    out = []
+    for read in reads or []:
+        entry = dict(read)
+        for meta in metas:
+            if str(meta.get("data_source_location")) == str(read.get("path")) and (
+                    read.get("sheet_name") is None or meta.get("sheet_name") == read.get("sheet_name")):
+                entry.setdefault("alias", meta.get("alias"))
+                entry.setdefault("dataset_id", meta.get("dataset_id"))
+                if entry.get("sheet_name") is None and meta.get("sheet_name"):
+                    entry["sheet_name"] = meta.get("sheet_name")
+                break
+        out.append(entry)
+    return out
+
+
+_READ_CALL_ON_NAME = re.compile(r"((?:pd\.read_csv|read_csv_best_effort)\(\s*)([A-Za-z_]\w*)(?=\s*[,)])")
+
+
+def _inline_path_variables(code: str) -> str:
+    """``p = '/var/tmp/.../input_<id>.csv'; pd.read_csv(p)`` read as
+    ``pd.read_csv('/var/tmp/.../input_<id>.csv')``, so the read map resolves
+    it and ``reads`` records it. A name bound more than once is left alone.
+
+    rc5 (groq): both sheets read through path variables; neither read was
+    recorded, and the basis said the second sheet was "not analysed"."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return code
+    bound: Dict[str, int] = {}
+    literal: Dict[str, str] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            bound[node.id] = bound.get(node.id, 0) + 1
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            for arg in node.args.args + node.args.kwonlyargs:
+                bound[arg.arg] = bound.get(arg.arg, 0) + 1
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)
+                and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)):
+            literal[node.targets[0].id] = node.value.value
+    paths = {k: v for k, v in literal.items() if bound.get(k) == 1}
+    if not paths:
+        return code
+    return _READ_CALL_ON_NAME.sub(
+        lambda m: m.group(1) + repr(paths[m.group(2)]) if m.group(2) in paths else m.group(0), code)
+
+
+def _main_reads_its_frame(code: str) -> Optional[bool]:
+    """Whether ``main(df)`` uses the frame it is handed: False when its body
+    rebinds the parameter before any statement reads it, or never reads it.
+    None when there is no such main to judge."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return None
+    main = next((n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main"), None)
+    if main is None or not main.args.args:
+        return None
+    name = main.args.args[0].arg
+    for stmt in main.body:
+        if any(isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load)
+               for n in ast.walk(stmt)):
+            return True
+        targets = stmt.targets if isinstance(stmt, ast.Assign) else (
+            [stmt.target] if isinstance(stmt, ast.AnnAssign) else [])
+        if any(isinstance(t, ast.Name) and t.id == name for t in targets):
+            return False
+    return False
+
+
+def _datasets_listing(read_path_map: Optional[dict]) -> str:
+    names = sorted({str(k) for k, v in (read_path_map or {}).items() if v})
+    return ", ".join(names) or "(none)"
+
+#: The chat reply when the code ran but its result could not be read back.
+#: Plain words only: the exception line ("No columns to parse from file") used
+#: to follow the colon, and it is in the logs and on the trace step instead.
+OUTPUT_PREP_FAILED = (
+    "The code ran, but I couldn't prepare its result. The technical details have "
+    "been recorded in the logs."
+)
 
 
 def _friendly_failure_message(reason_source) -> str:
-    """The standard short chat reply for a failed execution step."""
+    """The standard short chat reply for a failed execution step.
+
+    Plain words, as #522 words a failed training turn: what went wrong in the
+    user's terms ("I couldn't read the data file"), not the mechanism. The
+    exception line ("pandas.errors.ParserError: Error tokenizing data. C error:
+    Expected 2 fields in line 4, saw 4") is in the logs and on the trace step.
+    """
+    from app.agents.analysis_outcome import plain_failure_reason
+
     return (
         "❌ I couldn't complete this step.\n\n"
-        f"Reason: {_brief_error(reason_source)}\n\n"
+        f"Reason: {plain_failure_reason(reason_source)}.\n\n"
         "Please try again or rephrase the request — the technical details "
         "have been recorded in the logs."
     )
 
+#: The chat reply when the code ran but its output could not be read back.
+#: The exception is logged where it is caught.
 RAYJOB_TEMPLATE_PATH = os.getenv("RAYJOB_TEMPLATE_PATH", "app/infra/rayjob.yaml")
 
 
@@ -308,16 +442,19 @@ def _dispatch_execution_memory_record(
 ) -> None:
     """Import the Celery task lazily to avoid a celery_app/execution_agent cycle."""
     try:
-        from app.services.milvus_recorder import record_execution_to_milvus
+        from app.services.db.episodic_backend import get_episodic_backend
+        if not get_episodic_backend().enabled:
+            return  # no Layer 4 store configured: nothing to queue
+        from app.services.episodic_recorder import record_execution_episode
 
-        record_execution_to_milvus.delay(
+        record_execution_episode.delay(
             session_id,
             content[:2000],
             agent_role,
             notebook_id=notebook_id,
         )
     except Exception as e:
-        logger.error(f"Failed to dispatch milvus recording task: {e}")
+        logger.error(f"Failed to dispatch episodic recording task: {e}")
 
 
 def _normalize_secret_provider(raw: str, data_uri: str) -> str:
@@ -344,6 +481,10 @@ def _dir_of_uri(uri: str) -> str:
     u = (uri or "").rstrip("/")
     if "://" not in u:
         return u
+    if "*" in u:
+        # A partitioned folder arrives as <folder>/**/*.parquet: results go
+        # beside the files, not under a directory literally named "**".
+        return u[:u.index("*")].rsplit("/", 1)[0]
     if "/" in u.split("://", 1)[1]:
         return u.rsplit("/", 1)[0]
     return u
@@ -360,9 +501,12 @@ def render_rayjob_yaml(
     output_artifact_uri: str = "",
     output_metrics_uri: str = "",
 ) -> str:
+    from app.infra.ray_manager import apply_ray_image
+
     name = re.sub(r"[^a-z0-9-]", "-", name.lower()).strip("-")[:63]
 
-    y = base_yaml
+    # Before the script goes in, so only the template's own lines are rewritten.
+    y = apply_ray_image(base_yaml)
 
     y = y.replace("rayjob-sample-3w", name)
     y = y.replace("rayjob-smoke-1", name)
@@ -423,15 +567,48 @@ def render_rayjob_yaml(
 from file_handler import null_policy as _null_policy
 from file_handler.null_policy import read_csv_best_effort  # noqa: E402,F401
 
+from app.agents import input_reader as _format_reader
+
 _CSV_READER_SOURCE = inspect.getsource(_null_policy)
+
+# How main() receives more than one frame (a join written as
+# main(df_customers, df_orders)): app/agents/main_frames.py, spliced into the
+# driver the same way, because the script cannot import this repository.
+from app.agents import main_frames as _main_frames  # noqa: E402
+
+_MAIN_FRAMES_SOURCE = inspect.getsource(_main_frames)
 _CSV_READER_MARKER = "# <<AVALOKA_CSV_READER>>"
+
+# The input is read by its format, not always as CSV: app/agents/input_reader.py
+# is spliced in after the CSV reader, and read_csv_best_effort is rebound to
+# dispatch through it. That covers the harness's own read and every
+# read_csv_best_effort("<input>") the generated code makes, which the literal
+# rewrite in execute_code_on_local points at the real input -- a .parquet as
+# often as a .csv. The non-CSV readers live in this repository, so its root
+# goes on the script's path; a CSV analysis never imports anything from it.
+_REPO_ROOTS = sorted({
+    str(Path(_format_reader.__file__).resolve().parents[1]),
+    str(Path(__file__).resolve().parents[2]),
+})
+_INPUT_READER_SHIM = f'''
+import sys as _avaloka_sys
+for _avaloka_root in {_REPO_ROOTS!r}:
+    if _avaloka_root not in _avaloka_sys.path:
+        _avaloka_sys.path.append(_avaloka_root)
+
+_avaloka_read_csv = read_csv_best_effort
+read_csv_best_effort = format_aware(_avaloka_read_csv)
+'''
+_INPUT_READER_SOURCE = (
+    _CSV_READER_SOURCE + "\n\n" + inspect.getsource(_format_reader) + "\n" + _INPUT_READER_SHIM
+)
 
 
 def _with_csv_reader(script_template: str) -> str:
-    """``script_template`` with the reader module's source in place of its marker."""
+    """``script_template`` with the reader modules' source in place of its marker."""
     if script_template.count(_CSV_READER_MARKER) != 1:
         raise ValueError("script template must contain the CSV reader marker exactly once")
-    return script_template.replace(_CSV_READER_MARKER, _CSV_READER_SOURCE)
+    return script_template.replace(_CSV_READER_MARKER, _INPUT_READER_SOURCE)
 
 
 def _csv_has_data_rows(path: Optional[str]) -> bool:
@@ -444,6 +621,27 @@ def _csv_has_data_rows(path: Optional[str]) -> bool:
         return not pd.read_csv(path_obj, nrows=1).empty
     except Exception:
         return False
+
+
+def _local_input_options(state: Dict[str, Any], input_path: Optional[str]) -> Dict[str, Any]:
+    """The sheet and partition layout the session recorded for *input_path*.
+
+    The sampler reads a workbook's chosen sheet and a hive-partitioned folder
+    with these; the analysis must read the same table, not the first sheet or
+    the files without their partition column.
+    """
+    options: Dict[str, Any] = {}
+    sheet = None
+    for meta in state.get("multi_dataset_state") or []:
+        if isinstance(meta, dict) and input_path and str(meta.get("data_source_location")) == str(input_path):
+            sheet = meta.get("sheet_name")
+            break
+    sheet = sheet or state.get("sheet_name")
+    if sheet and _format_reader.input_kind(input_path or "") == "excel":
+        options["sheet_name"] = str(sheet)
+    if state.get("hive_partitioning") and _format_reader.input_kind(input_path or "") == "directory":
+        options["hive_partitioning"] = True
+    return options
 
 
 def _resolve_local_execution_input(state: Dict[str, Any], input_path: Optional[str], output_path: Optional[str]) -> Optional[str]:
@@ -750,7 +948,7 @@ def execution_agent_node(state: ETLState) -> ETLState:
         logger.error(message)
         new_state = state.copy()
         new_state.update({
-            "messages": new_state["messages"] + [AIMessage(content=message)],
+            "messages": new_state["messages"] + [_rs.plain_message(content=message)],
             "execution_result": {"status": "failed", "message": message}
         })
         _log_execution_result("k8s", "failed", started, error_class="NoCode")
@@ -774,7 +972,7 @@ def execution_agent_node(state: ETLState) -> ETLState:
         )
         new_state = state.copy()
         new_state.update({
-            "messages": new_state.get("messages", []) + [AIMessage(content=message)],
+            "messages": new_state.get("messages", []) + [_rs.plain_message(content=message)],
             "execution_result": {"status": "failed", "message": message},
         })
         _log_execution_result(
@@ -812,10 +1010,10 @@ def execution_agent_node(state: ETLState) -> ETLState:
                 csv_str = base64.b64decode(output_data_str.split("base64,")[1]).decode()
                 output_data = pd.read_csv(StringIO(csv_str))
                 if not output_data.empty:
-                    ai_response = AIMessage(content=output_data.to_markdown())
+                    ai_response = _rs.plain_message(content=output_data.to_markdown())
                 else:
                     logger.info(f"Empty dataset returned")
-                    ai_response = AIMessage(f"The resulting output dataset is empty")
+                    ai_response = _rs.plain_message(f"The resulting output dataset is empty")
 
                 if execution_result.get("output_file"):
                     output_file_info = execution_result["output_file"]
@@ -836,14 +1034,12 @@ def execution_agent_node(state: ETLState) -> ETLState:
                     }
             else:
                 failure_message = "Code executed successfully but no valid CSV output received"
-                ai_response = AIMessage(content=failure_message)
+                ai_response = _rs.plain_message(content=failure_message)
                 execution_error = failure_message
                 error_class = "NoOutput"
         except Exception as e:
             logger.error(f"Failed to process output: {e}")
-            ai_response = AIMessage(content=(
-            f"The step ran, but I couldn't prepare the output: {_brief_error(e)}"
-        ))
+            ai_response = _rs.plain_message(content=OUTPUT_PREP_FAILED)
             failure_message = str(e)
             execution_error = failure_message
             error_class = type(e).__name__
@@ -854,7 +1050,7 @@ def execution_agent_node(state: ETLState) -> ETLState:
         stderr = execution_result.get("stderr") or ""
         if stderr:
             logger.error("Execution failed. stderr:\n%s", stderr)
-        ai_response = AIMessage(content=_friendly_failure_message(stderr or error_msg))
+        ai_response = _rs.plain_message(content=_friendly_failure_message(stderr or error_msg))
         failure_message = f"{error_msg}\n\n{stderr.strip()}" if stderr.strip() else error_msg
         execution_error = error_msg
         error_class = "ExecutionFailed"
@@ -888,6 +1084,9 @@ def execution_agent_node(state: ETLState) -> ETLState:
             "returncode": execution_result.get("returncode"),
             "output_file": None,
         }
+    # The executor pod does not report which frames the code read; empty means
+    # "not recorded", so nothing downstream treats a guess as a read.
+    result_for_state["reads"] = []
 
     new_state.update({
         "messages": new_state["messages"] + [ai_response],
@@ -924,12 +1123,12 @@ def execution_agent_node(state: ETLState) -> ETLState:
         if user_msgs:
             query_intent = str(user_msgs[-1])
 
-        milvus_context_id = new_state.get("milvus_context_id", "default_notebook")
+        episodic_context_id = new_state.get("episodic_context_id", "default_notebook")
         _dispatch_execution_memory_record(
             session_id,
             content_to_embed,
             "assistant",
-            notebook_id=milvus_context_id,
+            notebook_id=episodic_context_id,
         )
 
         try:
@@ -974,7 +1173,7 @@ def _execution_agent_node_local(state: ETLState) -> ETLState:
         logger.error(message)
         new_state = state.copy()
         new_state.update({
-            "messages": new_state["messages"] + [AIMessage(content=message)],
+            "messages": new_state["messages"] + [_rs.plain_message(content=message)],
             "execution_result": {"status": "failed", "message": message}
         })
         _log_execution_result("local", "failed", started, error_class="NoCode")
@@ -986,6 +1185,13 @@ def _execution_agent_node_local(state: ETLState) -> ETLState:
     candidate_output_location = _make_candidate_output_path(output_location)
 
     read_path_map = _resolve_read_paths(state)
+    # A data step of the replan loop (app/agents/replan.py) ran this turn: read
+    # its repaired copy in place of the input it was made from. The code is
+    # the same; the source file is never changed.
+    overrides = state.get("replan_input_overrides") or {}
+    if overrides:
+        resolved_input_location = overrides.get(str(resolved_input_location), resolved_input_location)
+        read_path_map = {k: overrides.get(str(v), v) for k, v in read_path_map.items()}
     if read_path_map:
         logger.info("[local-exec] multi-file read map: %s", read_path_map)
 
@@ -994,6 +1200,8 @@ def _execution_agent_node_local(state: ETLState) -> ETLState:
         input_data_location=resolved_input_location,
         output_location=candidate_output_location,
         read_path_map=read_path_map,
+        input_options=_local_input_options(state, resolved_input_location),
+        read_sheet_map=_resolve_read_sheets(state),
         analysis_fidelity=state.get("analysis_fidelity"),
     )
 
@@ -1009,7 +1217,7 @@ def _execution_agent_node_local(state: ETLState) -> ETLState:
             # message below carries only a one-line reason.
             logger.error("Execution failed. Details:\n%s", details)
             error_msg = f"{error_msg}\n\n{details}"
-        ai_response = AIMessage(content=_friendly_failure_message(details or error_msg))
+        ai_response = _rs.plain_message(content=_friendly_failure_message(details or error_msg))
         new_state.update({
             "messages": new_state.get("messages", []) + [ai_response],
             "output_location": output_location,
@@ -1024,6 +1232,7 @@ def _execution_agent_node_local(state: ETLState) -> ETLState:
                 "message": error_msg,
                 "returncode": execution_result.get("returncode"),
                 "output_file": None,
+                "reads": _annotate_reads(state, execution_result.get("reads")),
             },
         })
         _log_execution_result("local", "failed", started, error_class="ExecutionFailed")
@@ -1033,7 +1242,7 @@ def _execution_agent_node_local(state: ETLState) -> ETLState:
     if coder_message:
         existing_messages = new_state.get("messages", [])
         if not any(getattr(msg, "content", None) == coder_message for msg in existing_messages):
-            new_state["messages"] = existing_messages + [AIMessage(content=coder_message)]
+            new_state["messages"] = existing_messages + [_rs.commentary_message(content=coder_message)]
 
     if not new_state.get("generated_code"):
         generated_code = state.get("coder_definition", {}).get("code")
@@ -1086,14 +1295,12 @@ def _execution_agent_node_local(state: ETLState) -> ETLState:
             len(output_data.columns),
         )
 
-        ai_response = AIMessage(
-            content=render_response(
-                execution_result,
-                output_data,
-                _user_question,
-                _render_schema,
-            )
-        )
+        ai_response = _rs.message(render_response_segments(
+            execution_result,
+            output_data,
+            _user_question,
+            _render_schema,
+        ))
 
         # Atomically replace the previous canonical output.csv.
         if output_location:
@@ -1151,12 +1358,7 @@ def _execution_agent_node_local(state: ETLState) -> ETLState:
             "[local-output] failed to process fresh candidate"
         )
 
-        ai_response = AIMessage(
-            content=(
-                "The code ran, but the new output could not "
-                f"be prepared: {_brief_error(exc)}"
-            )
-        )
+        ai_response = _rs.plain_message(content=OUTPUT_PREP_FAILED)
 
         new_state.update({
             "messages": (
@@ -1180,6 +1382,7 @@ def _execution_agent_node_local(state: ETLState) -> ETLState:
                 "output_file": None,
                 "fresh_output": False,
                 "output_row_count": None,
+                "reads": _annotate_reads(state, execution_result.get("reads")),
             },
         })
         _log_execution_result(
@@ -1232,6 +1435,7 @@ def _execution_agent_node_local(state: ETLState) -> ETLState:
             ),
             "fresh_output": True,
             "output_row_count": len(output_data),
+            "reads": _annotate_reads(state, execution_result.get("reads")),
         },
     })
     _log_execution_result(
@@ -1253,12 +1457,12 @@ def _execution_agent_node_local(state: ETLState) -> ETLState:
         if user_msgs:
             query_intent = str(user_msgs[-1])
 
-        milvus_context_id = new_state.get("milvus_context_id", "default_notebook")
+        episodic_context_id = new_state.get("episodic_context_id", "default_notebook")
         _dispatch_execution_memory_record(
             session_id,
             content_to_embed,
             "assistant",
-            notebook_id=milvus_context_id,
+            notebook_id=episodic_context_id,
         )
 
         try:
@@ -1665,7 +1869,7 @@ def execution_agent_node_ssh(state: ETLState, server: str) -> ETLState:
         logger.error(message)
         new_state = state.copy()
         new_state.update({
-            "messages": new_state["messages"] + [AIMessage(content=message)],
+            "messages": new_state["messages"] + [_rs.plain_message(content=message)],
             "execution_result": {"status": "failed", "message": message}
         })
         return new_state
@@ -1695,7 +1899,7 @@ def execution_agent_node_ssh(state: ETLState, server: str) -> ETLState:
     if coder_message:
         existing_messages = new_state.get("messages", [])
         if not any(getattr(msg, "content", None) == coder_message for msg in existing_messages):
-            new_state["messages"] = existing_messages + [AIMessage(content=coder_message)]
+            new_state["messages"] = existing_messages + [_rs.commentary_message(content=coder_message)]
 
     if not new_state.get("generated_code"):
         generated_code = state.get("coder_definition", {}).get("code")
@@ -1713,12 +1917,12 @@ def execution_agent_node_ssh(state: ETLState, server: str) -> ETLState:
             output_data = pd.read_csv(output_location)
             if not output_data.empty:
                 logger.info(f"output data is {output_data.head().to_markdown()}")
-                ai_response = AIMessage(content=render_response(
+                ai_response = _rs.message(render_response_segments(
                     execution_result, output_data, _user_question, _render_schema
                 ))
             else:
                 logger.info(f"Empty dataset returned")
-                ai_response = AIMessage(content=render_response(
+                ai_response = _rs.message(render_response_segments(
                     execution_result, output_data, _user_question, _render_schema
                 ))
 
@@ -1737,15 +1941,13 @@ def execution_agent_node_ssh(state: ETLState, server: str) -> ETLState:
             }
             logger.info(f"Prepared file data for download: {filename}")
         else:
-            ai_response = AIMessage(content=render_response(
+            ai_response = _rs.message(render_response_segments(
                 execution_result, None, _user_question, _render_schema
             ))
 
     except Exception as e:
         logger.error(f"Failed to process output file: {e}")
-        ai_response = AIMessage(content=(
-            f"The step ran, but I couldn't prepare the output: {_brief_error(e)}"
-        ))
+        ai_response = _rs.plain_message(content=OUTPUT_PREP_FAILED)
         new_state.update({
             "messages": new_state["messages"] + [ai_response],
             "output_location": output_location,
@@ -1760,7 +1962,7 @@ def execution_agent_node_ssh(state: ETLState, server: str) -> ETLState:
 
     if ai_response is None:
         logger.warning("ai_response is None after output file processing - using fallback message")
-        ai_response = AIMessage(content="Code executed but output processing result is unknown")
+        ai_response = _rs.plain_message(content="Code executed but output processing result is unknown")
 
     if file_data is not None:
         execution_status = "success"
@@ -1790,12 +1992,12 @@ def execution_agent_node_ssh(state: ETLState, server: str) -> ETLState:
         if user_msgs:
             query_intent = str(user_msgs[-1])
 
-        milvus_context_id = new_state.get("milvus_context_id", "default_notebook")
+        episodic_context_id = new_state.get("episodic_context_id", "default_notebook")
         _dispatch_execution_memory_record(
             session_id,
             content_to_embed,
             "assistant",
-            notebook_id=milvus_context_id,
+            notebook_id=episodic_context_id,
         )
 
         try:
@@ -2035,8 +2237,38 @@ def _build_ray_wrapper(data_uri: str, output_artifact_uri: str, output_metrics_u
         "    except Exception:",
         "        return True",
         "",
+        "# ---- a partitioned folder arrives as a glob (<folder>/**/*.parquet) ----",
+        "IS_FOLDER = IS_PARQUET and '*' in DATA_SOURCE_URI",
+        "if IS_FOLDER:",
+        "    FOLDER_FS, _pattern = fsspec.core.url_to_fs(DATA_SOURCE_URI, **_storage_options(DATA_SOURCE_URI))",
+        "    FOLDER_ROOT = _pattern[:_pattern.index('*')].rstrip('/')",
+        "    # _delta_log, _temporary and the like are not table data; _col=value is.",
+        "    FOLDER_FILES = sorted(f for f in FOLDER_FS.glob(_pattern)",
+        "                          if not any(p.startswith(('_', '.')) and '=' not in p",
+        "                                     for p in f[len(FOLDER_ROOT):].split('/')))",
+        "    if not FOLDER_FILES:",
+        "        raise FileNotFoundError(f'No Parquet files match {DATA_SOURCE_URI}')",
+        "",
+        "@ray.remote(num_cpus=1, max_retries=3)",
+        "def process_folder_partition(uri, partition_id, total, files):",
+        "    import fsspec, time",
+        "    import pyarrow.parquet as pq",
+        "    from ray.util import get_node_ip_address",
+        "    node_ip = get_node_ip_address()",
+        "    t0 = time.time()",
+        "    fs, _ = fsspec.core.url_to_fs(uri, **_storage_options(uri))",
+        "    rows = nbytes = 0",
+        "    for path in files:",
+        "        with fs.open(path, 'rb') as fh:",
+        "            md = pq.ParquetFile(fh).metadata",
+        "        rows += md.num_rows",
+        "        nbytes += sum(md.row_group(i).total_byte_size for i in range(md.num_row_groups))",
+        "    print(f'Partition {partition_id}/{total} on node {node_ip}: {len(files)} files, {rows} rows')",
+        "    return {'partition_id': partition_id, 'rows': rows, 'bytes': nbytes,",
+        "            'node_ip': node_ip, 'elapsed_s': time.time() - t0}",
+        "",
         "# ---- partitions by bytes ----",
-        "total_size = _size_bytes(DATA_SOURCE_URI)",
+        "total_size = sum(FOLDER_FS.size(f) for f in FOLDER_FILES) if IS_FOLDER else _size_bytes(DATA_SOURCE_URI)",
         "print(f'Total file size: {total_size:,} bytes')",
         "PARTITION_BYTES = int(os.getenv('AVALOKA_RAY_PARTITION_MB', '64')) * 1024 * 1024",
         "total_partitions = max(1, math.ceil(total_size / PARTITION_BYTES)) if total_size else 0",
@@ -2044,7 +2276,14 @@ def _build_ray_wrapper(data_uri: str, output_artifact_uri: str, output_metrics_u
         "",
         "t0 = time.time()",
         "futures = []",
-        "if IS_PARQUET:",
+        "if IS_FOLDER:",
+        "    per = max(1, math.ceil(len(FOLDER_FILES) / max(1, num_workers)))",
+        "    groups = [FOLDER_FILES[i:i + per] for i in range(0, len(FOLDER_FILES), per)]",
+        "    total_partitions = len(groups)",
+        "    print(f'Parquet folder: {len(FOLDER_FILES)} files -> {total_partitions} partitions')",
+        "    for i, files in enumerate(groups):",
+        "        futures.append(process_folder_partition.remote(DATA_SOURCE_URI, i+1, total_partitions, files))",
+        "elif IS_PARQUET:",
         "    import pyarrow.parquet as pq",
         "    with fsspec.open(DATA_SOURCE_URI, 'rb', **_storage_options(DATA_SOURCE_URI)) as fh:",
         "        PARQUET_META = pq.ParquetFile(fh).metadata",
@@ -2067,7 +2306,9 @@ def _build_ray_wrapper(data_uri: str, output_artifact_uri: str, output_metrics_u
         "scan_bytes = sum(r['bytes'] for r in partition_results)",
         "",
         "nodes_used = sorted({r['node_ip'] for r in partition_results})",
-        "if IS_PARQUET:",
+        "if IS_FOLDER:",
+        "    ROWS_TOTAL = sum(r['rows'] for r in partition_results)",
+        "elif IS_PARQUET:",
         "    # Footer counts, summed over the partitions; must equal the file's own total.",
         "    ROWS_TOTAL = sum(r['rows'] for r in partition_results)",
         "    if ROWS_TOTAL != PARQUET_META.num_rows: ROWS_TOTAL = None",
@@ -2091,7 +2332,18 @@ def _build_ray_wrapper(data_uri: str, output_artifact_uri: str, output_metrics_u
         f"SAMPLE_ROWS = {RAY_ANALYSIS_SAMPLE_ROWS}",
         "t_analysis = time.time()",
         "opts = _storage_options(DATA_SOURCE_URI)",
-        "if IS_PARQUET:",
+        "if IS_FOLDER:",
+        "    import pyarrow as pa",
+        "    import pyarrow.dataset as pads",
+        "    # key=value directories become columns, as when the folder was registered.",
+        "    dataset = pads.dataset(FOLDER_FILES, filesystem=FOLDER_FS, format='parquet',",
+        "                           partitioning='hive', partition_base_dir=FOLDER_ROOT)",
+        "    # A column added in a later partition must not be dropped.",
+        "    dataset = dataset.replace_schema(pa.unify_schemas(",
+        "        [dataset.schema] + [f.physical_schema for f in dataset.get_fragments()],",
+        "        promote_options='permissive'))",
+        "    df = dataset.head(SAMPLE_ROWS).to_pandas()",
+        "elif IS_PARQUET:",
         "    import pyarrow as pa",
         "    import pyarrow.parquet as pq",
         "    with fsspec.open(DATA_SOURCE_URI, 'rb', **opts) as fh:",
@@ -2117,8 +2369,9 @@ def _build_ray_wrapper(data_uri: str, output_artifact_uri: str, output_metrics_u
 def _build_ray_footer(data_uri: str) -> str:
     lines = [
         "",
-        "if 'main' in globals() and callable(globals().get('main')):",
-        "    df = globals()['main'](df)",
+        *_RAY_CAPTURE_END.splitlines(),
+        *_RAY_RESULT_NORMALISER.splitlines(),
+        *_RAY_CALL_MAIN.splitlines(),
         "",
         "t1 = time.time()",
         "runtime_s = max(0.001, t1 - t0)",
@@ -2144,6 +2397,7 @@ def _build_ray_footer(data_uri: str) -> str:
         "    'output_rows': _artifact_df.to_dict(orient='records') if _artifact_df is not None else [],",
         "    'output_columns': list(_artifact_df.columns) if _artifact_df is not None else [],",
         "    'output_row_count': len(_output_df) if _output_df is not None else 0,",
+        "    'printed_output': _avaloka_printed_output,",
         "}",
         "",
         "def _write_json(uri, obj):",
@@ -2173,6 +2427,7 @@ def _build_interactive_sample_wrapper(data_uri: str, output_artifact_uri: str, o
         "from pathlib import Path",
         "import pandas as pd",
         "import fsspec",
+        "from avaloka.io import load_dataset",
         "",
         "sa_json = os.getenv('GCP_SERVICE_ACCOUNT_JSON', '').strip()",
         "if sa_json and not os.getenv('GOOGLE_APPLICATION_CREDENTIALS'):",
@@ -2219,6 +2474,11 @@ def _build_interactive_sample_wrapper(data_uri: str, output_artifact_uri: str, o
         "def _read_dataframe(uri):",
         "    opts = _storage_options(uri)",
         "    lower = uri.lower()",
+        "    complex_suffixes = ('.pdf', '.jpg', '.jpeg', '.png', '.tif', '.tiff',",
+        "                        '.bmp', '.webp', '.mp4', '.mov', '.mkv', '.avi',",
+        "                        '.webm', '.m4v')",
+        "    if lower.endswith(complex_suffixes) or ('://' not in uri and Path(uri).is_dir()):",
+        "        return load_dataset(uri).frame",
         "    if lower.endswith('.parquet'):",
         "        return pd.read_parquet(uri, storage_options=opts)",
         "    if lower.endswith('.json') or lower.endswith('.jsonl'):",
@@ -2252,9 +2512,10 @@ def _build_interactive_sample_wrapper(data_uri: str, output_artifact_uri: str, o
 def _build_interactive_sample_footer() -> str:
     lines = [
         "",
+        *_RAY_CAPTURE_END.splitlines(),
         "print('USER_CODE_END')",
-        "if 'main' in globals() and callable(globals().get('main')):",
-        "    df = globals()['main'](df)",
+        *_RAY_RESULT_NORMALISER.splitlines(),
+        *_RAY_CALL_MAIN.splitlines(),
         "print(f'OUTPUT_DF_SHAPE={getattr(df, \"shape\", None)}')",
         "",
         "bytes_processed = _size_bytes(DATA_SOURCE_URI)",
@@ -2273,6 +2534,7 @@ def _build_interactive_sample_footer() -> str:
         "    'output_rows': _artifact_df.to_dict(orient='records') if _artifact_df is not None else [],",
         "    'output_columns': list(_artifact_df.columns) if _artifact_df is not None else [],",
         "    'output_row_count': len(_output_df) if _output_df is not None else 0,",
+        "    'printed_output': _avaloka_printed_output,",
         "}",
         "_write_json(OUTPUT_METRICS_URI, metrics)",
         "_write_json(OUTPUT_ARTIFACT_URI, artifact)",
@@ -2374,13 +2636,15 @@ def _autogenerate_code(state: dict) -> str:
 
     # ── Pull last human message ───────────────────────────────────────
     msgs = state.get("messages", [])
-    user_text = ""
-    for m in reversed(msgs):
+    user_texts = []
+    for m in msgs:
         role = m.get("role") if isinstance(m, dict) else getattr(m, "type", "")
         content = m.get("content") if isinstance(m, dict) else getattr(m, "content", "")
         if role in ("human", "user"):
-            user_text = content or ""
-            break
+            user_texts.append(content if isinstance(content, str) else str(content or ""))
+    # "give me on entire dataset" means the question before it, on the whole file.
+    from app.core.question_carry import carried_question
+    user_text = carried_question(user_texts[-1], user_texts) if user_texts else ""
 
     schema = state.get("schema") or {}
     if isinstance(schema, str):
@@ -2392,6 +2656,15 @@ def _autogenerate_code(state: dict) -> str:
     columns = list(schema.keys()) if isinstance(schema, dict) else []
     columns_lower = {c.lower(): c for c in columns}
     user_lower = user_text.lower()
+
+    # A bare "how many rows" has no measure or group: the answer is one number.
+    if _re.search(r"\b(how many|count|number of|total)\b[^.?!]*\b(rows|records|entries|observations)\b", user_lower) \
+            and not _re.search(r"\b(by|per|group|each|where|with|having)\b", user_lower):
+        return (
+            "import pandas as pd\n\n"
+            "def main(df):\n"
+            "    return pd.DataFrame({'row_count': [len(df)]})\n"
+        )
 
     # ── Detect limit (top N) ──────────────────────────────────────────
     # Only an explicit "top N" truncates; a per-group listing keeps every group.
@@ -2619,7 +2892,7 @@ def execution_agent_node_ray(state: ETLState) -> ETLState:
     if not data_uri:
         msg = "Missing data_source_location_cloud for k8s-ray execution"
         ns_ = state.copy()
-        ns_["messages"] = state.get("messages", []) + [AIMessage(content=msg)]
+        ns_["messages"] = state.get("messages", []) + [_rs.plain_message(content=msg)]
         ns_["execution_result"] = {"mode": "k8s-ray", "status": "error", "message": msg}
         ns_["execution_error"] = msg
         return ns_
@@ -2633,7 +2906,7 @@ def execution_agent_node_ray(state: ETLState) -> ETLState:
     if not code.strip():
         msg = "Missing coder_definition.code for k8s-ray execution"
         ns_ = state.copy()
-        ns_["messages"] = state.get("messages", []) + [AIMessage(content=msg)]
+        ns_["messages"] = state.get("messages", []) + [_rs.plain_message(content=msg)]
         ns_["execution_result"] = {"mode": "k8s-ray", "status": "error", "message": msg}
         ns_["execution_error"] = msg
         return ns_
@@ -2737,6 +3010,7 @@ def execution_agent_node_ray(state: ETLState) -> ETLState:
             + reference_block
             + helper_code
             + "\n\n"
+            + _RAY_CAPTURE_START
             + user_code
             + "\n\n"
             + _build_interactive_sample_footer()
@@ -2748,6 +3022,7 @@ def execution_agent_node_ray(state: ETLState) -> ETLState:
             + reference_block
             + helper_code
             + "\n\n"
+            + _RAY_CAPTURE_START
             + user_code
             + "\n\n"
             + _build_ray_footer(str(data_uri))
@@ -2790,7 +3065,7 @@ def execution_agent_node_ray(state: ETLState) -> ETLState:
         }
         new_state["execution_error"] = None
         new_state["messages"] = state.get("messages", []) + [
-            AIMessage(content=f"[DRYRUN] RayJob YAML rendered for {rayjob_name} (not submitted)")
+            _rs.plain_message(content=f"[DRYRUN] RayJob YAML rendered for {rayjob_name} (not submitted)")
         ]
         out_path = os.getenv("RAYJOB_DRYRUN_OUTPUT_PATH")
         if out_path:
@@ -2922,7 +3197,7 @@ def execution_agent_node_ray(state: ETLState) -> ETLState:
         }
         new_state["execution_error"] = str(e)
         new_state["messages"] = state.get("messages", []) + [
-            AIMessage(content=_friendly_failure_message(e))
+            _rs.plain_message(content=_friendly_failure_message(e))
         ]
         return new_state
 
@@ -2981,6 +3256,8 @@ def execution_agent_node_ray(state: ETLState) -> ETLState:
                         logger.info("[execution_agent_node_ray] Using S3 creds from conn for artifact fetch")
                     else:
                         logger.warning("[execution_agent_node_ray] conn present but no AWS keys found; trying default creds")
+                    # SeaweedFS / MinIO: the artifact is in the connection's store.
+                    storage_opts = s3_storage_options(conn) or storage_opts
 
             elif uri_lower.startswith(("gs://", "gcs://")):
                 import json as _j
@@ -3026,7 +3303,11 @@ def execution_agent_node_ray(state: ETLState) -> ETLState:
                     "size":     file_size,
                 }
 
-                ai_message_content = output_df.to_markdown(index=False)
+                ai_message_content = output_df.to_markdown(index=False) + artifact_cut_note(artifact_data)
+                if artifact_printed_text(artifact_data):
+                    ai_message_content = artifact_printed_text(artifact_data) + "\n\n" + ai_message_content
+            elif artifact_printed_text(artifact_data):
+                ai_message_content = artifact_printed_text(artifact_data)
             else:
                 logger.warning("[execution_agent_node_ray] Artifact had no output_rows — job may not have called main(df)")
 
@@ -3038,7 +3319,7 @@ def execution_agent_node_ray(state: ETLState) -> ETLState:
 
     new_state["output_file_data"] = output_file_data
     new_state["messages"] = state.get("messages", []) + [
-        AIMessage(content=ai_message_content)
+        _rs.plain_message(content=ai_message_content)
     ]
     if output_df is not None and outcome and outcome.status.upper() == "SUCCEEDED" and output_spec:
         # Checked before lineage and memory see the result: a refused table is
@@ -3058,6 +3339,107 @@ def execution_agent_node_ray(state: ETLState) -> ETLState:
         _dispatch_execution_memory_record(session_id, ai_message_content, "assistant")
 
     return new_state
+
+
+# Runs inside the Ray batch script. The artifact keeps a result only if it is a
+# frame, so a count, a dict of aggregates or a Series returned from main(df) was
+# dropped and the run reported "no output". Every such result becomes a frame.
+_RAY_RESULT_NORMALISER = """
+def _avaloka_as_frame(res, original):
+    import pandas as _pd
+    if res is None:
+        return original
+    if hasattr(res, 'to_pandas') and not hasattr(res, 'to_dict'):
+        res = res.to_pandas()
+    if isinstance(res, _pd.DataFrame):
+        if (any(n is not None for n in res.index.names) or res.index.nlevels > 1
+                or res.index.dtype.kind not in "iu"):
+            try:
+                return res.reset_index()  # group labels: the artifact keeps columns only
+            except ValueError:
+                pass
+        return res
+    if isinstance(res, _pd.Series):
+        return res.rename(res.name or 'value').reset_index()
+    if isinstance(res, dict):
+        if res and all(isinstance(v, (list, tuple)) for v in res.values()):
+            return _pd.DataFrame(res)
+        return _pd.DataFrame([res])
+    if isinstance(res, (list, tuple)):
+        if res and all(isinstance(r, dict) for r in res):
+            return _pd.DataFrame(list(res))
+        return _pd.DataFrame({'value': list(res)})
+    return _pd.DataFrame({'value': [res]})
+"""
+
+
+# Printed output of the user's code. A script that only prints returned nothing
+# to the artifact, so its answer stayed in the job log.
+_RAY_CAPTURE_START = """
+import io as _avaloka_io, sys as _avaloka_sys
+class _AvalokaTee:
+    def __init__(self, out):
+        self.out, self.buf = out, _avaloka_io.StringIO()
+    def write(self, text):
+        self.buf.write(text)
+        return self.out.write(text)
+    def __getattr__(self, name):
+        return getattr(self.out, name)
+def _avaloka_start_capture():
+    tee = _AvalokaTee(_avaloka_sys.stdout)
+    _avaloka_sys.stdout = tee
+    return tee
+def _avaloka_stop_capture(tee):
+    _avaloka_sys.stdout = tee.out
+    return tee.buf.getvalue()
+_avaloka_tee = _avaloka_start_capture()
+"""
+
+# First thing in each footer, so the script's own progress lines are not taken
+# for the user's output.
+# The definitions come again here: a footer must run without the start snippet.
+_RAY_CAPTURE_END = _RAY_CAPTURE_START.replace("_avaloka_tee = _avaloka_start_capture()\n", "") + """
+_avaloka_printed = _avaloka_stop_capture(_avaloka_tee) if '_avaloka_tee' in globals() else ''
+"""
+
+# Calls main(df) and decides whether what was printed is the answer: it is when
+# main returned nothing, or there is no main. A returned result wins over prints.
+_RAY_CALL_MAIN = """
+_avaloka_has_main = 'main' in globals() and callable(globals().get('main'))
+if _avaloka_has_main:
+    _avaloka_shape = (len(df), list(getattr(df, 'columns', [])))
+    _avaloka_tee2 = _avaloka_start_capture()
+    try:
+        _avaloka_res = globals()['main'](df)
+    finally:
+        _avaloka_printed += _avaloka_stop_capture(_avaloka_tee2)
+    if _avaloka_res is not None:
+        _avaloka_printed = ''
+    elif _avaloka_printed.strip() and (len(df), list(getattr(df, 'columns', []))) == _avaloka_shape:
+        df = None  # the unchanged input is not the answer
+    if _avaloka_res is not None or df is not None:
+        df = _avaloka_as_frame(_avaloka_res, df)
+_avaloka_printed_output = _avaloka_printed[-20000:] if _avaloka_printed.strip() else ''
+"""
+
+
+def artifact_printed_text(artifact: dict) -> str:
+    """The script's printed output as reply text, when it is the answer."""
+    printed = str((artifact or {}).get("printed_output") or "").strip()
+    return f"Output of the analysis:\n\n```\n{printed}\n```" if printed else ""
+def artifact_cut_note(artifact: dict) -> str:
+    """The line a reply carries when a Ray artifact holds only part of the result.
+
+    The batch script keeps the first 1,000 rows of what main(df) returned and
+    records the real count; without this the table and the download read as the
+    whole result.
+    """
+    kept = len((artifact or {}).get("output_rows") or [])
+    total = int((artifact or {}).get("output_row_count") or 0)
+    if not kept or total <= kept:
+        return ""
+    return (f"\n\n> Note: the result has {total:,} rows. The table and the download here hold only "
+            f"the first {kept:,}.")
 
 
 def _ray_data_scope(metrics: dict) -> Optional[dict]:
@@ -3188,13 +3570,18 @@ def _needs_local_main_harness(code: str) -> bool:
 def _build_local_main_harness(
     input_path: Optional[str],
     output_path: Optional[str],
+    read_path_map: Optional[dict] = None,
+    sheet_name: Optional[str] = None,
+    hive_partitioning: bool = False,
 ) -> str:
     if not input_path:
         raise ValueError("Local execution input path is missing")
     if not output_path:
         raise ValueError("Local execution output path is missing")
+    sources = {str(k): str(v) for k, v in (read_path_map or {}).items() if v}
 
-    return f'''
+    return _MAIN_FRAMES_SOURCE + f'''
+
 # Avaloka local execution driver.
 if __name__ == "__main__":
     import os as _avaloka_os
@@ -3202,9 +3589,20 @@ if __name__ == "__main__":
 
     _avaloka_input_path = {str(input_path)!r}
     _avaloka_output_path = {str(output_path)!r}
+    _avaloka_sources = {sources!r}
 
-    _avaloka_df = read_csv_best_effort(_avaloka_input_path)
-    _avaloka_result_value = main(_avaloka_df)
+    _avaloka_df = read_input_frame(
+        _avaloka_input_path,
+        _avaloka_read_csv,
+        sheet_name={sheet_name!r},
+        hive_partitioning={bool(hive_partitioning)!r},
+    )
+    # main(df), or one frame per parameter for a join (main_frames above).
+    # The other frames go through the format-aware read_csv_best_effort, so a
+    # parquet second dataset reads as parquet.
+    _avaloka_result_value = main(*bind_main_frames(
+        main, _avaloka_df, _avaloka_sources, read_csv_best_effort,
+        primary_source=_avaloka_input_path))
 
     if _avaloka_result_value is None:
         # Some generated functions write the output themselves.
@@ -3217,7 +3615,7 @@ if __name__ == "__main__":
             )
     else:
         if isinstance(_avaloka_result_value, pd.DataFrame):
-            _avaloka_output_df = _avaloka_result_value
+            _avaloka_output_df = keep_labels(_avaloka_result_value)
 
         elif isinstance(_avaloka_result_value, pd.Series):
             _avaloka_output_df = (
@@ -3276,8 +3674,17 @@ def execute_code_on_local(
     input_data_location: Optional[np.ndarray] = None,
     output_location: Optional[str] = None,
     read_path_map: Optional[dict] = None,
+    input_options: Optional[dict] = None,
+    read_sheet_map: Optional[dict] = None,
     analysis_fidelity: Optional[str] = None,
 ) -> Dict[str, Any]:
+    """Run generated code locally on the analysis input.
+
+    ``input_options`` carries what the read needs beyond the path: the
+    workbook ``sheet_name`` and whether a directory is ``hive_partitioning``.
+    ``read_sheet_map`` names the sheet for a dataset that is one sheet of a
+    workbook file. The result's ``reads`` lists each frame the run read.
+    """
     out: Dict[str, Any] = {}
 
     # 1) Strip ``` fences if present
@@ -3293,6 +3700,22 @@ def execute_code_on_local(
         extracted_code
     )
 
+
+    # # 2) Replace ONLY pd.read_csv("literal_path", ...) with read_csv_best_effort(...)
+    # extracted_code = re.sub(
+    #     r"pd\.read_csv\(\s*([\"'][^\"']+[\"'])([^\)]*)\)",
+    #     r"read_csv_best_effort(\1\2)",
+    #     extracted_code,
+    #     flags=re.MULTILINE,
+    # )
+    # extracted_code = _replace_first_literal_arg(
+    #     extracted_code,
+    #     r"(read_csv_best_effort\(\s*)([\"'][^\"']+[\"'])",
+    #     str(input_data_location) if input_data_location is not None else None,
+    # )
+
+    extracted_code = _inline_path_variables(extracted_code)
+
     # 2) Replace ONLY pd.read_csv("literal_path", ...) with read_csv_best_effort(...)
     extracted_code = re.sub(
         r"pd\.read_csv\(\s*([\"'][^\"']+[\"'])([^\)]*)\)",
@@ -3301,33 +3724,83 @@ def execute_code_on_local(
         flags=re.MULTILINE,
     )
 
-    # Resolve each read to its OWN dataset path by basename/alias. Falling back
-    # to the single input path only on a miss preserves single-file behaviour;
-    # for a multi-file join this is what stops orders.csv and customers.csv
-    # collapsing onto one file (the self-join that produced KeyError: 'country').
+    # Resolve each read to its OWN dataset: by alias, file name, or the path
+    # the prompt advertised. With one dataset there is only one thing to read.
+    # With several, a read that names none of them is an error, never the
+    # primary: falling back silently read one workbook sheet twice and
+    # doubled every count. A sheet of a workbook file gets its sheet_name.
     _fallback_input = str(input_data_location) if input_data_location is not None else None
+    _primary_sheet = (input_options or {}).get("sheet_name")
+    _lookup = _read_lookup(read_path_map, read_sheet_map)
+    _one_dataset = len({str(v) for v in (read_path_map or {}).values() if v}) <= 1
+    _resolved: Dict[tuple, str] = {}             # (path, sheet) -> literal that read it
+    reads: list = []
 
     def _resolve_read(match):
         prefix = match.group(1)
         quoted = match.group(2)
         orig = quoted[1:-1]                      # strip the surrounding quotes
         base = os.path.basename(orig)
-        target = None
-        if read_path_map:
-            target = read_path_map.get(base) or read_path_map.get(orig)
-        if not target:
-            target = _fallback_input
-        if not target:
-            return match.group(0)                # nothing to substitute
-        return f"{prefix}{repr(str(target))}"
+        rest = match.string[match.end():match.string.find(")", match.end()) + 1]
+        names_sheet = "sheet_name" in rest
+        hit = _lookup.get(orig) or _lookup.get(base)
+        if hit is _AMBIGUOUS:
+            # One workbook file holding several of the turn's sheets: only a
+            # read that names its sheet says which one it means.
+            paths = {str(v) for v in (read_path_map or {}).values()
+                     if v and (str(v) == orig or os.path.basename(str(v)) == base)}
+            if not names_sheet or len(paths) != 1:
+                raise ReadMapError(
+                    f"the code reads {orig!r}, which names more than one dataset of this turn "
+                    f"({_datasets_listing(read_path_map)}); read each by its alias or name its sheet.")
+            hit = (paths.pop(), None)
+        if not hit:
+            if not _fallback_input:
+                return match.group(0)            # nothing to substitute
+            primary = (_fallback_input, _primary_sheet)
+            if _one_dataset or base in _PRIMARY_PLACEHOLDERS or orig == _fallback_input \
+                    or base == os.path.basename(_fallback_input):
+                hit = primary
+            else:
+                raise ReadMapError(
+                    f"the code reads {orig!r}, which is none of this turn's datasets "
+                    f"({_datasets_listing(read_path_map)}); read each dataset by its alias "
+                    "or the csv_path given for it.")
+        path, sheet = hit
+        if sheet is not None and names_sheet:
+            sheet = None                         # the code chose the sheet itself
+        # Two reads of one workbook naming different sheets are two datasets.
+        key = (path, sheet if not names_sheet else re.sub(r"\s+", "", rest))
+        if key in _resolved and _resolved[key] != orig:
+            raise ReadMapError(
+                f"the code reads {_resolved[key]!r} and {orig!r}, which are the same dataset; "
+                "combining them would count every row twice.")
+        if key not in _resolved:
+            _resolved[key] = orig
+            reads.append({"path": path, "sheet_name": sheet, "via": "code"})
+        extra = f", sheet_name={sheet!r}" if sheet is not None and _format_reader.input_kind(path) == "excel" else ""
+        return f"{prefix}{repr(str(path))}{extra}"
 
     if read_path_map or _fallback_input:
-        extracted_code = re.sub(
-            r"(read_csv_best_effort\(\s*)([\"'][^\"']+[\"'])",
-            _resolve_read,
-            extracted_code,
-            flags=re.MULTILINE,
-        )
+        try:
+            extracted_code = re.sub(
+                r"(read_csv_best_effort\(\s*)([\"'][^\"']+[\"'])",
+                _resolve_read,
+                extracted_code,
+                flags=re.MULTILINE,
+            )
+        except ReadMapError as exc:
+            # Reported like any pre-flight failure: a failed execution_result
+            # the repair loop can act on, with what was read and what exists.
+            logger.error("[local-exec] read map: %s", exc)
+            return {
+                "returncode": None,
+                "execution_stdout": "",
+                "execution_stderr": "",
+                "status": "error",
+                "execution_error": f"ReadMapError: {exc}",
+                "reads": [],
+            }
     extracted_code = _replace_first_literal_arg(
         extracted_code,
         r"(\.to_csv\(\s*)([\"'][^\"']+[\"'])",
@@ -3355,6 +3828,8 @@ def execute_code_on_local(
             harness = _build_local_main_harness(
                 input_data_location,
                 output_location,
+                read_path_map,
+                **(input_options or {}),
             )
         except ValueError as exc:
             message = str(exc)
@@ -3367,6 +3842,14 @@ def execute_code_on_local(
                 "execution_error": message,
             }
         script_parts.append(textwrap.dedent(harness).lstrip())
+        if input_data_location is not None:
+            # The harness loads the primary for main(df); a main that rebinds
+            # its frame before reading it never used that load.
+            main_read = {"path": str(input_data_location),
+                         "sheet_name": (input_options or {}).get("sheet_name"), "via": "main(df)"}
+            if _main_reads_its_frame(extracted_code) is False:
+                main_read["used"] = False
+            reads.insert(0, main_read)
 
     script_to_run = "\n\n".join(
         part for part in script_parts if part.strip()
@@ -3390,69 +3873,55 @@ def execute_code_on_local(
             "execution_error": message,
         }
 
-    # 4) Write temp script securely
-    fd, temp_script_path = tempfile.mkstemp(suffix=".py", prefix="avaloka_exec_")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(script_to_run)
-
-    # Model-written code: the child gets the allowlisted environment and a
-    # private HOME/TMPDIR, never this process's provider keys, database
-    # passwords, DB_ENCRYPTION_KEY or MCP_SERVICE_TOKEN.
-    timeout_s = _get_local_exec_timeout(analysis_fidelity)
+    # 5) Run it. With an executor configured (compose, Helm) the script and
+    # exactly these input files go to the isolated executor and the output
+    # file comes back; otherwise it is a local child process. Either way its
+    # environment is the allowlist in app/executor/env.py, never this one.
+    # A local child also gets a private HOME/TMPDIR (deleted afterwards), so
+    # nothing it writes lands in this process's home; the executor has its own.
+    _timeout = _get_local_exec_timeout(analysis_fidelity)
     exec_home = tempfile.mkdtemp(prefix="avaloka_exec_home_")
     try:
-        result = subprocess.run(
-            [sys.executable, temp_script_path],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=timeout_s,
-            env=scrubbed_env(extra={"HOME": exec_home, "TMPDIR": exec_home}),
+        ran = run_script(
+            script_to_run,
+            timeout=_timeout,
+            inputs=[input_data_location, *(read_path_map or {}).values()],
+            outputs=[output_location] if output_location else [],
+            extra_env={"HOME": exec_home, "TMPDIR": exec_home},
         )
-
-        stdout = result.stdout or ""
-        stderr = result.stderr or ""
-
-        out["returncode"] = result.returncode
-        out["execution_stdout"] = stdout
-        out["execution_stderr"] = stderr
-
-        if result.returncode == 0:
-            out["status"] = "success"
-            out["execution_error"] = None
-            out["output_location"] = output_location
-            if stdout:
-                logger.info("Output from interpreter:\n%s", stdout)
-            if stderr.strip():
-                logger.warning("Warnings from interpreter:\n%s", stderr)
-        else:
-            out["status"] = "error"
-            out["execution_error"] = f"Script failed with exit status {result.returncode}"
-            logger.error("Interpreter failed (rc=%s)", result.returncode)
-            logger.error("Stdout:\n%s", stdout)
-            logger.error("Stderr:\n%s", stderr)
-
-    except subprocess.TimeoutExpired as e:
-        out["returncode"] = None
-        out["execution_stdout"] = (e.stdout or "")
-        out["execution_stderr"] = (e.stderr or "")
-        out["status"] = "error"
-        out["execution_error"] = f"Script execution timed out after {timeout_s} seconds"
-        logger.error(out["execution_error"])
-
-    except FileNotFoundError:
-        out["status"] = "error"
-        out["execution_error"] = f"Python executable not found at {sys.executable}"
-        logger.error(out["execution_error"])
-
     finally:
-        try:
-            if os.path.exists(temp_script_path):
-                os.remove(temp_script_path)
-        except Exception:
-            pass
         shutil.rmtree(exec_home, ignore_errors=True)
+    stdout = ran.stdout or ""
+    stderr = ran.stderr or ""
+    out["returncode"] = ran.returncode
+    out["execution_stdout"] = stdout
+    out["execution_stderr"] = stderr
 
+    if ran.timed_out:
+        out["returncode"] = None
+        out["status"] = "error"
+        out["execution_error"] = f"Script execution timed out after {_timeout} seconds"
+        logger.error(out["execution_error"])
+    elif ran.returncode is None:
+        out["status"] = "error"
+        out["execution_error"] = ran.error or "Script did not run"
+        logger.error(out["execution_error"])
+    elif ran.returncode == 0:
+        out["status"] = "success"
+        out["execution_error"] = None
+        out["output_location"] = output_location
+        if stdout:
+            logger.info("Output from interpreter:\n%s", stdout)
+        if stderr.strip():
+            logger.warning("Warnings from interpreter:\n%s", stderr)
+    else:
+        out["status"] = "error"
+        out["execution_error"] = f"Script failed with exit status {ran.returncode}"
+        logger.error("Interpreter failed (rc=%s)", ran.returncode)
+        logger.error("Stdout:\n%s", stdout)
+        logger.error("Stderr:\n%s", stderr)
+
+    out["reads"] = reads
     return out
 
 

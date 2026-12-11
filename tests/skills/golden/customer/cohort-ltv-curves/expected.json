@@ -1,0 +1,20 @@
+{
+ "reference": {
+  "censored_cells_blank": true,
+  "cohorts": 19,
+  "drop_age": 2,
+  "dropped_cohort": "2024-09",
+  "gap_pp": 20.0,
+  "median_other": 0.5,
+  "suppressed_cohorts": 1,
+  "worst_retention": 0.3
+ },
+ "seed": 20261129,
+ "skill": "customer/cohort-ltv-curves",
+ "truth": {
+  "drop_age": 2,
+  "dropped_cohort": "2024-09",
+  "min_gap_pp": 15,
+  "suppressed_cohorts": 1
+ }
+}

@@ -25,6 +25,8 @@ Design guarantees
   provider pinning" below). ``INFERENCE_PROVIDER=groq`` still returns a
   ``ChatGroq`` configured exactly as before, including the gpt-oss reasoning
   kwargs.
+* **A model you run never gets a cloud backup** (:func:`serves_locally`),
+  whatever it is called and whichever keys are set.
 * **"Disabled when unconfigured" is preserved.** If the selected provider
   has no credentials/endpoint, :func:`build_chat_model` returns ``None`` and
   the caller falls back to its deterministic path — exactly as it did when a
@@ -56,7 +58,7 @@ Per-agent override (highest precedence), e.g. the planner::
 
 OpenRouter routing (applies to EVERY agent on the OpenRouter path)::
 
-    AVALOKA_OPENROUTER_SORT=price             # default; "throughput"/"latency", or "none"
+    AVALOKA_OPENROUTER_SORT=throughput        # default; "price"/"latency", or "none"
     AVALOKA_<AGENT>_OPENROUTER_SORT=latency   # per-agent override
     AVALOKA_OPENROUTER_PROVIDERS=Groq,Cerebras  # optional preferred providers, in order
 
@@ -72,9 +74,11 @@ schemas and sample rows, so they go only to the providers listed)::
 """
 from __future__ import annotations
 
+import ipaddress
 import logging
 import os
 from typing import Optional
+from urllib.parse import urlsplit
 
 logger = logging.getLogger(__name__)
 
@@ -128,15 +132,10 @@ _PROVIDER_ALIASES = {
 }
 
 # gpt-oss only: the low/medium/high reasoning_effort values are the gpt-oss
-# value space. Other models (qwen3, deepseek-r1) use different reasoning
-# controls and would 400 on these values, so reasoning kwargs are attached
-# ONLY for Groq-hosted gpt-oss models.
-REASONING_MODEL_PREFIXES = ("openai/gpt-oss",)
-
-
-def supports_reasoning(model: str) -> bool:
-    """True when *model* accepts gpt-oss style reasoning kwargs."""
-    return (model or "").lower().startswith(REASONING_MODEL_PREFIXES)
+# value space (hosted ``openai/gpt-oss-*`` and the local tag ``gpt-oss:20b``).
+# Other models (granite, deepseek-r1) use different reasoning controls and
+# would 400 on these values. The one definition lives in reasoning_models.
+from app.core.reasoning_models import REASONING_MODEL_PREFIXES, supports_reasoning  # noqa: E402,F401
 
 
 def _env_first(*names: str, default: Optional[str] = None) -> Optional[str]:
@@ -148,6 +147,88 @@ def _env_first(*names: str, default: Optional[str] = None) -> Optional[str]:
         if val:
             return val
     return default
+
+
+#: Hosted model APIs. An inherited ``OPENAI_API_BASE`` naming one of these is
+#: never used as the address of the *local* provider.
+_HOSTED_MODEL_API_HOSTS = (
+    "api.openai.com", "openrouter.ai", "api.groq.com", "api.anthropic.com",
+    "api.together.xyz", "api.mistral.ai", "api.deepseek.com", "api.fireworks.ai",
+    "generativelanguage.googleapis.com", "openai.azure.com", "services.ai.azure.com",
+)
+
+#: Host suffixes that only resolve on the machine, its network or its cluster.
+_PRIVATE_HOST_SUFFIXES = (".localhost", ".local", ".internal", ".lan", ".home.arpa",
+                          ".svc", ".cluster.local")
+
+
+def _url_host(url: Optional[str]) -> str:
+    raw = (url or "").strip()
+    if not raw:
+        return ""
+    try:
+        parsed = urlsplit(raw if "://" in raw else f"//{raw}")
+        return (parsed.hostname or "").rstrip(".").lower()
+    except ValueError:
+        return ""
+
+
+def is_hosted_model_api(url: Optional[str]) -> bool:
+    """True when *url* points at a known hosted model API."""
+    host = _url_host(url)
+    return any(host == h or host.endswith("." + h) for h in _HOSTED_MODEL_API_HOSTS)
+
+
+def is_private_endpoint(url: Optional[str]) -> bool:
+    """True when *url* names this machine, a private address or a cluster service.
+
+    Decided from the URL alone, with no DNS lookup: a loopback or private IP,
+    ``localhost``, a single-label name (a compose or in-namespace service) or a
+    suffix that is never public. A private server reached through a public
+    looking name is not recognised; ``INFERENCE_PROVIDER=local`` says so
+    explicitly and needs no guess.
+    """
+    host = _url_host(url)
+    if not host:
+        return False
+    try:
+        address = ipaddress.ip_address(host.split("%", 1)[0])
+    except ValueError:
+        return "." not in host or host.endswith(_PRIVATE_HOST_SUFFIXES)
+    return not address.is_global
+
+
+def serves_locally(provider: Optional[str]) -> bool:
+    """True when *provider* is a model the operator runs, so no backup may be added.
+
+    ``local`` (and its aliases ``vllm``, ``ollama``, ``kind``) always, whatever
+    the model is called and whichever keys are set. ``openai`` too when its base
+    URL is a private endpoint: that is the other way a local server is
+    configured.
+    """
+    if provider == LOCAL:
+        return True
+    if provider == OPENAI:
+        return is_private_endpoint(_env_first(
+            "INFERENCE_OPENAI_BASE_URL", "OPENAI_API_BASE", "OPENAI_BASE_URL"))
+    return False
+
+
+def _local_base_url() -> str:
+    """The local provider's server. Never a hosted API picked up by inheritance."""
+    explicit = _env_first("INFERENCE_LOCAL_BASE_URL")
+    if explicit:
+        return explicit
+    default = "http://avaloka-local-llm:11434/v1"
+    inherited = _env_first("OPENAI_API_BASE")
+    if inherited and is_hosted_model_api(inherited):
+        logger.warning(
+            "OPENAI_API_BASE names a hosted API (%s); the local provider does not use it. "
+            "Set INFERENCE_LOCAL_BASE_URL to your model server. Using %s.",
+            _url_host(inherited), default,
+        )
+        return default
+    return inherited or default
 
 
 def _default_provider_with_a_usable_key(groq_api_key: Optional[str] = None) -> str:
@@ -180,10 +261,15 @@ def _default_provider_with_a_usable_key(groq_api_key: Optional[str] = None) -> s
 def _canonical_provider(raw: Optional[str], groq_api_key: Optional[str] = None) -> str:
     """Resolve a provider name, defaulting to OpenRouter.
 
-    OpenRouter is the default the Helm chart ships, and the code default
-    matches it (MP-01, owner decision 2026-11-01: gpt-oss-120b via OpenRouter,
-    the cheapest per correct answer in the 2026-11-01 DAB/DS/integrity runs).
-    Groq remains fully supported but is not the default: set
+    The default was Groq, which meant a first run required a Groq account
+    specifically. OpenRouter fronts many providers behind one key -- including
+    Groq itself -- so one credential reaches whatever model a user already has
+    access to, which is the better default for an open-source install. The
+    owner's decision of 2026-11-01 keeps it: openai/gpt-oss-120b via OpenRouter
+    (the cheapest per correct answer), pinned to a provider allowlist, with
+    GPT-6 Luna as the optional higher tier; the Helm chart now ships the same.
+
+    Groq remains fully supported and is still the fastest path: set
     INFERENCE_PROVIDER=groq, or AVALOKA_<AGENT>_PROVIDER=groq per agent.
     """
     key = (raw or "").strip().lower()
@@ -229,6 +315,50 @@ def tool_choice_for_provider(provider: str, client_name: str = "") -> str:
     if provider == OPENROUTER:
         return "auto"
     return "required"
+
+
+#: The strongest tool_choice each provider ACCEPTS when a reply came back with
+#: no tool call and the caller wants to insist. None means the provider has no
+#: accepted forcing value (or none has been measured), so the caller keeps the
+#: portable value from :func:`tool_choice_for_provider` and relies on the
+#: prompt instead.
+#:
+#: Accepting a value and enforcing it are different things, and the table only
+#: promises the first:
+#:
+#:   groq        "required"  accepted and enforced (dispatch relies on it)
+#:   openai      "required"  accepted (OpenAI spec)
+#:   local       "required"  accepted by Ollama, NOT enforced: gemma4:e4b on
+#:                           Ollama answered "what predicts a stroke?" in prose
+#:                           under "required" and under a named function
+#:                           (measured 2026-10-17). An explicit instruction
+#:                           that a tool call is mandatory, sent with it, got
+#:                           a tool call 2/2.
+#:   vertex      "any"       Vertex's spelling
+#:   openrouter  None        "required" -> finish_reason="error", 0 tool calls
+#:                           (see tool_choice_for_provider)
+#:   bedrock/azure           not measured; None, never a guess
+_FORCED_TOOL_CHOICE = {
+    GROQ: "required",
+    OPENAI: "required",
+    LOCAL: "required",
+    VERTEX: "any",
+    OPENROUTER: None,
+}
+
+
+def forced_tool_choice_for_provider(provider: str, client_name: str = "") -> Optional[str]:
+    """The tool_choice to retry with when a provider returned no tool call.
+
+    Returns None when the provider rejects every forcing value or none has
+    been measured for it; the caller then retries with the portable choice
+    and an explicit instruction, which is the part that actually moved Ollama.
+    """
+    if client_name == "ChatVertexAI":
+        return "any"
+    return _FORCED_TOOL_CHOICE.get(provider)
+
+
 def resolve_provider(*, role: str, agent: str, groq_api_key: Optional[str] = None) -> str:
     """
     Resolve the active provider for an agent, most specific wins:
@@ -259,22 +389,37 @@ def resolve_provider(*, role: str, agent: str, groq_api_key: Optional[str] = Non
 #   3. INFERENCE_<PROVIDER>_MODEL           (all agents)
 #   4. built-in default below
 # --------------------------------------------------------------------------
-#: The default locally served model: Qwen3-4B-Instruct-2507 at Q4_K_M, as the
-#: Ollama library publishes it. Apache-2.0 on both the Hugging Face card and the
-#: licence layer of this Ollama tag. It replaced qwen2.5:3b-instruct, whose
-#: weights are under the Qwen RESEARCH licence (non-commercial) -- a commercial
-#: edition must not default to them. This is the Instruct-2507 build, which has
-#: no thinking mode, so tool calls arrive without a <think> preamble and nothing
-#: has to send /no_think. (The bare ``qwen3:4b`` tag is the Thinking-2507 build;
-#: do not swap to it without handling reasoning output.)
+#: The default locally served model: IBM Granite 4.0 3B (``granite4:3b``,
+#: Apache-2.0; the licence layer of this Ollama tag is the Apache License 2.0
+#: text). 2.1 GB on disk, tool calling, 128k context, about 85 tokens/s on a
+#: laptop and about 5 GB resident at the 32k context the manifests serve
+#: (2.5 GB at 4k, 13 GB at 128k: Ollama sizes the KV cache by the served
+#: context). It runs on the machine a developer already has.
+#: See QUALITY_LOCAL_MODEL for the larger option and deploy/inference/README.md
+#: for the memory each needs.
 #: tests/test_local_model_licence.py holds every shipped local tag to a licence
 #: allowlist; a new default must be added there with its licence, or CI fails.
-DEFAULT_LOCAL_MODEL = "qwen3:4b-instruct-2507-q4_K_M"
+DEFAULT_LOCAL_MODEL = "granite4:3b"
+
+#: The quality option: gpt-oss-20b (OpenAI, Apache-2.0), ``gpt-oss:20b`` in the
+#: Ollama library (MXFP4, 13 GB on disk, 12-13 GB resident, 128k context, tools +
+#: thinking). Pulled separately and selected with ``INFERENCE_LOCAL_MODEL_LARGE``
+#: / ``_SMALL``; it is the same family the hosted paths default to. It is a
+#: reasoning model, so the local provider sends it ``reasoning_effort="low"``
+#: (see LOCAL_REASONING_EFFORT_DEFAULT): measured 1.5 s / 81 tokens against
+#: 4.3 s / 247 at the server's medium default on a short chat turn.
+QUALITY_LOCAL_MODEL = "gpt-oss:20b"
+
+#: Effort sent to a locally served reasoning model that accepts one. Override with
+#: ``INFERENCE_LOCAL_REASONING_EFFORT`` (low|medium|high). Never sent to a model
+#: that does not support it (see app.core.reasoning_models).
+LOCAL_REASONING_EFFORT_DEFAULT = "low"
 
 _PROVIDER_MODEL_DEFAULTS = {
-    # Laptop/kind default is the small model for BOTH tiers so a CPU-only
-    # dev box never tries to serve a 14B model. Point _LARGE at the GPU-served
-    # model (e.g. qwen2.5-14b/32b) when you run the vLLM GPU deployment.
+    # One model for BOTH tiers, so a server holds a single resident model rather
+    # than loading two. Set both to QUALITY_LOCAL_MODEL for the larger option
+    # (needs about 16 GB free memory), or point _LARGE at a bigger GPU-served
+    # model when you run the vLLM GPU deployment.
     LOCAL: {"large": DEFAULT_LOCAL_MODEL, "small": DEFAULT_LOCAL_MODEL},
     OPENAI: {"large": "gpt-4o", "small": "gpt-4o-mini"},
     # Same models the Groq path uses, and the ones every measurement in
@@ -426,9 +571,11 @@ def _openrouter_routing(agent: str, model: str = "", *, fallback: bool = False) 
     sort = (_env_first(
         f"AVALOKA_{agent.upper()}_OPENROUTER_SORT",
         "AVALOKA_OPENROUTER_SORT",
-        # Owner ruling 2026-11-02: the cheapest listed provider first (it was
-        # "throughput"). AVALOKA_OPENROUTER_SORT=throughput restores the old order.
-        default="price",
+        # Owner ruling 2026-11-04: the fastest listed provider first. It was
+        # "price" from 2026-11-02; a smoke sample showed price-sorted calls about
+        # 4x slower and one of three chat turns without its tool call.
+        # AVALOKA_OPENROUTER_SORT=price still selects the cheapest listed host.
+        default="throughput",
     ) or "").strip().lower()
     order = [
         p.strip()
@@ -561,11 +708,7 @@ def _build_openai_compatible(*, provider, model, temperature, agent: str = "",
     from langchain_openai import ChatOpenAI
 
     if provider == LOCAL:
-        base_url = _env_first(
-            "INFERENCE_LOCAL_BASE_URL",
-            "OPENAI_API_BASE",
-            default="http://avaloka-local-llm:11434/v1",
-        )
+        base_url = _local_base_url()
         # Local servers ignore the key but the OpenAI client requires a
         # non-empty string; default to a harmless placeholder.
         api_key = _env_first("INFERENCE_LOCAL_API_KEY", "OPENAI_API_KEY", default="sk-local")
@@ -589,6 +732,12 @@ def _build_openai_compatible(*, provider, model, temperature, agent: str = "",
         return None
 
     kwargs = dict(model=model, temperature=temperature, api_key=api_key, base_url=base_url)
+    if provider == LOCAL and supports_reasoning(model):
+        # A locally served gpt-oss thinks at the server's medium default unless
+        # told otherwise. Only models that take the value get it.
+        kwargs["reasoning_effort"] = (
+            os.environ.get("INFERENCE_LOCAL_REASONING_EFFORT") or LOCAL_REASONING_EFFORT_DEFAULT
+        )
     if provider == OPENROUTER:
         extra_body: dict = {}
         routing = _openrouter_routing(agent, model, fallback=fallback)
@@ -681,9 +830,16 @@ def _with_fallback(llm, *, model: str, temperature: float, agent: str,
     ``attach_fallback`` returns its argument unchanged when no backup is
     configured, so this is safe on every path including the ones that return
     None.
+
+    A model the operator runs gets no backup at all (:func:`serves_locally`).
+    ``attach_fallback`` maps by model NAME, and a local server may serve
+    ``openai/gpt-oss-20b``, which also exists on OpenRouter: without this the
+    local model carried a cloud client that would be handed the same prompt.
     """
     if llm is None:
         return None
+    if serves_locally(provider):
+        return llm
     if provider == OPENROUTER:
         # The Groq-era backup IS OpenRouter, so it is never attached here: a 429
         # or an outage would be retried against the provider that just produced
@@ -698,6 +854,19 @@ def _with_fallback(llm, *, model: str, temperature: float, agent: str,
     except Exception:  # noqa: BLE001
         return llm
     return attach_fallback(llm, model, temperature=temperature, agent=(agent or "").lower())
+
+
+def _instrument(llm, *, agent: str, provider: str, model: str):
+    """Record each call's provider, model, tokens, cost and latency on the
+    agent-trace step that made it (app/trace). A no-op outside a graph node, and
+    never fatal: a model that cannot take a callback is returned as built."""
+    if llm is None:
+        return None
+    try:
+        from app.trace.recorder import instrument
+    except Exception:  # noqa: BLE001
+        return llm
+    return instrument(llm, agent=(agent or "").lower(), provider=provider, model=model)
 
 
 #: The last tier, outside OpenRouter (owner ruling 2026-11-02): it answers when
@@ -734,6 +903,15 @@ def openrouter_chain(model: str) -> list:
     return chain
 
 
+def _instrument_tier(llm, *, agent: str, provider: str, model: str, configured_model: str):
+    try:
+        from app.trace.recorder import instrument
+    except Exception:  # noqa: BLE001
+        return llm
+    return instrument(llm, agent=(agent or "").lower(), provider=provider, model=model,
+                      configured_model=configured_model, primary_provider=OPENROUTER)
+
+
 def _with_openrouter_tier(llm, *, model: str, temperature: float, agent: str):
     """*llm* with the fallback tiers behind it, or *llm* unchanged.
 
@@ -758,6 +936,10 @@ def _with_openrouter_tier(llm, *, model: str, temperature: float, agent: str):
             backup = _build_groq(model=tier_model, temperature=temperature, api_key=_groq_tier_key(),
                                  reasoning_effort=None, reasoning_format=None)
         if backup is not None:
+            # On the agent trace like the primary: a failover shows as the failed
+            # call, then the tier that answered and why (app/trace/recorder.py).
+            backup = _instrument_tier(backup, agent=agent, provider=provider, model=tier_model,
+                                      configured_model=model)
             tiers.append(_TierCompat(backup, tier_model, primary_model=model,
                                      primary_provider=OPENROUTER, provider=provider))
     if not tiers:
@@ -868,6 +1050,7 @@ def build_chat_model(
                 model,
                 reasoning_effort if (reasoning_effort and supports_reasoning(model)) else "off",
             )
+        llm = _instrument(llm, agent=agent, provider=provider, model=model)
         return _with_fallback(llm, model=model, temperature=temperature, agent=agent, provider=provider)
 
     # ---- non-Groq providers -------------------------------------------------
@@ -901,4 +1084,5 @@ def build_chat_model(
     # model_desc, not model: the Azure branch never assigns `model` because Azure
     # addresses a deployment name rather than a model id, and referencing it here
     # raised UnboundLocalError on that path alone.
+    llm = _instrument(llm, agent=agent, provider=provider, model=model_desc)
     return _with_fallback(llm, model=model_desc, temperature=temperature, agent=agent, provider=provider)

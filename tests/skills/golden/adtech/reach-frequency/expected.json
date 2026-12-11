@@ -1,0 +1,19 @@
+{
+ "reference": {
+  "beyond_cap_share": 0.299987,
+  "duplicates_collapsed": 100,
+  "impressions": 15124,
+  "median": 2.5,
+  "p90": 7.0,
+  "p99": 41.0,
+  "reach": 3000,
+  "reach_3plus_share": 0.5
+ },
+ "seed": 20261129,
+ "skill": "adtech/reach-frequency",
+ "truth": {
+  "beyond_cap_share": 0.3,
+  "reach": 3000,
+  "reach_3plus_share": 0.5
+ }
+}

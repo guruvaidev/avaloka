@@ -4,6 +4,10 @@
 .env
 env_bak
 *.env
+.env.quickstart
+# Backups of .env hold the same secrets, and *.env above does not match them.
+.env.bak*
+**/.env.bak*
 
 # Local dev artifacts / caches (960MB+)
 artifacts/
@@ -18,6 +22,7 @@ htmlcov/
 
 # Virtualenvs / node
 .venv/
+.venv-langgraph-server/
 venv/
 node_modules/
 
@@ -33,6 +38,8 @@ tests/
 docs/
 *.md
 !README.md
+# pyproject.toml names it as the package readme (Dockerfile.ray installs avaloka).
+!README_CLI.md
 
 # Model/data scratch that shouldn't ship in the image
 *.db
@@ -41,7 +48,7 @@ docs/
 *.pth
 planner_graphs/
 
-# Runtime data written by docker-compose (Milvus/etcd/MinIO) - root-owned, never build input
+# Runtime data written by docker-compose (object-store data) - root-owned, never build input
 volumes/
 
 ui/

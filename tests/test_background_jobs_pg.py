@@ -47,7 +47,7 @@ VERSION = "20261121110000_background_jobs"
 UI_COPY = REPO_ROOT / "ui" / "supabase" / "migrations"
 
 #: train-infer's ml_jobs table exactly as 20261117130000_ml_jobs_endpoints.sql
-#: creates it on feature/1.6-trainfer-async-registry @ 6d65c6a3. That branch is
+#: creates it on the 1.6 train-infer async-registry branch. That branch is
 #: not checked out in CI, so the statements are carried here; the test below
 #: applies them BEFORE the chart set to prove the "their migration first" order.
 TRAIN_INFER_ML_JOBS = """

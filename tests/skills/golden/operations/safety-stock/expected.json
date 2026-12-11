@@ -1,0 +1,141 @@
+{
+ "reference": {
+  "service_level": 0.95,
+  "service_level_kind": "cycle",
+  "skus": {
+   "SKU001": {
+    "dominant": "demand",
+    "lead_time": 7.032418,
+    "mean_demand": 48.684932,
+    "reorder_point": 393.138854,
+    "safety_stock": 50.766086,
+    "sd_demand": 10.31173,
+    "sd_lead_time": 0.293942,
+    "status": "ok"
+   },
+   "SKU002": {
+    "dominant": "lead_time",
+    "lead_time": 10.13224,
+    "mean_demand": 20.021918,
+    "reorder_point": 275.03017,
+    "safety_stock": 72.163285,
+    "sd_demand": 6.094004,
+    "sd_lead_time": 1.965387,
+    "status": "ok"
+   },
+   "SKU003": {
+    "dominant": "lead_time",
+    "lead_time": 11.798352,
+    "mean_demand": 40.043836,
+    "reorder_point": 743.629115,
+    "safety_stock": 271.177861,
+    "sd_demand": 3.057731,
+    "sd_lead_time": 4.108736,
+    "status": "ok"
+   },
+   "SKU004": {
+    "dominant": "lead_time",
+    "lead_time": 7.556044,
+    "mean_demand": 25.10137,
+    "reorder_point": 304.273048,
+    "safety_stock": 114.605994,
+    "sd_demand": 4.81163,
+    "sd_lead_time": 2.725294,
+    "status": "ok"
+   },
+   "SKU005": {
+    "dominant": "lead_time",
+    "lead_time": 9.67033,
+    "mean_demand": 58.89863,
+    "reorder_point": 762.557486,
+    "safety_stock": 192.988316,
+    "sd_demand": 17.172465,
+    "sd_lead_time": 1.773749,
+    "status": "ok"
+   },
+   "SKU006": {
+    "dominant": "lead_time",
+    "lead_time": 10.515301,
+    "mean_demand": 62.679452,
+    "reorder_point": 887.258069,
+    "safety_stock": 228.164792,
+    "sd_demand": 10.486189,
+    "sd_lead_time": 2.145551,
+    "status": "ok"
+   },
+   "SKU007": {
+    "dominant": "lead_time",
+    "lead_time": 6.297802,
+    "mean_demand": 20.145205,
+    "reorder_point": 212.251353,
+    "safety_stock": 85.380834,
+    "sd_demand": 8.254753,
+    "sd_lead_time": 2.362599,
+    "status": "ok"
+   },
+   "SKU008": {
+    "dominant": "lead_time",
+    "lead_time": 12.178571,
+    "mean_demand": 16.758904,
+    "reorder_point": 255.459508,
+    "safety_stock": 51.359997,
+    "sd_demand": 4.018769,
+    "sd_lead_time": 1.664658,
+    "status": "ok"
+   },
+   "SKU009": {
+    "dominant": "lead_time",
+    "lead_time": 6.622527,
+    "mean_demand": 43.065753,
+    "reorder_point": 371.981702,
+    "safety_stock": 86.777567,
+    "sd_demand": 7.893596,
+    "sd_lead_time": 1.130583,
+    "status": "ok"
+   },
+   "SKU010": {
+    "dominant": "lead_time",
+    "lead_time": 5.667213,
+    "mean_demand": 23.608219,
+    "reorder_point": 216.571083,
+    "safety_stock": 82.778273,
+    "sd_demand": 8.84652,
+    "sd_lead_time": 1.936071,
+    "status": "ok"
+   },
+   "SKU011": {
+    "dominant": "lead_time",
+    "lead_time": 6.669399,
+    "mean_demand": 73.545205,
+    "reorder_point": 797.461272,
+    "safety_stock": 306.958959,
+    "sd_demand": 23.123445,
+    "sd_lead_time": 2.404036,
+    "status": "ok"
+   },
+   "SKU012": {
+    "dominant": "demand",
+    "lead_time": 12.74918,
+    "mean_demand": 77.405479,
+    "reorder_point": 1166.854287,
+    "safety_stock": 179.997871,
+    "sd_demand": 25.474507,
+    "sd_lead_time": 0.785995,
+    "status": "ok"
+   }
+  },
+  "unit": "day"
+ },
+ "seed": 20261129,
+ "skill": "operations/safety-stock",
+ "truth": {
+  "lead_time_dominated_sku": "SKU003",
+  "named_skus": [
+   "SKU001",
+   "SKU002",
+   "SKU003"
+  ],
+  "service_level": 0.95,
+  "tolerance": 0.1
+ }
+}

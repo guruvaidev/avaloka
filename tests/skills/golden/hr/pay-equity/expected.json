@@ -1,0 +1,21 @@
+{
+ "reference": {
+  "adjusted_gap_pct": 2.694943,
+  "cells_suppressed": 0,
+  "excluded_nonpositive": 0,
+  "explained_share": 0.791293,
+  "interval_pct": [
+   2.142035,
+   3.247851
+  ],
+  "r_squared": 0.943278,
+  "raw_gap_pct": 12.912559
+ },
+ "seed": 20261129,
+ "skill": "hr/pay-equity",
+ "truth": {
+  "adjusted_gap_pct": 3.0,
+  "raw_gap_pct": 12.0,
+  "tolerance_pp": 1.5
+ }
+}

@@ -7,7 +7,9 @@ fixes today's outage; it does nothing for the next deprecation, a rate limit,
 or a regional outage.
 
 This module adds a second place to ask. It is deliberately **opt-in**: without
-``OPENROUTER_API_KEY`` set, behaviour is exactly as before.
+``OPENROUTER_API_KEY`` set, behaviour is exactly as before. It is never added
+to a model the operator runs: ``app.core.inference.serves_locally`` decides
+that before :func:`attach_fallback` is reached.
 
 Two things make this more than a try/except:
 
@@ -252,13 +254,12 @@ _GROQ_ONLY_INVOKE_KWARGS = frozenset({"reasoning_format", "service_tier"})
 #: Kwargs only the gpt-oss family understands. Unlike the set above these are
 #: dropped CONDITIONALLY: when the backup is the same gpt-oss model on another
 #: host it must keep them, and when the backup is a different family — a local
-#: Gemma or Qwen — it cannot accept them at all.
+#: Gemma or Granite — it cannot accept them at all.
 _REASONING_ONLY_INVOKE_KWARGS = frozenset({"reasoning_effort"})
 
-#: Duplicated from app.core.agent_llm.REASONING_MODEL_PREFIXES rather than
-#: imported: agent_llm imports attach_fallback from this module, so importing it
-#: back would be a cycle. One tuple of one prefix is the cheaper of the two evils.
-_REASONING_MODEL_PREFIXES = ("openai/gpt-oss",)
+#: The gpt-oss prefixes live in app.core.reasoning_models, a leaf module, so
+#: importing them here cannot form a cycle with agent_llm.
+from app.core.reasoning_models import REASONING_MODEL_PREFIXES as _REASONING_MODEL_PREFIXES  # noqa: E402
 
 #: Backups that reason, but under OpenRouter's field name rather than gpt-oss's.
 #: Verified against the live OpenRouter catalogue: these list "reasoning" in
@@ -363,6 +364,10 @@ class _OpenRouterCompat(Runnable):
     Groq payload. This adapter is the seam where they become an OpenRouter one.
     """
 
+    #: Read by callers that invoke a backup directly (the MTA's no-tool-call
+    #: retry) to pick the tool_choice this backup accepts.
+    provider = "openrouter"
+
     def __init__(self, inner: Any, model: str, *, primary_model: Optional[str] = None,
                  primary_provider: str = "groq", provider: str = "openrouter") -> None:
         self.inner = inner
@@ -403,6 +408,21 @@ class _OpenRouterCompat(Runnable):
             )
         if "tools" in adapted:
             adapted["tools"] = normalise_tools_for_openrouter(adapted["tools"])
+        if adapted.get("tool_choice") in ("required", "any"):
+            # The primary's forcing value, chosen for the PRIMARY's provider.
+            # This adapter only ever wraps an OpenRouter backup (attach_fallback
+            # builds no other), and the decision is read from the provider
+            # tables rather than restated here: OpenRouter has no accepted
+            # forcing value (forced_tool_choice_for_provider -> None; "required"
+            # gets finish_reason="error" and no tool call), so it is sent the
+            # portable choice for its provider instead. The caller's kwargs are
+            # copied above, so the primary -- Groq, Ollama -- keeps its value.
+            # A named-function dict is left alone: it is not measured here.
+            from app.core.inference import (forced_tool_choice_for_provider,
+                                            tool_choice_for_provider)
+
+            if forced_tool_choice_for_provider(self.provider) is None:
+                adapted["tool_choice"] = tool_choice_for_provider(self.provider)
         return adapted
 
     def _failed(self, exc: BaseException) -> BackupFailed:
@@ -478,6 +498,15 @@ def attach_fallback(primary: Any, model: str, *, temperature: float = 0.0,
         logger.warning("[models] %s backup could not be constructed; "
                        "running without one", label)
         return primary
+    try:
+        # The backup's calls are recorded on the agent trace like the primary's,
+        # so a failover shows as a failed call followed by the one that answered.
+        from app.trace.recorder import instrument
+
+        backup = instrument(backup, agent=label.lower(), provider="openrouter",
+                            model=plan.backup_model)
+    except Exception:  # noqa: BLE001
+        pass
     logger.info("[models] %s: OpenRouter backup armed (%s -> %s)",
                 label, plan.primary_model, plan.backup_model)
     from app.core import model_tiers
@@ -488,6 +517,27 @@ def attach_fallback(primary: Any, model: str, *, temperature: float = 0.0,
                            primary_provider="groq")],
         failover_exception_types(),
     )
+
+
+def fallback_models(llm: Any) -> List[Any]:
+    """The backups armed behind *llm*, in policy order, or [] when there are none.
+
+    For callers that get a *reply* they cannot use rather than an exception:
+    ``with_fallbacks`` only fails over on the exception types it was given, so
+    a 200 with no tool call never reaches the backup on its own. Honours the
+    kill switch at call time as well as at construction, so
+    ``AVALOKA_DISABLE_MODEL_FALLBACK=1`` set after the model was built still
+    keeps the backup out of the conversation.
+    """
+    if llm is None or not backup_enabled():
+        return []
+    try:
+        from langchain_core.runnables import RunnableWithFallbacks
+    except Exception:  # noqa: BLE001
+        return []
+    if not isinstance(llm, RunnableWithFallbacks):
+        return []
+    return list(getattr(llm, "fallbacks", None) or [])
 
 
 def describe_backup() -> Dict[str, object]:
@@ -516,8 +566,8 @@ def describe_backup() -> Dict[str, object]:
 # is exactly the kind of thing that gets debugged for an afternoon.
 #
 # Model ids verified against the live OpenRouter catalogue on 2026-08-22
-# (google/gemma-4-31b-it, google/gemma-4-26b-a4b-it, qwen/qwen3.8-27b). The
-# laptop default is the product's default local model instead (see below). The
+# (google/gemma-4-31b-it, google/gemma-4-26b-a4b-it). The
+# laptop default is the product's small local model instead (see below). The
 # ids your vLLM/Ollama actually serves may differ —
 # every default below is env-overridable, and the serving manifest decides
 # what exists.
@@ -526,14 +576,17 @@ def describe_backup() -> Dict[str, object]:
 LOCAL_BASE_URL = os.getenv("AVALOKA_LOCAL_LLM_URL", "http://avaloka-local-llm:8000/v1")
 
 #: Cluster-profile local models: a GPU deployment can hold a real model.
-#: gemma-4-31b is the strongest open-weight fit; qwen3.8-27b the alternate.
+#: gemma-4-31b is the strongest open-weight fit; gpt-oss-20b (the product's
+#: quality option, Apache-2.0, the same family the hosted paths default to) the
+#: alternate. A GPU holds it comfortably, so the alternate is not Granite.
 LOCAL_MODEL_CLUSTER = os.getenv("AVALOKA_LOCAL_MODEL_CLUSTER", "google/gemma-4-31b-it")
-LOCAL_MODEL_CLUSTER_ALT = os.getenv("AVALOKA_LOCAL_MODEL_CLUSTER_ALT", "qwen/qwen3.8-27b")
+LOCAL_MODEL_CLUSTER_ALT = os.getenv("AVALOKA_LOCAL_MODEL_CLUSTER_ALT", "openai/gpt-oss-20b")
 
 #: Laptop-profile local model: small enough to serve on CPU/metal without
 #: making the fallback slower than the outage it papers over. It is the
-#: product's default local model (Qwen3-4B-Instruct-2507, Apache-2.0), which is
-#: what deploy/inference/ollama-cpu.yaml serves. It was google/gemma-3-4b-it,
+#: product's default local model (Granite 4.0 3B, ``granite4:3b``, Apache-2.0,
+#: 2.1 GB), not the 13 GB quality option: a fallback that has to load a 20B model
+#: on a laptop is the hang this paragraph warns about. It was google/gemma-3-4b-it,
 #: whose weights are under the Gemma Terms of Use rather than a permissive
 #: licence; tests/test_local_model_licence.py now holds these defaults to the
 #: same licence allowlist as every other shipped local model.

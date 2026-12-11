@@ -159,9 +159,22 @@ def classify(exc: BaseException, *, model: str, provider: str) -> Optional[TierU
         return TierUnavailable(model=model, provider=provider, status=status,
                                detail=detail or str(exc))
     # Transport failures: the SDKs' connection and timeout errors, and plain OSError.
-    if type(exc).__name__ in ("APIConnectionError", "APITimeoutError") or isinstance(exc, OSError):
+    # Matched through the class hierarchy, not the leaf name: langchain-openai 1.x
+    # re-raises the openai SDK's APIConnectionError as its own OpenAIConnectionError
+    # (a subclass), and a leaf-name match let that outage fall through to the next
+    # tier with the reason "<model> could not answer" instead of "<provider> could
+    # not be reached".
+    if _is_transport_error(exc) or isinstance(exc, OSError):
         return TierUnavailable(model=model, provider=provider, status=None, detail=str(exc))
     return None
+
+
+_TRANSPORT_ERROR_NAMES = frozenset({"APIConnectionError", "APITimeoutError"})
+
+
+def _is_transport_error(exc: BaseException) -> bool:
+    """True when *exc* is, or derives from, an SDK connection or timeout error."""
+    return any(cls.__name__ in _TRANSPORT_ERROR_NAMES for cls in type(exc).__mro__)
 
 
 def begin() -> None:
@@ -187,9 +200,13 @@ def failures_for(model: str, provider: str) -> Tuple[TierUnavailable, ...]:
     return ()
 
 
-def stamp(result: Any, *, configured_model: str, answered_model: str, provider: str,
-          primary_provider: str = "openrouter") -> Any:
-    """Attach the record to *result* (an AIMessage) and log it. Returns *result*."""
+def answered_record(*, configured_model: str, answered_model: str, provider: str,
+                    primary_provider: str = "openrouter") -> dict:
+    """The record for a tier that answered in place of *configured_model*.
+
+    Built from the failures recorded in this chain only. Shared by :func:`stamp`
+    (the reply) and the agent trace (app/trace/recorder.py), so both say the same.
+    """
     failed = failures_for(configured_model, primary_provider)
     reason = failed[0].reason if failed else f"{configured_model} could not answer"
     record_ = {
@@ -202,6 +219,14 @@ def stamp(result: Any, *, configured_model: str, answered_model: str, provider: 
                           "reason": f.reason} for f in failed],
     }
     record_["note"] = f"{reason}; answered by {answered_model}"
+    return record_
+
+
+def stamp(result: Any, *, configured_model: str, answered_model: str, provider: str,
+          primary_provider: str = "openrouter") -> Any:
+    """Attach the record to *result* (an AIMessage) and log it. Returns *result*."""
+    record_ = answered_record(configured_model=configured_model, answered_model=answered_model,
+                              provider=provider, primary_provider=primary_provider)
     meta = getattr(result, "response_metadata", None)
     if isinstance(meta, dict):
         meta[ANSWERED_BY_KEY] = record_

@@ -42,6 +42,7 @@ export function DataGrid({
   profiles = [],
   previewOf,
   emptyMessage = "No table data saved for this analysis yet.",
+  fillWorkspace = false,
   highlight,
   onChartColumn,
 }: {
@@ -51,6 +52,7 @@ export function DataGrid({
   /** Total dataset rows when `rows` is only a preview. */
   previewOf?: number;
   emptyMessage?: string;
+  fillWorkspace?: boolean;
   highlight?: HighlightRequest;
   onChartColumn?: (column: string, kind: ColumnKind) => void;
 }) {
@@ -66,6 +68,7 @@ export function DataGrid({
   const [highlighted, setHighlighted] = useState<string | null>(null);
   const [scroll, setScroll] = useState({ left: false, right: false });
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const tableRef = useRef<HTMLTableElement | null>(null);
   const headerRefs = useRef<Record<string, HTMLTableCellElement | null>>({});
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -89,9 +92,11 @@ export function DataGrid({
   };
   useEffect(() => {
     updateScroll();
-    window.addEventListener("resize", updateScroll);
-    return () => window.removeEventListener("resize", updateScroll);
-  }, [ordered.length, pageRows.length]);
+    const observer = new ResizeObserver(updateScroll);
+    if (scrollRef.current) observer.observe(scrollRef.current);
+    if (tableRef.current) observer.observe(tableRef.current);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     if (!menu) return;
@@ -147,7 +152,10 @@ export function DataGrid({
   };
 
   return (
-    <div className="flex h-[calc(100dvh-220px)] min-h-[380px] flex-col overflow-hidden rounded-xl border border-secondary bg-primary">
+    <div className={cx(
+      "flex w-full min-w-0 flex-col overflow-hidden rounded-xl border border-secondary bg-primary",
+      fillWorkspace ? "min-h-48 flex-1" : "h-[calc(100dvh-220px)] min-h-[380px]",
+    )}>
       <div className="flex shrink-0 flex-col gap-2 border-b border-secondary px-3 py-2">
         <div className="relative w-full max-w-xs">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-fg-quaternary" />
@@ -200,9 +208,16 @@ export function DataGrid({
         )}
       </div>
 
-      <div className="relative min-h-0 flex-1">
-        <div ref={scrollRef} onScroll={updateScroll} className="h-full overflow-auto">
-          <table className="w-full border-separate border-spacing-0 text-[13px]">
+      <div className="relative min-h-0 min-w-0 flex-1">
+        <div
+          ref={scrollRef}
+          onScroll={updateScroll}
+          role="region"
+          aria-label="Table data"
+          tabIndex={0}
+          className="absolute inset-0 overflow-auto overscroll-x-contain focus-visible:outline-offset-[-2px]"
+        >
+          <table ref={tableRef} className="w-full border-separate border-spacing-0 text-[13px]">
             <thead>
               <tr>
                 <th style={stickyStyle("#", true)} className="sticky top-0 border-b border-secondary bg-secondary px-3 py-2 text-left font-medium text-tertiary">#</th>
@@ -289,7 +304,7 @@ export function DataGrid({
           {activeFilters.length ? ` (filtered from ${rows.length.toLocaleString()})` : ""}
           {!activeFilters.length && previewOf != null && previewOf > rows.length ? ` (preview · ${previewOf.toLocaleString()} rows total)` : ""}
         </p>
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
           <label className="flex items-center gap-1.5 text-xs text-tertiary">
             Rows per page
             <select aria-label="Rows per page" value={pageSize} onChange={(e) => choosePageSize(Number(e.target.value))} className="h-7 rounded-md border border-secondary bg-primary px-1.5 text-xs text-primary">
