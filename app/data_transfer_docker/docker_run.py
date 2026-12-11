@@ -63,10 +63,24 @@ def _write_container_gcs_sa(job_dir: Path, job_id: str, gcp_sa_json) -> Optional
         return None
 
     sa_path = job_dir / _GCS_SA_FILENAME
-    with open(sa_path, "w", encoding="utf-8") as f:
+    # The job dir lives under the host's cwd (pipeline_runs/), so the key is written
+    # owner-only and removed by launch_docker_pipeline once the container has
+    # exited. The container runs as root and reads it regardless of the mode.
+    fd = os.open(sa_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(sa_text)
+    os.chmod(sa_path, 0o600)  # O_CREAT's mode only applies to a new file
     logger.info("Wrote GCS service-account key for container auth from %s: %s", origin, sa_path)
     return f"/mnt/gcs/transfers/{job_id}/{_GCS_SA_FILENAME}"
+
+
+def _remove_container_gcs_sa(job_dir: Path) -> None:
+    """Delete the key written by ``_write_container_gcs_sa``; the script stays for debugging."""
+    sa_path = job_dir / _GCS_SA_FILENAME
+    try:
+        sa_path.unlink(missing_ok=True)
+    except OSError as e:
+        logger.warning("Could not remove GCS service-account key %s: %s", sa_path, e)
 
 
 def launch_docker_pipeline(injection_script: str, job_id: str = None, extra_volumes: dict = None,
@@ -118,8 +132,6 @@ def launch_docker_pipeline(injection_script: str, job_id: str = None, extra_volu
     # connection's key if present, else the host's ambient credentials (see helper).
     gcs_creds_container_path = _write_container_gcs_sa(job_dir, job_id, gcp_sa_json)
 
-    # 2. Initialize Docker client
-    client = docker.from_env()
     container_name = f"dta_{job_id}_{uuid.uuid4().hex[:6]}"
     logger.info(f"Launching container: {container_name}")
 
@@ -168,6 +180,9 @@ def launch_docker_pipeline(injection_script: str, job_id: str = None, extra_volu
 
     container = None
     try:
+        # 2. Initialize Docker client (inside the try: a down daemon must still
+        # reach the finally that removes the key file)
+        client = docker.from_env()
         container = client.containers.run(
             image="avaloka-dta-local:latest",
             name=container_name,
@@ -219,6 +234,9 @@ def launch_docker_pipeline(injection_script: str, job_id: str = None, extra_volu
         return TransferResult(success=False)
 
     finally:
+        # The key file is only needed while the container runs.
+        if gcs_creds_container_path:
+            _remove_container_gcs_sa(job_dir)
         # Always remove the container so finished runs don't pile up.
         if container is not None:
             try:

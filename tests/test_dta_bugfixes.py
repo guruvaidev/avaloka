@@ -638,6 +638,9 @@ def _fake_docker_client(captured):
     class FakeContainers:
         def run(self, **kw):
             captured.update(kw)
+            # what the container could see in the mounted job dirs at launch
+            from pathlib import Path
+            captured["sa_files_at_run"] = sorted(str(f) for f in Path("pipeline_runs").rglob("gcs_sa.json"))
             return FakeContainer()
 
     class FakeClient:
@@ -671,10 +674,12 @@ def test_docker_writes_gcp_sa_json(monkeypatch, tmp_path):
         "print(1)", job_id="j2", cloud_env={}, gcp_sa_json={"type": "service_account"},
     )
 
-    # The SA key is written into the mounted job dir and pointed at via the env var.
+    # The SA key is written into the mounted job dir and pointed at via the env var,
+    # and removed once the container has exited (it is a tenant credential on the host's disk).
     env = captured["environment"]
     assert env["GOOGLE_APPLICATION_CREDENTIALS"] == "/mnt/gcs/transfers/j2/gcs_sa.json"
-    assert (tmp_path / "pipeline_runs" / "j2" / "gcs_sa.json").is_file()
+    assert captured["sa_files_at_run"] == ["pipeline_runs/j2/gcs_sa.json"]
+    assert not (tmp_path / "pipeline_runs" / "j2" / "gcs_sa.json").exists()
 
 
 # ── cloud->cloud destination write uses the destination's own SA ─────────────

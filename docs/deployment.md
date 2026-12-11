@@ -158,7 +158,7 @@ gh attestation verify oci://ghcr.io/guruvaidev/avaloka-api:main \
 **Which tags exist.** Verified against the registry: every one of the four
 repositories serves `main` and `latest`, plus the content tags described below
 and a `sha-<short>` tag per build. **Semver tags start at 1.0.0** —
-`images.yml` publishes them on a `v*` git tag, so `v1.0.0` gives `:1.0.0` and
+`images.yml` publishes them on a `v*` git tag, so `v1.0.1` gives `:1.0.1` and
 `:1.0`; no earlier semver tag exists. There is also no
 `develop-1.6` tag today, despite that branch being a build trigger. Use `main`,
 or a content tag, and check before you pin:
@@ -273,6 +273,33 @@ version outright — but it is there so that a dependency without a wheel for
 `linux/arm64` still builds rather than failing the release. The runtime stage
 copies only the virtualenv, so none of the toolchain reaches the shipped image.
 
+### CPU and GPU images
+
+**Every image built with the default arguments is CPU-only:** no `nvidia-*`,
+`cuda-*`, `cupy` or `triton` package, on `linux/amd64` and `linux/arm64`. The
+build fails if one appears. Nothing in a default install needs a GPU: the
+language model is either a hosted provider (your API key) or a model server you
+run (`INFERENCE_LOCAL_BASE_URL`), and analysis, training and serving run on the
+CPU.
+
+Teams with NVIDIA GPUs build their own images with
+`--build-arg ACCELERATOR=gpu`. torch then comes from PyPI with its CUDA libraries and
+`xgboost` is the full build; the node supplies the driver. These images are
+several GB larger, the NVIDIA wheels carry NVIDIA's own licence terms
+(THIRD_PARTY_LICENSES.md), and they are not published.
+
+Dockerfiles that take `ACCELERATOR`: `deploy/docker/Dockerfile.api`,
+`Dockerfile.avaloka`, `Dockerfile.ray`, the two under
+`deploy/avaloka/charts/avaloka-backend/docker/`, and
+`app/agents/mta_v2/{training,inference_docker,inference_service}_image/Dockerfile`.
+`Dockerfile.api` also takes `--build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu126`
+(or another of [PyTorch's indexes](https://pytorch.org/get-started/locally/)).
+
+```bash
+docker build --platform linux/amd64 --build-arg ACCELERATOR=gpu \
+  -f deploy/docker/Dockerfile.api -t registry.example/avaloka-api:$(cat VERSION)-gpu .
+```
+
 ---
 
 ## 4. A cluster you already run
@@ -345,7 +372,7 @@ python -m app.infra.cluster_bootstrap --mode provision --provider local --namesp
 ```
 
 Useful flags: `--service-type ClusterIP|NodePort|LoadBalancer`, `--skip-serve`,
-`--data-stack postgres kafka milvus neo4j opensearch`.
+`--data-stack postgres kafka neo4j opensearch`.
 
 ## 6. The Helm chart
 
@@ -461,6 +488,23 @@ skips the admin grant, with a warning in its log, unless autoconfirm is
 explicitly `false`. With a hosted Supabase project (`supabase.enabled: false`)
 the chart cannot see the project's setting: make sure "Confirm email" is
 enabled in the project's auth settings before listing admins.
+
+### Web UI addresses
+
+The browser calls the API and the MCP services through the web UI's server, so
+the in-cluster addresses stay on that server. One address is published into the
+page, and only if you set it.
+
+| Chart value | UI server setting | Empty means |
+| --- | --- | --- |
+| `webui.publicApiBase` | `PUBLIC_API_BASE` (published) | the inference cURL and Python snippets show `<YOUR_API_URL>` |
+| `webui.mcp.toolBase` | `MCP_TOOL_BASE` | `config.mcpServerUrl`, else the chart's MCP Service when `mcp.enabled`: connections health check and table listing |
+| `webui.mcp.apiBase` | `MCP_API_BASE` | registering a database from the web UI is off |
+
+Set `webui.publicApiBase` to an address your users' machines can reach the API
+on. Before setting `webui.mcp.apiBase`, note that the MCP server's
+`/customers/register` asks for no sign-in, so anyone who can open the web UI can
+then call it.
 
 ### Supabase migrations
 
@@ -633,10 +677,11 @@ helm template deploy/helm/avaloka
   worker group scales to zero when idle.
 - **Training is a RayJob on the shared cluster, submit-only.** The worker applies a
   `RayJob` with `clusterSelector: {ray.io/cluster: avaloka-raycluster}` (no
-  `rayClusterSpec`, `shutdownAfterJobFinishes: false`, TTL 600 s, a GPU request
-  only when the plan asked for one), after `ensure_shared_cluster()` has re-applied
-  the cluster if needed and waited for it to be ready (`RAY_ENSURE_TIMEOUT_S`,
-  600). Nothing waits in the worker: `poll_training_job` follows the CR on a
+  `rayClusterSpec`, `shutdownAfterJobFinishes: false` and therefore no TTL --
+  KubeRay refuses the pair at validation; finished CRs are removed by the hourly
+  `reap_orphan_ray` -- a GPU request only when the plan asked for one), after
+  `ensure_shared_cluster()` has re-applied the cluster if needed and waited for it
+  to be ready (`RAY_ENSURE_TIMEOUT_S`, 600). Nothing waits in the worker: `poll_training_job` follows the CR on a
   15→60 s countdown chain, reads the result from the submitter's logs, registers
   the model, lists its endpoint ready-on-demand, closes the run record and rings
   the bell. `resume-stale-training-polls` (every 300 s) re-arms a chain the broker
@@ -724,7 +769,7 @@ kubectl get svc -A | grep LoadBalancer                          # nothing of our
 
 ## 8. Optional data stack
 
-Postgres / Kafka / Milvus / Neo4j / OpenSearch are opt-in and disabled by
+Postgres / Kafka / Neo4j / OpenSearch are opt-in and disabled by
 default:
 
 ```bash
@@ -754,7 +799,6 @@ needs replication the database itself understands:
 | Postgres | streaming replication — [CloudNativePG](https://cloudnative-pg.io/) or Patroni |
 | Redis | Sentinel or Redis Cluster |
 | Chroma | not available in open-source Chroma (single-node) |
-| Milvus | the Milvus operator in cluster mode |
 
 The chart deliberately does not run any of these. When you need them, point the
 chart at a managed service — `postgres.enabled=false` + `postgres.externalUrl`,
@@ -774,7 +818,7 @@ storage:
 helm upgrade --install avaloka deploy/helm/avaloka --set storage.className=longhorn
 ```
 
-Every claim in the chart — Redis, Postgres, Chroma, SeaweedFS, MCP, Milvus, Supabase
+Every claim in the chart — Redis, Postgres, Chroma, SeaweedFS, MCP, Supabase
 — resolves through that one value. Any component can still override it with its
 own `persistence.storageClass`.
 
@@ -846,6 +890,122 @@ helm upgrade --install avaloka deploy/helm/avaloka --set storage.className=longh
 The object store and MCP keep their existing claims and are untouched by the
 upgrade. An `avaloka-minio` claim from an earlier install is kept too, but its
 contents are not copied into SeaweedFS.
+
+### Changing the Postgres image under an existing data directory
+
+> **Warning: do not change the Postgres image under an existing data directory.**
+> Swapping `postgres:16-alpine` for a Debian-based image (for example
+> `pgvector/pgvector:pg16`), or the reverse, or moving to an image with a
+> different libc, locale or glibc version, **starts without any warning and then
+> returns wrong query results**. Take a backup first, then use the dump and
+> restore path below.
+
+**What happens.** Postgres accepts the data directory ("Database directory
+appears to contain a database; Skipping initialization"), reports healthy, and
+serves queries. Nothing in the log or in `pg_database` complains. The text
+indexes on that volume were built with one libc's sort order and are now read
+with another's, so they are silently inconsistent. In a measured swap of a
+300,000-row, 261 MB cluster from `postgres:16-alpine` (musl) to
+`pgvector/pgvector:pg16` (Debian 12, glibc 2.36), on the same volume:
+
+- `pg_amcheck --heapallindexed` failed **4 of the 6 text btree indexes**, one
+  of them unique ("item order invariant violated", "high key invariant
+  violated"). The same check was clean on the alpine instance before the swap.
+- `WHERE email >= 'a' AND email < 'b'` returned **0 rows** through the index and
+  **38,464** by sequential scan. Lookups through a damaged index miss rows, and
+  a damaged unique index can admit duplicates.
+- `ORDER BY` changed: musl sorts by byte (`Bob | Zoe | a b | a-b | a_b | apple |
+  bob | Ärger`), glibc by locale (`a b | a-b | a_b | apple | Ärger | bob | Bob |
+  Zoe`).
+
+**Why.** Text indexes store keys in the order the C library's collation gives.
+musl compares bytes; glibc applies the locale's rules, and those rules differ
+between libc implementations and even between glibc versions (a glibc 2.28
+collation change is commonly reported; that is general knowledge, not something
+measured here). Both clusters call their collation `en_US.utf8`,
+so the name matches while the order does not. Postgres can warn about this only
+when the cluster recorded a collation version at creation. An Alpine cluster
+records none (`datcollversion` is empty), so there is nothing to compare and no
+warning. The same applies to any image pair whose libc, locale data or glibc
+version differs, not only pgvector.
+
+**How to detect it.** For every database on the instance (`psql -l` lists
+them, including `postgres` and `template1`):
+
+```bash
+pg_amcheck -U avaloka -d <database> --install-missing --heapallindexed
+```
+
+No output means no problem found. Any `item order invariant violated` or `high
+key invariant violated` line means a damaged index. `pg_amcheck` checks btree
+indexes and the heap; it does not check GIN or GiST on Postgres 16. A quick spot check that
+needs no extension compares a count through an index with the same count
+without one:
+
+```sql
+SET enable_seqscan = off;
+SELECT count(*) FROM users WHERE email >= 'a' AND email < 'b';   -- through the index
+RESET enable_seqscan;
+SET enable_indexscan = off; SET enable_bitmapscan = off;
+SELECT count(*) FROM users WHERE email >= 'a' AND email < 'b';   -- sequential scan
+```
+
+Two different numbers means the index is wrong. Equal numbers prove nothing
+about the other indexes.
+
+**If you already swapped.** Stop writes. A swap under load serves wrong answers
+until the repair finishes. Then, in every database (`postgres`, `template1` and
+your own), rebuild all indexes, not only the btree ones, and check again:
+
+```bash
+psql -U avaloka -d <database> -c "REINDEX DATABASE <database>"
+pg_amcheck -U avaloka -d <database> --heapallindexed
+```
+
+On the measured cluster this took 4 seconds and left `pg_amcheck` clean, with
+row counts and checksums identical to the original. It scales with data size.
+Rows written while the indexes were damaged (for example duplicates a unique
+index let through) are not repaired by a reindex; the reindex of a unique index
+fails if duplicates exist, and you then have to remove them first. A dump and
+restore is cleaner.
+
+**The safe path: dump from the old image, restore into a fresh volume with the
+new one.** Every index is then built under the new libc. Back up first (a
+volume snapshot, or keep the dump file), and keep the old volume until the
+checks below pass.
+
+```bash
+# 1. Stop writers (scale the API and workers to 0), then dump everything
+#    (roles, grants, all databases) from the OLD image:
+pg_dumpall -U avaloka -f all.sql
+
+# 2. Start the NEW image on an EMPTY volume (a new volume, never the old one),
+#    then restore. The only expected errors are `role "avaloka" already exists`
+#    and `database "avaloka" already exists` (the image's bootstrap objects):
+psql -U avaloka -d postgres -f all.sql
+
+# 3. Check, per database. Compare row counts with the old instance, and a
+#    checksum that does not depend on sort order (ORDER BY the primary key):
+pg_amcheck -U avaloka -d <database> --install-missing --heapallindexed
+psql -U avaloka -d <database> -c "SELECT count(*), md5(string_agg(col::text, ',' ORDER BY id)) FROM <table>"
+```
+
+With Docker the same commands run through `docker exec` (add `-i` when feeding
+a file on stdin). On Kubernetes, run them in the Postgres pod
+(`kubectl exec -i <release>-postgres-0 -- ...`); stop the API first, create a
+new PVC and StatefulSet for the new image, restore, move the Service, and delete
+the old volume only after the checks pass. In the measured run the dump of 37 MB
+took under a second and the restore 5 seconds; roles, grants and extensions
+came through, and the restored cluster passed `pg_amcheck --heapallindexed`
+with row counts and order-independent checksums equal to the original.
+
+**What was not tested.** GIN indexes after a swap (the trigram and jsonb
+indexes were not examined; assume they are damaged and reindex them), volumes of
+production size, Postgres major versions other than 16, image pairs other than
+Alpine 16 to Debian 16, and the Kubernetes form of the dump and restore (the
+commands above were run with Docker; the `kubectl` steps are the same commands
+run in the pod and were not run here). The chart default is unchanged:
+`postgres.image` stays `postgres:16-alpine`.
 
 ---
 

@@ -27,7 +27,7 @@ The runtime flow is:
 User request
   -> workflow.memory_injection_node
   -> app.services.memory_plane.retrieve_memory
-  -> MemoryOrchestrator checks Redis, Chroma, Postgres, and Milvus layers
+  -> MemoryOrchestrator checks Redis, Chroma, Postgres, and the Layer 4 backend (if one is configured)
   -> memory_hints and session_logic_signature are added to ETLState
   -> Planner receives memory-aware state
   -> Execution outputs are recorded back into memory
@@ -62,10 +62,9 @@ length, so nothing fails on a dimension mismatch, but the two spaces are not
 comparable. A local vector is zero past its native 384 dimensions and an OpenAI
 one is not, which is how mixed stores are detected. Redis (Layer 1) skips such
 vectors and falls back to keyword matching until the schema is cached again.
-Milvus (Layer 4) scores on the server, so it logs one warning naming how many
-sampled rows differ; drop the collection or re-embed its `content` field. When
-`MILVUS_VECTOR_DIM` is 384 or less the two cannot be told apart, so re-embed
-after switching providers.
+A Layer 4 backend scores in its own store, so after switching providers re-embed
+its stored `content`. When `MEMORY_L4_VECTOR_DIM` is 384 or less the two spaces
+cannot be told apart.
 
 ### app/services/mcp_cache_loader.py
 
@@ -77,13 +76,13 @@ Responsibilities:
 - Retrieves dataset schema metadata on cache miss.
 - Allows Redis schema cache to be hot-loaded from MCP.
 
-### app/services/milvus_recorder.py
+### app/services/episodic_recorder.py
 
 Celery task for Layer 4 time-series analysis memory.
 
 Responsibilities:
 
-- Records execution or analysis output in Milvus.
+- Records execution or analysis output in the Layer 4 backend (nothing when it is `none`).
 - Embeds textual results before insertion.
 - Stores results under session/notebook context.
 - Uses lazy runtime behavior to avoid blocking execution on memory failures.
@@ -95,9 +94,6 @@ Spec-oriented tests for memory semantics.
 Coverage includes:
 
 - Planner tool schema for `retrieve_historical_analysis`.
-- Milvus schema metadata fields.
-- Temporal filtering with `time_range_seconds`.
-- Notebook scoped retrieval.
 - Embedding path behavior.
 - Circuit breaker timeout behavior.
 - MCP env variable selection.
@@ -112,7 +108,7 @@ Added memory-related state fields:
 - `active_mcp_servers`
 - `session_logic_signature`
 - `prior_artifact_found`
-- `milvus_context_id`
+- `episodic_context_id`
 - `memory_context_unavailable`
 
 These fields let the LangGraph workflow pass memory context between the memory plane, planner, execution, and UI layers.
@@ -126,7 +122,7 @@ Responsibilities:
 - Extracts the latest user query.
 - Calls the memory plane.
 - Adds memory outputs into `ETLState`.
-- Ensures `milvus_context_id` and `active_mcp_servers` are populated.
+- Ensures `episodic_context_id` and `active_mcp_servers` are populated.
 - Supports `MCP_SERVER_URL` as the canonical MCP env variable, with `MCP_URL` as fallback.
 
 ### app/services/memory_plane.py
@@ -208,23 +204,31 @@ Responsibilities:
 > want to stop depending on the version, name the driver:
 > `postgresql+psycopg://…` or `postgresql+psycopg2://…`.
 
-### app/services/db/milvus_client.py
+### app/services/db/episodic_backend.py
 
-Implemented Layer 4 Time-Series Analysis Memory.
+Layer 4 Time-Series Analysis Memory is a pluggable backend. The module defines
+the `EpisodicBackend` interface, the built-in `none` backend (every call a
+no-op), and the selection:
 
-Responsibilities:
-
-- Creates a Milvus collection for analysis memory.
-- Stores metadata fields:
-  - `timestamp`
-  - `session_id`
-  - `notebook_id`
-  - `agent_role`
-  - `cell_id`
-  - `artifact_ref`
-  - `content`
-- Supports search filters for session, notebook, and time range.
-- Falls back gracefully when Milvus is unavailable.
+- `MEMORY_L4_BACKEND` names the backend; the default is `none`. A backend is
+  added with `register_backend(name, factory)`.
+- The interface: `connect`, `insert_insight`, `search_similar_insights`,
+  `delete_keys`, `delete_thread`, `delete_user`, `delete_by_ids`, plus
+  `enabled` and `vector_dim`. Insert and search are best-effort; the deletes
+  raise when the store is unreachable, so a delete never silently does nothing.
+- With `none`, recall returns nothing (so `memory_hints` is `None` on a default
+  deployment) and the forget flows succeed, reporting `skipped: no Layer 4
+  backend configured` for the tier.
+- `pgvector` is the second built-in backend (`app/services/db/pgvector_backend.py`):
+  Layer 4 in a PostgreSQL with the `vector` extension, one table
+  (`l4_episodic_insights`), an HNSW cosine index, scope keys in `session_id` exactly
+  as before, and the deletes as plain SQL. It reads `MEMORY_L4_PGVECTOR_URL`, else
+  `POSTGRES_URL`. If the server has no pgvector the backend says so once, disables
+  itself and Layer 4 stays a no-op. The chart's `postgres:16-alpine` has no pgvector:
+  see [upgrade-l4-pgvector.md](upgrade-l4-pgvector.md) before choosing where it runs.
+- Milvus support was removed. A `MILVUS_*` variable is ignored, with one warning
+  at startup. Rows a deployment kept in Milvus are re-embedded into pgvector with
+  `scripts/l4_reembed_to_pgvector.py` (export recipe in its docstring).
 
 ### app/agents/planner.py
 
@@ -245,8 +249,8 @@ Responsibilities:
 
 - Sends successful execution summaries to Layer 4 memory.
 - Records artifact metadata in Layer 3 storage.
-- Uses `milvus_context_id` as notebook/session context.
-- Lazily imports the Milvus recorder task to avoid a circular import with `celery_app`.
+- Uses `episodic_context_id` as notebook/session context.
+- Lazily imports the episodic recorder task to avoid a circular import with `celery_app`, and queues it only when a Layer 4 backend is enabled.
 
 ### app/api/server.py and app/api/streamlit_app.py
 
@@ -258,15 +262,6 @@ Purpose:
 - Preserve memory context in API/UI flows.
 - Help inspect memory behavior during development.
 
-### docker-compose.yml
-
-Added Milvus-related local infrastructure.
-
-Purpose:
-
-- Provides local Milvus stack support.
-- Includes Attu for Milvus visualization.
-
 ### requirements.txt
 
 Added memory-related dependencies. The spellings and pins as they stand:
@@ -274,8 +269,7 @@ Added memory-related dependencies. The spellings and pins as they stand:
 | Requirement | Line |
 | --- | --- |
 | `chromadb` (unpinned) | `requirements.txt:145` |
-| `pymilvus>=2.3.0` | `requirements.txt:169` |
-| `langchain-openai>=0.3,<1.0` | `requirements.txt:174` |
+| `langchain-openai>=1.1.14,<2` | `requirements.txt` |
 | `sentence_transformers>=3.2.1` — note the underscore | `requirements.txt:140` |
 | `sqlalchemy>=2.0`, uncapped on purpose | `requirements.txt:150` |
 
@@ -321,7 +315,7 @@ Observed behavior:
 - Analysis logic accumulated across prompts.
 - The system remembered concepts such as growth momentum, country opportunity, underserved niches, earnings efficiency, channel age, top creators, and view efficiency.
 - Planner-facing hints were limited to top 3 as designed.
-- Local fallback behavior worked even without live Redis, Chroma, or Milvus services.
+- Local fallback behavior worked even without live Redis or Chroma services (and Milvus, which Layer 4 used then).
 
 ## Current Runtime Behavior
 
@@ -334,7 +328,7 @@ When external services are missing:
 - Redis falls back to in-process schema memory.
 - Chroma falls back to in-process usage signatures.
 - Postgres falls back to SQLite.
-- Milvus returns empty retrieval results when unavailable.
+- Layer 4 returns empty retrieval results (the `none` backend always does).
 - Session memory still accumulates through in-process fallback state.
 
 ### Infrastructure-backed mode
@@ -344,7 +338,7 @@ When services and env vars are configured:
 - Redis stores and retrieves schema context.
 - Chroma stores user usage signatures.
 - Postgres stores artifact metadata.
-- Milvus stores embedded time-series analysis memory.
+- A Layer 4 backend, when one is configured, stores embedded time-series analysis memory.
 - Embedding quality improves with OpenAI or sentence-transformers.
 
 ## Important Config Variables
@@ -363,14 +357,12 @@ CHROMA_COLLECTION
 CHROMA_SIGNATURE_CAP
 CHROMA_RETENTION_DAYS
 POSTGRES_URL
-MILVUS_HOST
-MILVUS_PORT
-MILVUS_COLLECTION
-MILVUS_PARTITION
-MILVUS_TOP_K
-MILVUS_VECTOR_DIM
-MILVUS_DEFAULT_NOTEBOOK
-MILVUS_DEFAULT_CELL
+MEMORY_L4_BACKEND
+MEMORY_L4_PGVECTOR_URL
+MEMORY_L4_TABLE
+MEMORY_L4_TOP_K
+MEMORY_L4_VECTOR_DIM
+MEMORY_L4_DEFAULT_NOTEBOOK
 EMBEDDING_PROVIDER
 EMBEDDING_OPENAI_API_KEY
 OPENAI_EMBEDDING_MODEL
@@ -393,7 +385,8 @@ Defaults worth knowing, all from `app/services/memory_plane.py:38-61`:
 | `MEMORY_MCP_FALLBACK_URL` | `http://localhost:8080/sse` — used only when `MCP_SERVER_URL` is unset |
 | `MEMORY_PREFERENCES_TTL_SECONDS` | `604800` (7 days), matching the session lifetime so a remembered preference outlives the session it was stated in |
 | `REDIS_SCHEMA_TTL` | `86400` |
-| `MILVUS_TOP_K` | `5` |
+| `MEMORY_L4_BACKEND` | `none` |
+| `MEMORY_L4_TOP_K` | `5` |
 
 `MCP_SERVER_URL` is the canonical name; `MCP_URL` is read as a fallback in
 `app/api/workflow.py:1034-1037`, and `MEMORY_MCP_FALLBACK_URL` is the
@@ -420,10 +413,10 @@ Since the 1.6 thread-scope hotfix (ported from the 2.0 line):
   the state again before prompting.
 - **Rows stored before the hotfix** (keyed by a bare user or session id) carry
   no thread. They are never served to any thread and are not migrated. Redis
-  copies expire within 7 days. Milvus and Chroma keep theirs until the user
+  copies expire within 7 days. Chroma and any Layer 4 backend keep theirs until the user
   is deleted, or until an operator removes the Chroma signature rows whose
-  `user_id` and the Milvus rows whose `session_id` contain no `#`.
-- **Deletion.** `MilvusClientImpl` and `ChromaClientImpl` have `delete_thread`,
+  `user_id` and the Layer 4 rows whose `session_id` contain no `#`.
+- **Deletion.** Every Layer 4 backend and `ChromaClientImpl` have `delete_thread`,
   `delete_user` and `delete_by_ids`; every row is checked against the user
   (`memory_scope.owns_key`) before it is removed. `DELETE /threads/{id}`
   deletes what the thread learned; `DELETE /datasets/{id}` deletes what its
@@ -444,7 +437,7 @@ someone is actively tracking:
 
 1. Which defaults are acceptable only for local/dev, and which configs must be explicit in staging/production?
 2. ~~Should fallback behavior be enabled in production by default, or controlled by environment flags?~~ **Answered in code.** `strict_memory_infra_enabled()` (`app/services/memory_runtime.py:41`) rejects the dev-only fallbacks whenever the environment is a production one, unless `MEMORY_ALLOW_MEMORY_FALLBACKS=true` is set deliberately; `MEMORY_STRICT_INFRA=true` forces strict mode anywhere. So: off by default in production, opt-in.
-3. What failure modes must be guaranteed for Redis, Chroma, Postgres, and Milvus?
+3. What failure modes must be guaranteed for Redis, Chroma, Postgres, and a Layer 4 backend?
 4. Which Layer 1 and Layer 4 paths should move from best-effort behavior to mandatory infrastructure behavior?
 5. What logs, metrics, traces, or alerts are required around writes, retrievals, fallbacks, and cache misses?
 6. Is current artifact reuse sufficient, or do we need stronger versioning, lineage, deduplication, and audit logs?

@@ -1,5 +1,4 @@
 import { supabase } from "@/integrations/supabase/external-client";
-import { BACKEND_API_BASE } from "@/lib/api/backend-config";
 import type { RenderedPoint } from "@/lib/chart-points";
 
 export type ExplainChart = {
@@ -61,7 +60,6 @@ export async function explainInsights(aid: string, body: ExplainRequest, signal:
       signal: ctrl.signal,
       headers: {
         "X-Backend-Path": `/analysis/${encodeURIComponent(aid)}/insights/explain`,
-        "X-Backend-Base": BACKEND_API_BASE,
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
       },

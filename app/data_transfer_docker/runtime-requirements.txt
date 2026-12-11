@@ -6,9 +6,9 @@
 # local D2C overwrites. Pin the real `daft` package to the family the app env runs
 # (requirements.txt: daft>=0.7.1,<0.8; the GKE cluster images bake 0.7.14/0.7.19).
 daft[ray]>=0.7.6,<0.8
-# Match the app env (requirements.txt pins pyarrow==16.1.0). The ray 2.53 base no
+# Match the app env (requirements.txt pins pyarrow==23.0.1). The ray 2.53 base no
 # longer has the pa.PyExtensionType removal problem that forced the old <16 pin.
-pyarrow==16.1.0
+pyarrow==23.0.1
 
 # Data Handling & Transformation
 pandas

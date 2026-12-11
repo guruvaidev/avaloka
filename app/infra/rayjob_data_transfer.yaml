@@ -11,22 +11,26 @@ spec:
   # and bucket keys reach the pods from the per-job Secret __RAYJOB_NAME__-env
   # (secretKeyRef below), which app/infra/ray_job_runner.py creates owned by
   # this RayJob right after it is applied, and deletes when the job ends.
+  # Pinned to the versions requirements.txt resolves to, so a DTA job runs the
+  # libraries the app generated and validated its script against; unpinned,
+  # every job installed whatever PyPI had that day. Ray is never listed: the
+  # image provides it. tests/test_ray_version_alignment.py holds these pins.
   runtimeEnvYAML: |
     pip:
-      - pandas
-      - daft
-      - sqlalchemy
-      - psycopg2-binary
-      - PyMySQL
-      - google-cloud-storage
-      - sqlglot
-      - connectorx
+      - pandas==2.3.3
+      - daft==0.7.26
+      - sqlalchemy==2.1.6
+      - psycopg2-binary==2.9.13
+      - PyMySQL==1.2.3
+      - google-cloud-storage==3.17.1
+      - sqlglot==30.27.0
+      - connectorx==0.4.6
     env_vars:
       JOB_ID: "__JOB_ID__"
       PYTHONPATH: "/home/ray"
 
   rayClusterSpec:
-    rayVersion: "2.10.0"
+    rayVersion: "2.56.0"
     enableInTreeAutoscaling: false
 
     headGroupSpec:
@@ -57,6 +61,31 @@ spec:
                   memory: "8Gi"
                   cpu: "2"
               env:
+                # Third-party usage beacons off (app/core/thirdparty_optout.py).
+                - name: DO_NOT_TRACK
+                  value: "true"
+                - name: SCARF_NO_ANALYTICS
+                  value: "true"
+                - name: ORT_DISABLE_TELEMETRY
+                  value: "1"
+                - name: ANONYMIZED_TELEMETRY
+                  value: "False"
+                - name: MLFLOW_DISABLE_TELEMETRY
+                  value: "true"
+                - name: HF_HUB_DISABLE_TELEMETRY
+                  value: "1"
+                - name: DVC_NO_ANALYTICS
+                  value: "1"
+                - name: RAY_USAGE_STATS_ENABLED
+                  value: "0"
+                - name: RAY_USAGE_STATS_REPORT_URL
+                  value: "http://127.0.0.1:9/"
+                - name: STREAMLIT_BROWSER_GATHER_USAGE_STATS
+                  value: "false"
+                - name: LANGGRAPH_CLI_NO_ANALYTICS
+                  value: "1"
+                - name: LANGGRAPH_NO_VERSION_CHECK
+                  value: "true"
                 - name: GOOGLE_APPLICATION_CREDENTIALS
                   value: /var/secrets/google/key.json
                 __SECRET_ENV_REFS__
@@ -104,6 +133,31 @@ spec:
                     memory: "8Gi"
                     cpu: "2"
                 env:
+                  # Third-party usage beacons off (app/core/thirdparty_optout.py).
+                  - name: DO_NOT_TRACK
+                    value: "true"
+                  - name: SCARF_NO_ANALYTICS
+                    value: "true"
+                  - name: ORT_DISABLE_TELEMETRY
+                    value: "1"
+                  - name: ANONYMIZED_TELEMETRY
+                    value: "False"
+                  - name: MLFLOW_DISABLE_TELEMETRY
+                    value: "true"
+                  - name: HF_HUB_DISABLE_TELEMETRY
+                    value: "1"
+                  - name: DVC_NO_ANALYTICS
+                    value: "1"
+                  - name: RAY_USAGE_STATS_ENABLED
+                    value: "0"
+                  - name: RAY_USAGE_STATS_REPORT_URL
+                    value: "http://127.0.0.1:9/"
+                  - name: STREAMLIT_BROWSER_GATHER_USAGE_STATS
+                    value: "false"
+                  - name: LANGGRAPH_CLI_NO_ANALYTICS
+                    value: "1"
+                  - name: LANGGRAPH_NO_VERSION_CHECK
+                    value: "true"
                   - name: GOOGLE_APPLICATION_CREDENTIALS
                     value: /var/secrets/google/key.json
                   __SECRET_ENV_REFS__

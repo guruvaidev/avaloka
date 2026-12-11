@@ -14,6 +14,7 @@ from typing import Any
 
 from avaloka.fireflies.base import Firefly
 from avaloka.llm import LLMClient, narrate
+from avaloka.llm.client import local_model_configured
 from avaloka.mission.economics import compute_economics
 from avaloka.mission.ledger import WorkUnit
 from avaloka.reports import (evaluation_html, executive_html, model_card_md,
@@ -110,7 +111,11 @@ class Reporter(Firefly):
         if goal_analysis:
             base += (f" Goal-specific analysis ({goal_analysis['scope']}): "
                      f"{goal_analysis['findings'][0]}")
-        client = LLMClient() if self.ctx.execution_mode.value != "local" else None
+        # No --llm was needed to reach this call, so it must not send the
+        # summary to a hosted model when the configured model is a local one.
+        hosted_allowed = (self.ctx.execution_mode.value != "local"
+                          and not local_model_configured())
+        client = LLMClient() if hosted_allowed else None
         system = ("You are a precise data-science consultant. Rewrite the summary in 2-4 sentences "
                   "for an executive. Do not invent numbers; only rephrase what is given.")
         text, cost = narrate(client, system, base, base)

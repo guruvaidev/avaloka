@@ -2,7 +2,7 @@
 Local demo: show how Avaloka context memory accumulates across YouTube prompts.
 
 This script is intentionally local/demo-only. It does not require live Redis,
-Chroma, Milvus, Groq, or LangChain services. Missing framework packages are
+Chroma, Groq, or LangChain services. Missing framework packages are
 stubbed so the real MemoryOrchestrator logic can be exercised with in-process
 fallback stores and a deterministic fake memory LLM.
 

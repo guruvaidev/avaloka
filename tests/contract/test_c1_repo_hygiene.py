@@ -501,7 +501,7 @@ EGRESS_CHANNELS: Dict[str, Tuple[re.Pattern, str, Set[str]]] = {
             # Reads no key itself now; its production check names the opt-in
             # key in the message it raises.
             "app/services/memory_runtime.py",
-            # milvus_recorder.py is NOT listed: its only key mentions are in
+            # episodic_recorder.py is NOT listed: its only key mentions are in
             # docstrings documenting provider selection. It delegates to
             # embedding_utils.embed_text (above), which is where the opt-in key is
             # read and OpenAIEmbeddings().embed_query is called. The

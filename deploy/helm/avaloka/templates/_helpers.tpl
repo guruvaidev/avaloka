@@ -118,11 +118,32 @@ openrouter
 {{- end -}}
 
 {{/* Postgres URL: chart-managed service when enabled, else external URL. */}}
+{{- define "avaloka.pgvectorUrl" -}}
+{{- $pg := .Values.memory.pgvector -}}
+{{- printf "postgresql://%s:%s@%s-pgvector:%v/%s" $pg.user $pg.password (include "avaloka.fullname" .) $pg.port $pg.database -}}
+{{- end -}}
+
 {{- define "avaloka.postgresUrl" -}}
 {{- if .Values.postgres.enabled -}}
 {{- printf "postgresql://%s:%s@%s-postgres:%v/%s" .Values.postgres.user .Values.postgres.password (include "avaloka.fullname" .) .Values.postgres.port .Values.postgres.database -}}
 {{- else -}}
 {{- .Values.postgres.externalUrl -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Is Layer 4 on pgvector with the chart's own pgvector Postgres? (memory.l4Backend
+is "pgvector", memory.pgvector.deploy is not false and no externalUrl.) Renders
+"true" or nothing. Fails, with the fix, when the stored values predate the block
+(--reuse-values from an older chart).
+*/}}
+{{- define "avaloka.pgvectorDeployed" -}}
+{{- $pg := (.Values.memory).pgvector | default dict -}}
+{{- if and (eq ((.Values.memory).l4Backend | default "none") "pgvector") (not (dig "externalUrl" "" $pg)) (dig "deploy" true $pg) -}}
+{{- if not (dig "image" "" $pg) -}}
+{{- fail "memory.l4Backend=pgvector but the values hold no memory.pgvector block (or no image in it) (an install upgraded with --reuse-values from an older chart). Use --reset-then-reuse-values (it merges this chart's defaults), or set memory.pgvector.externalUrl for a database you run." -}}
+{{- end -}}
+true
 {{- end -}}
 {{- end -}}
 
@@ -279,16 +300,6 @@ openrouter
 {{- printf "http://%s-seaweedfs:%v" (include "avaloka.fullname" .) .Values.seaweedfs.port -}}
 {{- else if eq $name "minio" -}}
 {{- printf "http://%s-minio:%v" (include "avaloka.fullname" .) .Values.minio.port -}}
-{{- end -}}
-{{- end -}}
-
-{{/* host:port form of the above, for consumers that want no scheme (Milvus). */}}
-{{- define "avaloka.objectStoreAddress" -}}
-{{- $name := include "avaloka.objectStoreName" . -}}
-{{- if eq $name "seaweedfs" -}}
-{{- printf "%s-seaweedfs:%v" (include "avaloka.fullname" .) .Values.seaweedfs.port -}}
-{{- else if eq $name "minio" -}}
-{{- printf "%s-minio:%v" (include "avaloka.fullname" .) .Values.minio.port -}}
 {{- end -}}
 {{- end -}}
 
@@ -578,4 +589,47 @@ built-in address. Consumers normalise case and whitespace.
 {{- end -}}
 {{- end -}}
 {{- join "," $out -}}
+{{- end -}}
+
+{{/*
+Third-party usage beacons off (app/core/thirdparty_optout.py says what each
+switch silences). The images bake the same values; this covers an image built
+elsewhere. thirdPartyTelemetryEnv in values.yaml overrides any of them, which
+is how an operator opts back in. One list for the ConfigMap and for the pods
+that do not load it.
+*/}}
+{{- define "avaloka.thirdPartyOptout" -}}
+{{- $defaults := dict "DO_NOT_TRACK" "true" "SCARF_NO_ANALYTICS" "true" "ORT_DISABLE_TELEMETRY" "1" "ANONYMIZED_TELEMETRY" "False" "MLFLOW_DISABLE_TELEMETRY" "true" "HF_HUB_DISABLE_TELEMETRY" "1" "DVC_NO_ANALYTICS" "1" "RAY_USAGE_STATS_ENABLED" "0" "RAY_USAGE_STATS_REPORT_URL" "http://127.0.0.1:9/" "STREAMLIT_BROWSER_GATHER_USAGE_STATS" "false" "LANGGRAPH_CLI_NO_ANALYTICS" "1" "LANGGRAPH_NO_VERSION_CHECK" "true" -}}
+{{- range $name, $value := mergeOverwrite $defaults (deepCopy (.Values.thirdPartyTelemetryEnv | default dict)) }}
+{{ $name }}: {{ $value | toString | quote }}
+{{- end }}
+{{- end -}}
+
+{{/* The same list as container env entries, for a container that reads no ConfigMap. */}}
+{{- define "avaloka.thirdPartyOptoutEnv" -}}
+{{- range $name, $value := (include "avaloka.thirdPartyOptout" . | fromYaml) }}
+- name: {{ $name }}
+  value: {{ $value | quote }}
+{{- end }}
+{{- end -}}
+
+{{/*
+LangSmith tracing, off unless config.langsmithTracing is true. The LangGraph
+server turns tracing on for any non-empty LANGSMITH_API_KEY unless
+LANGSMITH_TRACING=false, so a stray key must not be enough. Both spellings are
+set because the LangChain client reads either. One list for the ConfigMap and
+for the pods that do not load it.
+*/}}
+{{- define "avaloka.tracing" -}}
+{{- $on := (.Values.config.langsmithTracing | default false) | toString | eq "true" -}}
+LANGSMITH_TRACING: {{ $on | toString | quote }}
+LANGCHAIN_TRACING_V2: {{ $on | toString | quote }}
+{{- end -}}
+
+{{/* The same pair as container env entries, for a container that reads no ConfigMap. */}}
+{{- define "avaloka.tracingEnv" -}}
+{{- range $name, $value := (include "avaloka.tracing" . | fromYaml) }}
+- name: {{ $name }}
+  value: {{ $value | quote }}
+{{- end }}
 {{- end -}}

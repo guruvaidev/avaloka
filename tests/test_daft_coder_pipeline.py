@@ -309,7 +309,7 @@ STRING_MANIPULATION_TEST_SUITE = [
         "name": "str_replace_domain",
         "dest_table": "dest_str_replace_domain",
         "prompt": "Replace 'example.com' with 'company.org' in the 'email_address' column and save the result in a new column 'new_email'.",
-        "verify": lambda df: "new_email" in df.columns and df['new_email'].str.endswith('company.org').all()
+        "verify": lambda df: "new_email" in df.columns and (df['new_email'].str.rsplit('@', n=1).str[-1] == 'company.org').all()
     },
     {
         "category": "String Manipulation",

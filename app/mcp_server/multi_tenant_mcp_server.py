@@ -29,6 +29,7 @@ import time
 import uuid
 import threading
 import logging
+import traceback
 from decimal import Decimal
 from datetime import date, datetime
 from typing import Dict, Optional, Any, List
@@ -48,6 +49,8 @@ from pydantic import BaseModel, validator
 import asyncio
 
 from app.mcp_server.credentials import (
+    connection_error_summary,
+    redact_dsn,
     CredentialKeyMissing, load_registry, open_credential_handle, read_raw, save_registry,
 )
 
@@ -193,12 +196,69 @@ def _mongo_type(v) -> str:
     return type(v).__name__
 
 
+# The pseudo-SQL grammar runs on text _normalise_pseudo_sql has already reduced
+# to single spaces with one trailing ';' dropped, so neither pattern has
+# adjacent optional whitespace runs: the old `\s*;?\s*$` tails, and `\s+from`
+# after a lazy `.+?`, backtracked polynomially -- "select" plus 2,000 spaces
+# and a letter held the worker for nine seconds (CodeQL: polynomial regex on
+# uncontrolled data). Any authenticated tenant could send that.
 _PSEUDO_SELECT_RE = re.compile(
-    r'^\s*select\s+(?P<cols>.+?)\s+from\s+[`"\[]?(?P<coll>[A-Za-z_][\w.$\-]*)[`"\]]?'
-    r'(?:\s+limit\s+(?P<limit>\d+))?\s*;?\s*$',
-    re.IGNORECASE | re.DOTALL,
+    r'^select (?P<cols>.+?) from [`"\[]?(?P<coll>[A-Za-z_][\w.$\-]*)[`"\]]?'
+    r'(?: limit (?P<limit>\d+))?$',
+    re.IGNORECASE,
 )
-_SHOW_RE = re.compile(r'^\s*show\s+(?:collections|tables)\s*;?\s*$', re.IGNORECASE)
+_SHOW_RE = re.compile(r'^show (?:collections|tables)$', re.IGNORECASE)
+
+
+def _normalise_pseudo_sql(sql: str) -> str:
+    """Whitespace runs as single spaces, none at the ends, one trailing ';' dropped."""
+    s = " ".join((sql or "").split())
+    if s.endswith(";"):
+        s = s[:-1].rstrip()
+    return s
+
+
+# A read-only tool runs neither server-side JavaScript nor the two stages that
+# write, wherever they sit in the spec -- a $merge inside a $unionWith
+# sub-pipeline is still a $merge. Beyond that the spec is the tenant's query
+# against the tenant's own database, which is what the tool is for.
+_MONGO_WRITE_STAGES = frozenset({"$out", "$merge"})
+_MONGO_JS_OPERATORS = frozenset({"$where", "$function", "$accumulator"})
+
+
+def _mongo_spec_problem(spec) -> Optional[str]:
+    """Why ``spec`` may not run, or None: its shape first, then its operators."""
+    if not isinstance(spec, dict):
+        return "MongoDB query JSON must be an object."
+    coll = spec.get("collection") or spec.get("table")
+    if not coll:
+        return "MongoDB query JSON must include 'collection'."
+    if not isinstance(coll, str):
+        return "'collection' must be a string."
+    pipeline = spec.get("pipeline")
+    if pipeline is not None:
+        if not isinstance(pipeline, list) or not all(isinstance(stage, dict) for stage in pipeline):
+            return "'pipeline' must be a list of stages."
+    else:
+        if not isinstance(spec.get("filter") or {}, dict):
+            return "'filter' must be an object."
+        if spec.get("projection") is not None and not isinstance(spec["projection"], (dict, list)):
+            return "'projection' must be an object or a list of field names."
+        if spec.get("sort") is not None and not isinstance(spec["sort"], (dict, list)):
+            return "'sort' must be an object or a list."
+    pending = [spec]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key in _MONGO_WRITE_STAGES:
+                    return "Write stages ($out / $merge) are not allowed."
+                if key in _MONGO_JS_OPERATORS:
+                    return "Server-side JavaScript ($where / $function / $accumulator) is not allowed."
+                pending.append(value)
+        elif isinstance(node, list):
+            pending.extend(node)
+    return None
 
 
 def _mongo_result(config, columns, rows) -> dict:
@@ -227,17 +287,13 @@ def _mongo_execute_query(config, db, sql: str) -> dict:
             spec = json.loads(s)
         except Exception as e:
             return {"error": f"Invalid MongoDB query JSON: {e}"}
+        problem = _mongo_spec_problem(spec)
+        if problem:
+            return {"error": problem}
         coll = spec.get("collection") or spec.get("table")
-        if not coll:
-            return {"error": "MongoDB query JSON must include 'collection'."}
 
         pipeline = spec.get("pipeline")
         if pipeline is not None:
-            if not isinstance(pipeline, list):
-                return {"error": "'pipeline' must be a list of stages."}
-            for stage in pipeline:
-                if isinstance(stage, dict) and ({"$out", "$merge"} & set(stage.keys())):
-                    return {"error": "Write stages ($out / $merge) are not allowed."}
             cursor = db[coll].aggregate(pipeline, maxTimeMS=max_time_ms)
             docs = list(cursor)[:max_rows]
         else:
@@ -257,6 +313,7 @@ def _mongo_execute_query(config, db, sql: str) -> dict:
         return result
 
     # ---- SHOW COLLECTIONS / SHOW TABLES ----
+    s = _normalise_pseudo_sql(s)
     if _SHOW_RE.match(s):
         names = db.list_collection_names()
         return _mongo_result(config, ["collection"], [[n] for n in names])
@@ -579,7 +636,8 @@ class DatabaseConnectionManager:
                     "database_type": "mongodb",
                 }
             except Exception as e:
-                return {"success": False, "error": str(e), "error_type": type(e).__name__}
+                logger.warning(f"Connection test failed for {conn.connection_name}: {type(e).__name__}: {redact_dsn(str(e))}")
+                return {"success": False, "error": connection_error_summary(e), "error_type": type(e).__name__}
             finally:
                 if client is not None:
                     client.close()
@@ -622,9 +680,10 @@ class DatabaseConnectionManager:
             }
 
         except Exception as e:
+            logger.warning(f"Connection test failed for {conn.connection_name}: {type(e).__name__}: {redact_dsn(str(e))}")
             return {
                 "success": False,
-                "error": str(e),
+                "error": connection_error_summary(e),
                 "error_type": type(e).__name__
             }
         finally:
@@ -704,13 +763,19 @@ _customers_file_lock = threading.Lock()
 security = HTTPBearer(auto_error=False)
 
 
+def _key_fingerprint(api_key: str) -> str:
+    """A log handle for an API key that cannot be turned back into the key."""
+    return hashlib.sha256((api_key or "").encode()).hexdigest()[:12]
+
+
 def extract_customer_from_api_key(api_key: str) -> Optional[str]:
     """Extract customer_id from API key"""
+    presented = (api_key or "").encode()
     for customer_id, customer_api in CUSTOMER_API_KEYS.items():
-        if customer_api.api_key == api_key:
-            logger.info(f"Found customer {customer_id} for API key {api_key[:8]}...")
+        if hmac.compare_digest(customer_api.api_key.encode(), presented):
+            logger.info(f"Found customer {customer_id} for API key {_key_fingerprint(api_key)}")
             return customer_id
-    logger.warning(f"No customer found for API key {api_key[:8]}...")
+    logger.warning(f"No customer found for API key {_key_fingerprint(api_key)}")
     return None
 
 
@@ -799,6 +864,16 @@ def _wrap_with_limit(sql: str, limit: int, database_type: str) -> str:
         return f"SELECT * FROM ({s}) AS _mcp_sub LIMIT {limit}"
 
 
+def _tool_error(e: BaseException) -> str:
+    """What a tool hands back for a failure in the tenant's own database.
+
+    The driver's text is what lets an agent fix its query (a column name, a
+    syntax position), so it stays. The one thing it may carry that is not the
+    tenant's to see again is a DSN with its password, which is masked.
+    """
+    return f"{type(e).__name__}: {redact_dsn(str(e))}"
+
+
 # Initialize FastMCP
 mcp = FastMCP("avaloka-multi-database")
 
@@ -823,7 +898,7 @@ def query(sql: str) -> dict:
             db = db_manager.get_mongo_db(customer_id)
             return _mongo_execute_query(config, db, sql)
         except Exception as e:
-            error_msg = f"{type(e).__name__}: {str(e)}"
+            error_msg = _tool_error(e)
             logger.error(f"Mongo query failed: {error_msg}")
             return {"error": error_msg, "meta": {"customer_id": customer_id}}
 
@@ -831,6 +906,11 @@ def query(sql: str) -> dict:
     first_word = sql.strip().split()[0].lower() if sql.strip() else ""
     if first_word not in {"select", "with", "show", "describe", "explain"}:
         return {"error": "Only read-only queries are allowed (SELECT, WITH, SHOW, DESCRIBE, EXPLAIN)"}
+    # One statement per call: the gate above reads the first word only, and
+    # "SELECT 1; DROP TABLE t" is a batch to pyodbc. (A ';' inside a string
+    # literal is refused too; split the query instead.)
+    if ";" in sql.strip().rstrip(";"):
+        return {"error": "Only one statement per query is allowed"}
 
     try:
         engine = db_manager.get_engine(customer_id)
@@ -870,7 +950,7 @@ def query(sql: str) -> dict:
         }
 
     except Exception as e:
-        error_msg = f"{type(e).__name__}: {str(e)}"
+        error_msg = _tool_error(e)
         logger.error(f"Query failed: {error_msg}")
         return {"error": error_msg, "meta": {"customer_id": customer_id}}
 
@@ -895,7 +975,7 @@ def list_tables() -> dict:
             db = db_manager.get_mongo_db(customer_id)
             return _mongo_list_tables(config, db)
         except Exception as e:
-            return {"error": f"{type(e).__name__}: {str(e)}"}
+            return {"error": _tool_error(e)}
 
     # ---- SQL path (unchanged) ----
     try:
@@ -945,7 +1025,7 @@ def list_tables() -> dict:
         }
 
     except Exception as e:
-        return {"error": f"{type(e).__name__}: {str(e)}"}
+        return {"error": _tool_error(e)}
 
 
 @mcp.tool()
@@ -968,7 +1048,7 @@ def describe_table(table_name: str) -> dict:
             db = db_manager.get_mongo_db(customer_id)
             return _mongo_describe_table(config, db, table_name)
         except Exception as e:
-            return {"error": f"{type(e).__name__}: {str(e)}"}
+            return {"error": _tool_error(e)}
 
     # ---- SQL path (unchanged) ----
     try:
@@ -1030,7 +1110,7 @@ def describe_table(table_name: str) -> dict:
         }
 
     except Exception as e:
-        return {"error": f"{type(e).__name__}: {str(e)}"}
+        return {"error": _tool_error(e)}
 
 
 # Create FastAPI app
@@ -1210,7 +1290,7 @@ def _evict_customer(customer_id: str) -> bool:
         try:
             client.dispose() if hasattr(client, "dispose") else client.close()
         except Exception as e:
-            logger.warning(f"Could not close connections for '{customer_id}': {e}")
+            logger.warning(f"Could not close connections for '{customer_id}': {type(e).__name__}")
     return found
 
 
@@ -1385,9 +1465,17 @@ async def call_tool(request: ToolCallRequest, customer_id: str = Depends(get_cur
         logger.info(f"Tool '{tool_name}' completed successfully for customer '{customer_id}'")
         return result
 
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.error(f"Error executing tool '{tool_name}' for customer '{customer_id}': {e}", exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        # The reply names the tool, not the exception: a driver's text can
+        # quote the DSN. The class, the masked text and the frames go to the log.
+        logger.error(
+            f"Error executing tool '{tool_name}' for customer '{customer_id}': "
+            f"{type(e).__name__}: {redact_dsn(str(e))}\n"
+            + "".join(traceback.format_tb(e.__traceback__))
+        )
+        raise HTTPException(status_code=500, detail=f"Tool '{tool_name}' failed; the server log has the cause")
     finally:
         # Reset the context
         current_customer_id.reset(token)

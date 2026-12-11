@@ -6,8 +6,7 @@ import { Label } from "@/components/ui/label";
 import { AlertTriangle, Database, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { MCP_API_BASE } from "@/lib/api/mcp-config";
-import { BACKEND_API_BASE } from "@/lib/api/backend-config";
+import { MCP_API_TARGET } from "@/lib/api/mcp-config";
 import { mcpProxyFetch, proxyFetch } from "@/lib/api/backendApi";
 
 type Stage = "idle" | "registering" | "saving" | "encrypting";
@@ -125,7 +124,7 @@ export function DatabaseConnectModal({
 
       let res: Response;
       try {
-        res = await mcpProxyFetch(MCP_API_BASE, "/customers/register", {
+        res = await mcpProxyFetch(MCP_API_TARGET, "/customers/register", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({

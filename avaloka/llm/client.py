@@ -23,6 +23,14 @@ _PRICE_IN_PER_MTOK = float(os.environ.get("AVALOKA_LLM_PRICE_IN", "1.0"))
 _PRICE_OUT_PER_MTOK = float(os.environ.get("AVALOKA_LLM_PRICE_OUT", "5.0"))
 
 
+_LOCAL_PROVIDER_NAMES = ("local", "vllm", "ollama", "local-openai", "kind")
+
+
+def local_model_configured() -> bool:
+    """True when ``INFERENCE_PROVIDER`` says the model is one you run."""
+    return os.environ.get("INFERENCE_PROVIDER", "").strip().lower() in _LOCAL_PROVIDER_NAMES
+
+
 class LLMClient:
     """Thin wrapper that is a no-op unless an Anthropic key + SDK are present."""
 

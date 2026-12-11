@@ -1,0 +1,22 @@
+# Intel Mac (macOS x86_64) base environment. See docs/INSTALL.md.
+#
+#   conda env create -f scripts/environment-intel-mac.yml
+#   conda activate avaloka
+#   ./scripts/install.sh
+#
+# Only the packages PyPI no longer builds for this platform; install.sh adds
+# the rest with pip. The Ray version must match the Intel-Mac line in
+# requirements.txt.
+name: avaloka
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.11
+  - pip
+  - ray-default=2.57.0
+  - ray-air=2.57.0
+  - ray-serve=2.57.0
+  - cryptography>=50
+  - pytorch>=2.12
+  - torchvision>=0.27

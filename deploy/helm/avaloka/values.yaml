@@ -110,7 +110,7 @@ redis:
 # Chroma vector store (layer-2 usage context). When enabled the API talks to it as
 # an HttpClient via CHROMA_HOST/CHROMA_PORT instead of the local embedded store.
 # Memory plane tuning. The four tiers themselves are configured above
-# (redis / chroma / postgres / milvus); these are the cross-cutting knobs.
+# (redis / chroma / postgres); these are the cross-cutting knobs.
 memory:
   # Seconds before a retrieval is abandoned. Measured on a healthy deployment:
   # 5.8s cold, 4.4s warm. The historical 3.0 default aborted EVERY call, so the
@@ -123,22 +123,71 @@ memory:
   # failing fast beats silently hanging until the circuit breaker fires.
   # Air-gapped installs REQUIRE this, since the fetch cannot succeed at all.
   offlineEmbeddings: true
+  # Layer 4 episodic memory (recall of similar past insights by vector search).
+  # "none" (the default, and the only backend this chart ships) turns the tier
+  # off: recall returns nothing, a live analysis comes back with memory_hints=None,
+  # and a delete has nothing to delete there. The chart no longer deploys Milvus;
+  # a `milvus:` block left in an older values file is ignored.
+  l4Backend: none
+  # Used only when l4Backend is "pgvector". Layer 4 then lives in a Postgres with the
+  # `vector` extension. The main postgres above is postgres:16-alpine, which has none,
+  # and its volume must NOT be pointed at a Debian pgvector image (glibc vs musl
+  # collation silently breaks text indexes: docs/upgrade-l4-pgvector.md). So the
+  # recommended route is a SEPARATE Postgres for Layer 4, deployed by this chart:
+  #   --set memory.l4Backend=pgvector
+  # Nothing here renders while l4Backend is "none".
+  pgvector:
+    deploy: true          # run the chart's own pgvector Postgres (the default for pgvector)
+    # deploy=false: use externalUrl (a database that offers CREATE EXTENSION vector: a managed
+    # Postgres, or Supabase). With neither, the backend uses POSTGRES_URL, and disables itself
+    # (Layer 4 off, logged) if that server has no pgvector.
+    externalUrl: ""       # postgresql:// URL; carries a password, so it goes in the Secret
+    # Pinned by digest: the image index (amd64 + arm64) for pg16, pgvector 0.8.7, Debian 12.
+    image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+    pullPolicy: IfNotPresent
+    port: 5432
+    user: avaloka
+    password: avaloka
+    database: avaloka_l4
+    persistence:
+      enabled: true
+      size: 5Gi
+      storageClass: ""      # falls back to storage.className
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
   # Who embeds memory text (queries, hints, answers, and cached schema JSON with
   # table and column names). "local" (default) is the bundled sentence-transformer
   # in the API image: nothing leaves the cluster. "openai" sends that text to
   # api.openai.com, and only takes effect when EMBEDDING_OPENAI_API_KEY is also
   # set in the API's existingSecret; without it the API embeds locally and logs a warning.
   # Switching an existing install re-embeds nothing: vectors already stored by
-  # the other provider are skipped (Redis) or reported (Milvus), so drop or
-  # re-embed the Milvus collection after a switch.
+  # the other provider are skipped (Redis), so re-embed any Layer 4 store after
+  # a switch.
   embeddingProvider: local
 
 chroma:
   enabled: true
-  image: chromadb/chroma:latest
+  # Pinned by version and digest (a multi-arch index: amd64 and arm64). 1.5.9
+  # matches the chromadb client in the Avaloka images. Mirror it to a registry
+  # you control for anything long-lived, and keep the digest. This is not a
+  # security fix: no ChromaDB release fixes the open advisories (SECURITY.md).
+  image: chromadb/chroma:1.5.9@sha256:1e0b73a187a28757c572acba508c46f48c9e8b0acaf5c20e6d95cdedce1acdf6
   pullPolicy: IfNotPresent
   port: 8000
   externalHost: ""   # used only when chroma.enabled=false
+  # The server has no authentication, so a NetworkPolicy admits only this
+  # release's API and LangGraph pods to the port (templates/chroma.yaml). It
+  # does nothing on a CNI that does not enforce NetworkPolicy. There is no
+  # switch that removes it. Add peers here, each a standard NetworkPolicyPeer:
+  #   extraIngressFrom:
+  #     - podSelector:
+  #         matchLabels: { app: my-chroma-backup }
+  extraIngressFrom: []
   # Tier L2 of the memory plane. Without this the collection lives in an
   # emptyDir and every restart erases what the system learned.
   persistence:
@@ -156,10 +205,11 @@ chroma:
     # s3:// and https:// source forms, and unlike amazon/aws-cli its image still
     # carries the tar and wget the seed script needs. Mirror this one too.
     image: rclone/rclone:1.71.1
+  # 30-day use: 0.05 GiB; the 1Gi limit is the room for a larger collection.
   resources:
     requests:
-      cpu: 100m
-      memory: 256Mi
+      cpu: 50m
+      memory: 64Mi
     limits:
       cpu: 500m
       memory: 1Gi
@@ -168,6 +218,9 @@ chroma:
 # POSTGRES_URL pointed at this service instead of the dev-only SQLite fallback.
 postgres:
   enabled: true
+  # WARNING: never change this image on an existing volume (Alpine <-> Debian, other libc):
+  # it starts fine and silently breaks text indexes. See docs/INSTALL.md,
+  # "Changing the Postgres image under an existing data directory".
   image: postgres:16-alpine
   pullPolicy: IfNotPresent
   port: 5432
@@ -179,10 +232,11 @@ postgres:
     enabled: true
     size: 20Gi
     storageClass: ""        # falls back to storage.className
+  # 30-day use: 0.1 GiB, peak 0.12 GiB.
   resources:
     requests:
-      cpu: 100m
-      memory: 256Mi
+      cpu: 50m
+      memory: 192Mi
     limits:
       cpu: "1"
       memory: 1Gi
@@ -399,49 +453,6 @@ minio:
       cpu: "2"
       memory: 2Gi
 
-# Milvus (vector/timeseries insights). OFF by default: Milvus standalone also needs
-# etcd + MinIO, which is heavy for a 2-node kind cluster. The API tolerates its
-# absence (it connects lazily). Enable + point MILVUS_HOST/PORT at a real Milvus for
-# the full experience.
-milvus:
-  # Tier L4 of the memory plane: episodic recall by vector similarity, i.e. the
-  # part that makes the learning loop a loop. With this off, MemoryOrchestrator
-  # still constructs a Milvus client, episodic recall returns nothing, and a
-  # live analysis comes back with memory_hints=None -- the code was always
-  # present, the backend was not.
-  #
-  # Still OFF by default because standalone Milvus adds an etcd and a ~2Gi pod,
-  # which is more than a laptop kind cluster should carry unnoticed. Setting
-  # `enabled: true` now DEPLOYS it (templates/milvus.yaml) rather than merely
-  # expecting one to exist elsewhere; `host` remains for pointing at an external
-  # Milvus instead.
-  enabled: false
-  host: ""           # e.g. avaloka-milvus; empty = use the in-chart deployment
-  port: 19530
-  image: milvusdb/milvus:v2.5.4
-  etcdImage: quay.io/coreos/etcd:v3.5.16
-  # Milvus creates this bucket in the shared MinIO on first start.
-  bucket: milvus
-  pullPolicy: IfNotPresent
-  persistence:
-    enabled: true
-    size: 10Gi
-    etcdSize: 2Gi
-  resources:
-    requests:
-      cpu: 500m
-      memory: 2Gi
-    limits:
-      cpu: "2"
-      memory: 4Gi
-  etcdResources:
-    requests:
-      cpu: 50m
-      memory: 128Mi
-    limits:
-      cpu: 300m
-      memory: 512Mi
-
 # LangGraph runs-API server (`langgraph dev`) that hosts the avaloka agent graph
 # (app/api/langgraph_app.py:graph). The API's /threads routes proxy to it, so it is
 # required for the conversational/thread endpoints. Runs from the same API image.
@@ -479,10 +490,11 @@ mcp:
     size: 1Gi
     storageClass: ""
     mountPath: /app/registry
+  # 30-day use: 0.003 core, 0.11 GiB.
   resources:
     requests:
       cpu: 50m
-      memory: 256Mi
+      memory: 192Mi
     limits:
       cpu: "1"
       memory: 1Gi
@@ -548,6 +560,15 @@ supabase:
     storageClassName: ""   # empty -> storage.className, then the cluster default
   auth:
     image: supabase/gotrue:v2.177.0
+    # Autopilot bills on requests, and a container with none is billed the 500m/2Gi default.
+    # 30-day use: under 0.01 core, 0.03 GiB.
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: "1"
+        memory: 256Mi
     # Where the UI is reached (for redirect/confirm URLs).
     siteUrl: "http://localhost:30090"
     disableSignup: false
@@ -575,11 +596,27 @@ supabase:
   rest:
     image: postgrest/postgrest:v12.2.12
     port: 3000
+    # 30-day use: 0.01 core; memory p95 0.54 GiB on the incident day, 0.09 GiB since.
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
   kong:
     image: kong:2.8.1
     serviceType: NodePort
     port: 8000
     nodePort: 30091
+    # 30-day use: 0.002 core, a steady 0.19 GiB.
+    resources:
+      requests:
+        cpu: 50m
+        memory: 256Mi
+      limits:
+        cpu: "1"
+        memory: 1Gi
   # Edge Functions (supabase/edge-runtime + the UI's ui/supabase/functions, baked by
   # deploy/docker/Dockerfile.functions). Build/load with:
   #   docker build -f deploy/docker/Dockerfile.functions -t avaloka-functions:latest .
@@ -608,10 +645,29 @@ supabase:
     port: 5000
     storageSize: 20Gi
     storageClassName: ""   # empty -> storage.className, then the cluster default
+    # 30-day use: 0.01 core, 0.09 GiB.
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        cpu: "1"
+        memory: 512Mi
+  # nginx serving the mail templates: 0.01 GiB in use.
+  emailTemplates:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: 500m
+        memory: 128Mi
+  # supabase-db (Postgres). Memory stays at 512Mi: it was OOMKilled twice at 256Mi
+  # and its working set peaked at 0.86 GiB.
   resources:
     requests:
       cpu: 100m
-      memory: 256Mi
+      memory: 512Mi
     limits:
       cpu: "1"
       memory: 1Gi
@@ -666,6 +722,12 @@ webui:
   # Upstream the SSR server proxies browser calls to. Empty => in-cluster FQDN.
   # Read INSIDE the pod, so a browser-reachable URL is wrong here.
   apiBase: ""
+  # The API address users call from their own scripts (the inference cURL and
+  # Python snippets), e.g. the API Service's LoadBalancer or Ingress URL. It is
+  # published into the page. Empty => the snippets show <YOUR_API_URL>. The
+  # chart's Gateway routes no /api/ path to the API; add one before naming a
+  # gateway host here.
+  publicApiBase: ""
   # Supabase the browser authenticates against. Empty => the chart wires it to the
   # in-cluster Supabase (supabase.enabled) via its NodePort; set explicitly for cloud.
   supabaseUrl: ""
@@ -673,8 +735,14 @@ webui:
   # Supabase, otherwise the same external project as supabaseUrl.
   supabaseInclusterUrl: ""
   supabaseAnonKey: ""
+  # MCP addresses for the UI *server*; they are never published into the page.
   mcp:
+    # Database registration from the UI. Empty => off. The MCP server's
+    # /customers/register takes no sign-in, so setting this lets anyone who can
+    # open the web UI call it.
     apiBase: ""
+    # Connections health check and table listing. Empty => config.mcpServerUrl,
+    # else the chart's own MCP Service when mcp.enabled.
     toolBase: ""
   resources:
     requests:
@@ -871,10 +939,16 @@ inference:
 localLLM:
   enabled: false
   engine: "ollama"                # ollama|vllm
-  # Qwen3-4B-Instruct-2507 (Apache-2.0). Any tag set here must be on the
-  # licence allowlist in tests/test_local_model_licence.py.
-  model: "qwen3:4b-instruct-2507-q4_K_M"    # Ollama tag or HuggingFace repo for vLLM
-  servedModelName: "qwen3:4b-instruct-2507-q4_K_M"
+  # Granite 4.0 3B (IBM, Apache-2.0): 2.1 GB on disk, about 5 GB resident at the
+  # 32k context below. The quality option is "gpt-oss:20b" (OpenAI, Apache-2.0):
+  # 13 GB on disk, 12-13 GB resident; with it raise ollama.resources to
+  # 16Gi / 24Gi (see below). For engine vllm set model to a HuggingFace repo,
+  # for example "openai/gpt-oss-20b" with the vLLM flags
+  # "--enable-auto-tool-choice --tool-call-parser openai" (not verified here).
+  # Any tag set here must be on the licence allowlist in
+  # tests/test_local_model_licence.py.
+  model: "granite4:3b"    # Ollama tag or HuggingFace repo for vLLM
+  servedModelName: "granite4:3b"
   persistence:
     enabled: false
     size: 20Gi
@@ -882,13 +956,19 @@ localLLM:
   ollama:
     image: "ollama/ollama:latest"
     pullPolicy: IfNotPresent
+    contextLength: "32768"        # OLLAMA_CONTEXT_LENGTH; granite4:3b is 2.5 GB at 4k, 5 GB at 32k, 13 GB at 128k
+    # Sized for granite4:3b (about 5 GB resident at 32k). For the quality option
+    # gpt-oss:20b (12-13 GB resident) set memory to 16Gi (request) / 24Gi (limit):
+    #   --set localLLM.model=gpt-oss:20b --set localLLM.servedModelName=gpt-oss:20b \
+    #   --set localLLM.ollama.resources.requests.memory=16Gi \
+    #   --set localLLM.ollama.resources.limits.memory=24Gi
     resources:
       requests:
-        cpu: "500m"
-        memory: 4Gi
-      limits:
-        cpu: "4"
+        cpu: "2"
         memory: 8Gi
+      limits:
+        cpu: "8"
+        memory: 12Gi
   vllm:
     image: "vllm/vllm-openai:latest"
     pullPolicy: IfNotPresent
@@ -908,6 +988,13 @@ localLLM:
         nvidia.com/gpu: "1"
       limits:
         nvidia.com/gpu: "1"
+
+# Third-party usage beacons (daft, MLflow, Ray, ONNX Runtime, Hugging Face,
+# LangGraph and others) are off in every pod this chart runs. To turn one back
+# on, set its switch here, e.g. {MLFLOW_DISABLE_TELEMETRY: "false",
+# DO_NOT_TRACK: "false"}. docs/privacy-and-egress.md lists them. The Ray
+# manifests under deploy/helm/ray/ carry their own env.
+thirdPartyTelemetryEnv: {}
 
 # App runtime config surfaced through the ConfigMap.
 config:
@@ -933,6 +1020,13 @@ config:
   # set it explicitly for an external MinIO or Ceph RGW.
   s3EndpointUrl: ""
   langgraphApiUrl: "http://localhost:2024/"
+  # LangSmith tracing, off. LANGSMITH_TRACING and LANGCHAIN_TRACING_V2 are set to
+  # "false" on the API, Celery, executor, LangGraph and MCP pods, so a stray
+  # LANGSMITH_API_KEY cannot switch tracing on silently (the LangGraph server
+  # otherwise turns it on for any non-empty key). To trace deliberately, set
+  # config.langsmithTracing=true AND supply LANGSMITH_API_KEY through the release
+  # Secret; traces carry prompts, so this is egress (docs/privacy-and-egress.md).
+  langsmithTracing: false
   # Serving backend. modelserver (default since 2026-11): the chart's one
   # model-server Deployment, zero pods when idle (see modelServer:). rayserve:
   # the opt-in RayService (keeps a Ray head running). gateway: legacy, also
@@ -1051,10 +1145,11 @@ celery:
         cpu: "1"
         memory: 512Mi
   executor:
+    # Idle between scheduled scripts: 0.01 GiB, peak 0.21 GiB. The 4Gi limit is the room for a script.
     resources:
       requests:
-        cpu: 100m
-        memory: 512Mi
+        cpu: 50m
+        memory: 128Mi
       limits:
         cpu: "2"
         memory: 4Gi
@@ -1221,6 +1316,39 @@ gcp:
 # When set, this Secret must also contain MLFLOW_BACKEND_STORE_URI because the
 # chart-managed MLflow Deployment reads the database URI from the same Secret.
 existingSecret: ""                  # name of a pre-created Secret holding the above keys
+
+# Cost controls for RayClusters that something creates per job or per user. The
+# shared cluster (ray:) is not affected. A cluster that nobody deletes bills for as
+# long as it exists (Autopilot bills pods that cannot even pull their image), so
+# every one of these is bounded. Details: docs/operations.md, "Ray cost controls".
+rayCost:
+  # Opt-in per-job clusters (AVALOKA_ALLOW_LEGACY_RAY_CLUSTER=1): refuse to create one
+  # past these caps, with an error that names what is running. 0 disables a cap.
+  maxClustersPerUser: 2
+  maxClustersTotal: 6
+  # The reaper (Celery beat, every RAY_LEGACY_REAP_EVERY_S, 10 min) deletes a per-job
+  # cluster that is past its expiry, older than maxAgeHours, or has a pod stuck in
+  # ImagePullBackOff for stuckMinutes. ttlSeconds is the grace after a job ends.
+  maxAgeHours: 24
+  stuckMinutes: 20
+  ttlSeconds: 1800
+  # true: the reaper only logs what it WOULD delete. Leave it true for the first
+  # deploy, read the worker log ("[ray-guard] would delete ..."), then set false.
+  legacyReaperDryRun: true
+  # Creation gives up (and deletes the cluster) when it is not Ready after
+  # readyTimeoutSeconds, or after pullBackoffSeconds if a pod cannot pull its image.
+  readyTimeoutSeconds: 900
+  pullBackoffSeconds: 300
+  # Worker floor for per-job clusters. 0 = the autoscaler removes every idle worker.
+  minWorkers: 0
+  # Ask the registry whether the configured image tag exists before creating a cluster
+  # (one manifest HEAD). Turn off for air-gapped installs.
+  imagePreflight: true
+  # Per-user clusters (RAY_PER_USER_CLUSTERS=1): total cap, and how long a cluster that
+  # never became Ready and is unused is kept before it is deleted. Idle deletion
+  # (RAY_USER_CLUSTER_IDLE_MINUTES) already exists.
+  userClusterMaxTotal: 20
+  userClusterStuckMinutes: 30
 
 # RBAC so the in-cluster app can submit Ray jobs / patch RayServices / read status.
 rbac:

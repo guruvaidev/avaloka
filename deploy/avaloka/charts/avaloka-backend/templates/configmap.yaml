@@ -18,6 +18,22 @@ data:
         "LANGGRAPH_API_URL" "http://localhost:3000"
         "CACHE_DEGRADE_SECONDS" "2"
         "PLANNER_GRAPH_OUTPUT_DIR" "/tmp/planner_graphs/" }}
+  {{- /* Third-party usage beacons off (app/core/thirdparty_optout.py); backendEnv can opt back in. */}}
+  {{- range $name, $value := dict
+        "DO_NOT_TRACK" "true"
+        "SCARF_NO_ANALYTICS" "true"
+        "ORT_DISABLE_TELEMETRY" "1"
+        "ANONYMIZED_TELEMETRY" "False"
+        "MLFLOW_DISABLE_TELEMETRY" "true"
+        "HF_HUB_DISABLE_TELEMETRY" "1"
+        "DVC_NO_ANALYTICS" "1"
+        "RAY_USAGE_STATS_ENABLED" "0"
+        "RAY_USAGE_STATS_REPORT_URL" "http://127.0.0.1:9/"
+        "STREAMLIT_BROWSER_GATHER_USAGE_STATS" "false"
+        "LANGGRAPH_CLI_NO_ANALYTICS" "1"
+        "LANGGRAPH_NO_VERSION_CHECK" "true" }}
+  {{- $_ := set $defaults $name $value }}
+  {{- end }}
   {{- if .Values.gcpKeySecret.enabled }}
   {{- $_ := set $defaults "GOOGLE_APPLICATION_CREDENTIALS" "/secrets/gcp-key.json" }}
   {{- end }}

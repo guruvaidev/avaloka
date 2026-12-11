@@ -1,24 +1,36 @@
 # deploy/inference/vllm-gpu.yaml
 # -----------------------------------------------------------------------------
-# In-cluster, GPU-backed OpenAI-spec LLM for larger local models (14B / 32B).
+# In-cluster, GPU-backed OpenAI-spec LLM serving the QUALITY option (gpt-oss-20b).
 #
-# Serves a mid-size instruct model through vLLM's OpenAI-compatible API
+# The product's default local model is Granite 4.0 3B (granite4:3b), which the
+# CPU/Ollama manifest serves. This GPU manifest deliberately keeps gpt-oss-20b:
+# a 24-40 GB GPU holds it with room to spare, it is the quality option, and a
+# vLLM tool-call parser for Granite 4.0 has not been verified here. To serve
+# Granite on a GPU instead, change --model and --served-model-name, drop the two
+# gpt-oss --tool-call flags, and verify tool calling before relying on it.
+#
+# Serves gpt-oss-20b (OpenAI, Apache-2.0) through vLLM's OpenAI-compatible API
 # (POST /v1/chat/completions) on GPU nodes. Same OpenAI-spec contract as the
 # CPU/Ollama tier, so the Avaloka agents are byte-for-byte unchanged — only the
 # served model and endpoint differ. Point the app at it with:
 #
 #     INFERENCE_PROVIDER=local
 #     INFERENCE_LOCAL_BASE_URL=http://avaloka-local-llm:8000/v1
-#     INFERENCE_LOCAL_MODEL_LARGE=qwen-local
-#     INFERENCE_LOCAL_MODEL_SMALL=qwen-local
+#     INFERENCE_LOCAL_MODEL_LARGE=gpt-oss-20b
+#     INFERENCE_LOCAL_MODEL_SMALL=gpt-oss-20b
 #
-# The client-facing model id is the --served-model-name below ("qwen-local"),
+# The client-facing model id is the --served-model-name below ("gpt-oss-20b"),
 # NOT the HuggingFace repo. Set the two INFERENCE_LOCAL_MODEL_* vars to match it.
 #
 # Model tiers (edit --model + resources):
-#   * 14B (default): Qwen/Qwen2.5-14B-Instruct  — 1x 24-40GB GPU (A10G/L4/A100).
-#   * 32B:           Qwen/Qwen2.5-32B-Instruct  — 1x 80GB GPU, or 2x with
-#                    --tensor-parallel-size 2 and nvidia.com/gpu: 2.
+#   * 20B (quality option): openai/gpt-oss-20b   -- MXFP4 weights, about 16 GB: 1x 24-40GB
+#                    GPU (A10G/L4/A100). Tool calling needs the two --tool-call
+#                    flags below.
+#   * 120B:          openai/gpt-oss-120b  -- 1x 80GB GPU.
+#
+# NOT VERIFIED: this manifest has not been run on a GPU. The default model and
+# its tool-calling behaviour were measured through Ollama on a Mac (see
+# deploy/inference/README.md), not through vLLM.
 #
 # Requires a GPU node pool with the NVIDIA device plugin installed. Not for kind
 # (CPU) — use deploy/inference/ollama-cpu.yaml there.
@@ -55,11 +67,18 @@ spec:
         - name: vllm
           # Pin to a specific vLLM release for reproducibility.
           image: vllm/vllm-openai:latest
+          env:
+            # vLLM's usage reporting, off.
+            - name: VLLM_NO_USAGE_STATS
+              value: "1"
           args:
             - "--model"
-            - "Qwen/Qwen2.5-14B-Instruct"
+            - "openai/gpt-oss-20b"
             - "--served-model-name"
-            - "qwen-local"
+            - "gpt-oss-20b"
+            - "--enable-auto-tool-choice"
+            - "--tool-call-parser"
+            - "openai"
             - "--max-model-len"
             - "16384"
             - "--gpu-memory-utilization"

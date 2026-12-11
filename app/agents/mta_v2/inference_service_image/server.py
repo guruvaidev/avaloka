@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from loader.url import _is_local, _is_http, _gcs_storage_options, _s3_storage_options
 from inference import InferenceInterface
+from source_guard import DatasetSourceError, local_source, resolve_dataset_source, resolve_http_source
 
 logger = logging.getLogger(__name__)
 DATASET_SIZE_BYTES_THRESHOLD_FOR_RAY_TRAINING = int(os.getenv("DATASET_SIZE_BYTES_THRESHOLD_FOR_RAY_TRAINING") or 10 * 1024 * 1024)  # 10 MB threshold for local vs Ray training
@@ -84,7 +85,8 @@ def get_file_size(uri: str):
         # Local file
         # -------------------------
         if _is_local(uri):
-            path = uri.replace("file://", "")
+            # Confined to INFERENCE_LOCAL_DATA_ROOT; raises (-> None below) outside it.
+            path = local_source(uri)
             if os.path.isfile(path):
                 return os.path.getsize(path)
             return None
@@ -93,8 +95,9 @@ def get_file_size(uri: str):
         # HTTP(S)
         # -------------------------
         if _is_http(uri):
-            resp = requests.head(uri, allow_redirects=True, timeout=10)
-            size = resp.headers.get("Content-Length")
+            # Redirects are walked by hand so no hop can land on an internal address.
+            _final_url, resp = resolve_http_source(uri, timeout=10)
+            size = resp.headers.get("Content-Length") if resp is not None else None
             return int(size) if size else None
 
         # -------------------------
@@ -134,7 +137,8 @@ def is_local_data_source(data_uri: str, dataset_size_bytes: int | None) -> bool:
     if not uri:
         return True
 
-    dataset_size_bytes = get_file_size(uri) or dataset_size_bytes or 0
+    # The gate already measured an http(s) source while settling its redirects.
+    dataset_size_bytes = dataset_size_bytes or get_file_size(uri) or 0
     if dataset_size_bytes < DATASET_SIZE_BYTES_THRESHOLD_FOR_RAY_TRAINING:
         logger.info(f"Dataset size {dataset_size_bytes} bytes is below threshold for Ray training; treating as local data source.")
         return True
@@ -159,28 +163,37 @@ async def inference(
         # -------------------------
         if isinstance(input_data, dict):
             if "dataset_uri" in input_data:
-                is_local = is_local_data_source(input_data["dataset_uri"], None)
+                # Caller data: nothing is fetched or stat'ed until the gate has
+                # passed it (source_guard). A refusal is a 400 naming the reason.
+                try:
+                    source = await asyncio.to_thread(
+                        resolve_dataset_source, input_data["dataset_uri"]
+                    )
+                except DatasetSourceError as exc:
+                    raise HTTPException(400, f"dataset_uri refused: {exc}")
+                dataset_uri = source.uri
+                is_local = is_local_data_source(dataset_uri, source.size)
 
                 if is_local:
                     logger.info(
                         "Inference input data source is local based on URI: %s",
-                        input_data["dataset_uri"]
+                        dataset_uri
                     )
                     result = await asyncio.to_thread(
                         inferencer.inference_local,
                         MLFLOW_RUN_ID,
-                        input_data["dataset_uri"]
+                        dataset_uri
                     )
                 else:
                     logger.info(
                         "Inference input data source is ray based on URI: %s",
-                        input_data["dataset_uri"]
+                        dataset_uri
                     )
                     result = await asyncio.to_thread(
                         inferencer.inference_on_ray,
                         MLFLOW_RUN_ID,
                         {},
-                        input_data["dataset_uri"]
+                        dataset_uri
                     )
             else:
                 logger.info(

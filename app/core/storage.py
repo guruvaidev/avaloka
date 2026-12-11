@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Tuple, Optional, List
 import logging
 import json
+import re
 logger = logging.getLogger(__name__)
 
 # Try to import Azure's ResourceNotFoundError, but don't hard-fail if azure isn't installed.
@@ -258,6 +259,14 @@ class S3BlobStore(IBlobStore):
 
 
 
+# Azure's own naming rules. The account becomes the host label and the container
+# the first path segment of every request URL, and both arrive from a caller's
+# storage_uri (``az://<account>/<container>``): a value that fits these cannot carry
+# userinfo, a port or a path and the host stays ``<account>.blob.core.windows.net``.
+_AZURE_ACCOUNT_NAME = re.compile(r"[a-z0-9]{3,24}")
+_AZURE_CONTAINER_NAME = re.compile(r"\$root|\$web|\$logs|[a-z0-9](?:-?[a-z0-9]){2,62}")
+
+
 class AzureBlobStore(IBlobStore):
     """
     Azure Blob store using a container-level SAS token.
@@ -267,6 +276,11 @@ class AzureBlobStore(IBlobStore):
     """
 
     def __init__(self, account: str, container: str, prefix: str = "", sas_token: str = ""):
+        if not _AZURE_ACCOUNT_NAME.fullmatch(account or ""):
+            raise ValueError(f"invalid Azure storage account name {account!r}")
+        if not _AZURE_CONTAINER_NAME.fullmatch(container or ""):
+            raise ValueError(f"invalid Azure container name {container!r}")
+
         from azure.storage.blob import ContainerClient  # type: ignore
 
         self.account = account

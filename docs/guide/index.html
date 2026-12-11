@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Avaloka Developer Guide</title>
-<meta name="description" content="User guide and SDK reference for Avaloka 1.0.0: the CLI, the Python SDK, the HTTP API and the generated model service, with examples you can run.">
+<meta name="description" content="User guide and SDK reference for Avaloka 1.0.1: the CLI, the Python SDK, the HTTP API and the generated model service, with examples you can run.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,650&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
@@ -258,7 +258,7 @@ mark.hit { background: var(--warn-bg); color: inherit; }
 
 <aside class="rail" id="rail">
   <div class="rail-top">
-    <a class="brand" href="#overview"><b>Avaloka</b><span>Developer Guide · 1.0.0</span></a>
+    <a class="brand" href="#overview"><b>Avaloka</b><span>Developer Guide · 1.0.1</span></a>
     <button class="menu-btn" id="menu-btn" aria-expanded="false" aria-controls="rail">Contents</button>
   </div>
   <div class="search">
@@ -307,7 +307,7 @@ mark.hit { background: var(--warn-bg); color: inherit; }
 <!-- ============================================================ OVERVIEW -->
 <section class="doc page wide" id="overview">
   <div class="hero">
-    <p class="eyebrow">Avaloka 1.0.0 · Apache-2.0</p>
+    <p class="eyebrow">Avaloka 1.0.1 · Apache-2.0</p>
     <h1>Build on an AI data scientist that checks its own work.</h1>
     <p class="lede">Avaloka turns a dataset and a question into an answer you can defend: the analysis, the code that produced it, a validated model when you need one, and the evidence behind every number. This guide shows you how to use it, and how to build it into your own tools.</p>
     <div class="hero-meta">
@@ -339,7 +339,7 @@ mark.hit { background: var(--warn-bg); color: inherit; }
 <section class="doc page" id="quickstart">
   <p class="eyebrow">Five minutes</p>
   <h2>Quickstart</h2>
-  <p>You need Python 3.11 or 3.12 on macOS or Linux. No API key and no services.</p>
+  <p>You need Python 3.11 or 3.12 on Linux or macOS. No API key and no services. On an Intel Mac, first create the conda environment in <code>scripts/environment-intel-mac.yml</code>.</p>
   <ol class="steps">
     <li><div>
       <h4>Install</h4>
@@ -464,7 +464,7 @@ avaloka chat  app/sample_data/healthcare_dataset.csv</code></pre></div>
     <li>A header split over two rows, such as a <em>Q1 / Q2</em> band above <em>Revenue / Cost</em>, becomes one set of column names.</li>
     <li>Subtotal and grand-total rows aren't counted as data. If a statement's totals are kept as rows, the result says so.</li>
   </ul>
-  <div class="note warn"><b>Multi-sheet workbooks</b><p>In 1.0.0 the upload path reads the longest sheet, which may not be the one your question is about. Upload the sheet you mean on its own.</p></div>
+  <div class="note warn"><b>Multi-sheet workbooks</b><p>In 1.0.1 the upload path reads the longest sheet, which may not be the one your question is about. Upload the sheet you mean on its own.</p></div>
 
   <h3>Missing values</h3>
   <p>Words like <code>None</code>, <code>NA</code> and <code>N/A</code> mean <em>missing</em> in a numeric column, but in a text column they're kept as categories. A category literally called "None" stays a category. The exact rule that was applied is recorded with every read, so you can always see which values were treated as missing.</p>
@@ -1033,7 +1033,7 @@ if done["training_completed"] and not done["evaluation_beats_baseline"]:
   </table></div>
 
   <footer class="site">
-    <span>Avaloka 1.0.0 · Apache License 2.0</span>
+    <span>Avaloka 1.0.1 · Apache License 2.0</span>
     <a href="https://avaloka.ai/blog">Blog</a>
     <a href="../INSTALL.md">Install Guide</a>
     <a href="../../README_CLI.md">CLI Guide</a>
@@ -1045,7 +1045,9 @@ if done["training_completed"] and not done["evaluation_beats_baseline"]:
 </main>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"
+        integrity="sha512-D9gUyxqja7hBtkWpPWGt9wfbfaMGVt9gnyCvYa+jojwwPHLCzUm5i8rpk7vD7wNee9bA35eYIjobYPaQuKS1MQ=="
+        crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script>
 (function () {
   "use strict";

@@ -1163,7 +1163,7 @@ def memory_injection_node(state: ETLState) -> dict:
         "prior_artifact_found": memory_payload.get("prior_artifact_found", False),
         "session_logic_signature": memory_payload.get("session_logic_signature"),
         "memory_context_unavailable": memory_payload.get("memory_context_unavailable", False),
-        "milvus_context_id": str(uuid.uuid4()),
+        "episodic_context_id": str(uuid.uuid4()),
         "active_mcp_servers": active_mcp_servers,
     }
 

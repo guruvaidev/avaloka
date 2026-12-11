@@ -1,22 +1,26 @@
 """
-Milvus Recorder — Celery background task for Layer 4 episodic memory writes.
+Episodic Recorder — Celery background task for Layer 4 episodic memory writes.
+
+The store is whichever backend MEMORY_L4_BACKEND selects (see
+app/services/db/episodic_backend.py); with the default ``none`` the task
+records nothing.
 
 Environment variables (see embedding_utils.py for provider selection):
   EMBEDDING_PROVIDER          – local (default) | openai (needs EMBEDDING_OPENAI_API_KEY)
   SENTENCE_TRANSFORMER_MODEL  – local model (default: all-MiniLM-L6-v2)
   OPENAI_EMBEDDING_MODEL      – OpenAI model name, opt-in only (default: text-embedding-3-small)
-  MILVUS_DEFAULT_NOTEBOOK     – default notebook_id (default: default_notebook)
+  MEMORY_L4_DEFAULT_NOTEBOOK  – default notebook_id (default: default_notebook)
 """
 import logging
 import os
 from typing import Optional
 
 from app.core.celery_app import celery_app
-from app.services.db.milvus_client import milvus_client
+from app.services.db.episodic_backend import get_episodic_backend
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_NOTEBOOK = os.environ.get("MILVUS_DEFAULT_NOTEBOOK", "default_notebook")
+_DEFAULT_NOTEBOOK = os.environ.get("MEMORY_L4_DEFAULT_NOTEBOOK", "default_notebook")
 
 
 def _record_impl(
@@ -32,8 +36,11 @@ def _record_impl(
     which embeds locally (sentence-transformers) unless the operator opted in
     to OpenAI, with a zero-vector and a loud WARNING as the last resort.
     """
+    backend = get_episodic_backend()
+    if not backend.enabled:
+        return
     effective_notebook = notebook_id or _DEFAULT_NOTEBOOK
-    vector_dim         = milvus_client._vector_dim
+    vector_dim         = backend.vector_dim
 
     logger.info(
         f"Recording execution insight: session='{session_id}', "
@@ -48,28 +55,26 @@ def _record_impl(
         logger.error(f"embedding_utils.embed_text raised unexpectedly: {exc}. Using zero-vector.")
         vector = [0.0] * vector_dim
 
-    # --- Milvus write ---
+    # --- Layer 4 write ---
     try:
-        if not hasattr(milvus_client, "_collection") or milvus_client._collection is None:
-            milvus_client.connect()
-
-        milvus_client.insert_insight(
+        backend.connect()
+        backend.insert_insight(
             session_id=session_id,
             content=content,
             agent_role=agent_role,
             vector=vector,
             notebook_id=effective_notebook,
         )
-        logger.info(f"Recorded execution insight in Milvus for session '{session_id}'.")
+        logger.info(f"Recorded execution insight in Layer 4 for session '{session_id}'.")
     except Exception as exc:
-        logger.error(f"Failed to record execution to Milvus: {exc}")
+        logger.error(f"Failed to record execution to Layer 4: {exc}")
 
 
 @celery_app.task(
-    name="app.services.milvus_recorder.record_execution_to_milvus",
+    name="app.services.episodic_recorder.record_execution_episode",
     ignore_result=True,
 )
-def record_execution_to_milvus(
+def record_execution_episode(
     session_id:  str,
     content:     str,
     agent_role:  str           = "assistant",

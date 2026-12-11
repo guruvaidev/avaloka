@@ -28,7 +28,6 @@ vi.mock("@/integrations/supabase/external-client", () => ({ supabase: supabaseSt
 vi.mock("@/components/database/DatabaseQueryModal", () => ({ DatabaseQueryModal: () => null }));
 
 import { DatabaseConnectionsListModal } from "../../src/components/database/DatabaseConnectionsListModal";
-import { MCP_TOOL_BASE } from "../../src/lib/api/mcp-config";
 
 type Probe = { status: number; body: unknown };
 
@@ -43,7 +42,7 @@ function installProxy(health: Probe) {
       const path = h.get("X-Backend-Path");
       const base = h.get("X-Backend-Base");
       calls.push({ path, base });
-      if (String(url).endsWith("/api/public/backend-proxy") && path === "/health" && base === MCP_TOOL_BASE) {
+      if (String(url).endsWith("/api/public/backend-proxy") && path === "/health" && base === "mcp-tool") {
         return new Response(JSON.stringify(health.body), {
           status: health.status,
           headers: { "Content-Type": "application/json" },
@@ -75,7 +74,7 @@ describe("DB connections pill follows the MCP query service's own health check",
     const calls = installProxy({ status: 200, body: { status: "healthy", connections_registered: 1 } });
     openModal();
     await pillSays("Query service online");
-    expect(calls).toContainEqual({ path: "/health", base: MCP_TOOL_BASE });
+    expect(calls).toContainEqual({ path: "/health", base: "mcp-tool" });
     // The edge function no install ships is no longer what decides the pill.
     expect(invoke).not.toHaveBeenCalledWith("check-mcp-health", expect.anything());
   });

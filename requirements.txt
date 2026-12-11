@@ -1,9 +1,42 @@
 # Core Agent Framework Dependencies
-langchain>=0.3.27,<0.4
-langchain-groq>=0.3.8,<0.4
-langgraph>=0.6.7,<0.7
-langgraph-cli>=0.4.2,<0.5 ; python_version < "3.11"
-langgraph-cli[inmem]>=0.4.2,<0.5 ; python_version >= "3.11"
+#
+# The 1.x lines. Every langchain/langgraph advisory against the 0.x pins is fixed
+# only on 1.x: langchain 1.3.9 and langchain-anthropic 1.4.6 (GHSA-gr75-jv2w-4656,
+# file-search path traversal), langchain-core 1.2.22 (GHSA-qh6h-p6c9-ff54 legacy
+# load_prompt traversal; GHSA-2g6r-c272-w58r image_url SSRF), langgraph 1.0.10
+# (GHSA-g48c-2wqr-h844, unsafe msgpack in checkpoint loading). Moving also lets
+# the resolver past langgraph-api 0.5.x, which is what held cryptography at 44
+# (see the cryptography note below). langgraph-cli stays on 0.4: there is no 0.5
+# line, and 0.4.44 is the first release whose [inmem] extra admits every
+# langgraph-api <1.0, so the sdk floor below picks the fixed server. The graph
+# code needed no change: StateGraph, MemorySaver, the message classes and the
+# provider clients are unchanged (LangChain's own migration guide,
+# docs.langchain.com/oss/python/migrate/langchain-v1 and .../migrate/langgraph-v1,
+# lists only create_react_agent and the langchain-classic moves as breaking, and
+# nothing here used them). What did change underneath is the openai SDK (3.x,
+# pulled by langchain-openai 1.x): it sends through httpx2 rather than httpx, and
+# langchain-openai re-raises its errors as subclasses -- app/core/model_tiers.py
+# matches transport errors through the class hierarchy for that reason.
+langchain>=1.3.9,<2
+langchain-groq>=1.0,<2
+langgraph>=1.0.10,<2
+langgraph-cli>=0.4.44,<0.5 ; python_version < "3.11"
+langgraph-cli[inmem]>=0.4.44,<0.5 ; python_version >= "3.11"
+# Transitive, floored here because a floor on the parent alone does not reach
+# them and each carries a fixed advisory: langgraph-api 0.15.0 (GHSA-2c9q-c2q9-qgqv
+# relative webhook SSRF and GHSA-jfj5-wrj9-63x4 assistant authorization at
+# 0.10.0; GHSA-4hm6-w6qq-w73v custom-auth Store scoping at 0.15.0), and it is
+# the release line that requires cryptography>=50; langgraph-checkpoint 4.1.1
+# (GHSA-mhr3-j7m5-c7c9 BaseCache deserialization at 4.0.0, GHSA-fjqc-hq36-qh5p
+# JSON deserialization at 4.1.1); langgraph-sdk 0.4.4 (GHSA-w39p-vh2g-g8g5 URL
+# path construction at 0.3.15, GHSA-fvww-7h3r-vfhp auth actions= at 0.4.4);
+# langchain-text-splitters 1.1.2 (GHSA-fv5p-p927-qmxr split_text_from_url SSRF).
+# langgraph-api <0.18 because 0.18 requires mcp>=2.3, and the MCP server below
+# is written against mcp 1.x.
+langgraph-api>=0.15.0,<0.18 ; python_version >= "3.11"
+langgraph-checkpoint>=4.1.1
+langgraph-sdk>=0.4.4
+langchain-text-splitters>=1.1.2
 
 # Data Processing and Analysis
 pandas>=2.0.0,<3
@@ -42,7 +75,7 @@ python-multipart~=0.0.20
 httpx>=0.27
 pydantic>=2.7
 starlette>=0.37
-langchain-core>=0.3.79,<0.4
+langchain-core>=1.2.22,<2
 redis>=5.0.4
 cachetools>=7.2.8
 
@@ -63,7 +96,11 @@ deltalake>=0.17.2        # used by Delta connector (DeltaTable)
 pyiceberg>=0.5.1         # used by Iceberg connector
 
 # --- UI / app ---
-pyarrow==16.1.0
+# 23.0.1 is the first release past GHSA-rgxp-2hwp-jwgg (use-after-free reading
+# a pre-buffered IPC file); ray 2.56 needs >=17 and mlflow 3.17 caps at <26, so
+# Dependabot's 26.0.0 does not resolve here. Not the cause of requires-python
+# <3.13 any more (23.0.1 ships cp313 wheels); that cap is now the CI matrix.
+pyarrow==23.0.1
 kaggle
 
 
@@ -79,6 +116,13 @@ pytest-cov>=4.1.0
 tabulate>=0.9.0
 
 # Model Training Agent (MTA) Dependencies
+# GPU or not (Linux): PyPI's Linux torch wheel brings NVIDIA's CUDA libraries,
+# and so does xgboost, and a requirements file cannot see whether the machine has
+# a GPU. So a plain `pip install -r requirements.txt` on Linux installs the CUDA
+# builds. For a CPU-only install use ./scripts/install.sh (it looks for a GPU),
+# or the commands in docs/INSTALL.md, "Linux without a GPU". The container
+# images are CPU-only unless built with --build-arg ACCELERATOR=gpu.
+#
 # torch is pinned by floor, not by equality. `torch==2.11.0` made a plain
 # install impossible on macOS x86_64, where PyTorch's last wheel is 2.2.2:
 #   ERROR: Could not find a version that satisfies the requirement torch==2.11.0
@@ -86,7 +130,12 @@ tabulate>=0.9.0
 torch>=2.0.0
 torchvision>=0.15.0
 scikit-learn>=1.3.0
-mlflow==3.14.0
+# 3.17.2 closes the 3.14.0 advisories that have a fix: GHSA-7gwp-5pfp-969j and
+# GHSA-26p8-2jq9-3vq9 (critical, SSRF and RCE on an unauthenticated server),
+# GHSA-m65p-9j7q-6w33, GHSA-gqvg-gmmx-x4hm and GHSA-wqmh-qccw-pqwf (high). The
+# AI Gateway SSRF (GHSA-h7x2-h6g9-p789) has no fixed release; we do not run the
+# gateway.
+mlflow==3.17.2
 # ray[ml] is not a real extra. pip warns "ray 2.49.2 does not provide the extra
 # 'ml'" and installs base Ray without any of the ML dependencies -- so Ray Data,
 # Train and Serve were never actually pulled in. It went unnoticed because the
@@ -96,19 +145,43 @@ mlflow==3.14.0
 # air covers data + train + tune; serve covers the inference path. Together they
 # are what app/ and avaloka/ actually import: ray.data, ray.train.torch,
 # ray.job_submission, ray.util.
-ray[air,serve]==2.49.2
+#
+# 2.56.0 is the smallest release past every fixable 2.49.2 advisory: the DNS
+# rebinding RCE through the dashboard (GHSA-q279-jhrf-cc6v, 2.52.0), the Parquet
+# extension-type RCE (GHSA-mw35-8rx3-xf9r, 2.55.0), the webdataset pickle RCE
+# (GHSA-hhrp-gw25-jr43, 2.56.0) and the unauthenticated dashboard DELETE
+# (GHSA-q5fh-2hc8-f6rq, 2.54.0). The cluster image, both CRs and the training
+# and data-transfer images carry the same version; tests/k8s guards that.
+# Intel Macs: PyPI's last Ray with an x86_64 macOS wheel is 2.49.2, which has
+# three critical advisories, and cryptography 50 publishes no such wheel either.
+# conda-forge builds both, so there they come from the conda environment in
+# scripts/environment-intel-mac.yml (conda-forge skipped Ray 2.56.0, hence
+# 2.57.0). pip finds them already installed. Every other platform, Intel Linux
+# servers included, takes the first line.
+ray[air,serve]==2.56.0 ; sys_platform != "darwin" or platform_machine != "x86_64"
+ray[air,serve]==2.57.0 ; sys_platform == "darwin" and platform_machine == "x86_64"
 getdaft>=0.5.0,<0.6
 onnx>=1.15.0
 onnxruntime>=1.16.0
 onnxscript
 
 # Advanced ML Libraries
+# On Linux with no NVIDIA GPU, scripts/install.sh and the container images
+# install xgboost-cpu from this same line (PyPI's Linux xgboost depends on
+# NVIDIA's collective library). Keep it starting with `xgboost`.
 xgboost>=2.0.0
 lightgbm>=4.0.0
 
 # MLOps and Experiment Management
 hydra-core>=1.3.0
-dvc>=3.0.0
+# dvc is not a dependency: nothing in app/, avaloka/ or the images imports or
+# runs it, and it was the only parent of pygit2, grandalf, asyncssh, dulwich and
+# diskcache (tests/test_no_dvc_requirement.py).
+# The 21.14.x line carries twelve advisories fixed at 21.14.10
+# (GHSA-4f8h-vr72-p32c last; activation-script and seeding issues). The fixed
+# releases need packaging>=26.3, which langchain-core<0.4 refused -- another
+# reason the 1.x move above was the unblocker.
+virtualenv>=21.14.10
 kedro>=0.19.0
 
 # Database and Cloud Storage
@@ -130,11 +203,27 @@ celery-redbeat==2.4.2
 azure-storage-blob
 supabase>=2.0.0
 
-cryptography>=42.0.0
+# 50.0.0 is the first release past every 44.x advisory: the bundled OpenSSL
+# (GHSA-537c-gmf6-5ccf, 48.0.1), the X.509 name-constraint and wildcard checks
+# (GHSA-m959-cc7f-wv43, GHSA-m2h6-j472-rp4c), the duplicate-intermediate path
+# blow-up (GHSA-jwv3-5hgf-82ww, 49.0.0), the missing subgroup check
+# (GHSA-r6ph-v2qm-q3c2) and the PKCS#7 Bleichenbacher oracle
+# (GHSA-g6cj-pr64-35w5, 50.0.0). What held it at 44.0.3 was langgraph-api:
+# langgraph 0.6 caps langgraph-sdk <0.3, which admits only langgraph-api 0.5.x,
+# and that line caps cryptography <45. The 1.x langgraph above lifts the sdk cap,
+# the resolver reaches langgraph-api 0.15+, and those releases themselves
+# require cryptography>=50.
+cryptography>=50.0.0
 
 
 # GCS streaming (register-existing-storage fast path)
-gcsfs==2025.9.0
+# fsspec 2026.6.0 closes GHSA-27vj-qcqg-25rc (template injection in
+# ReferenceFileSystem); s3fs pins fsspec to its own release, so s3fs and gcsfs
+# move to the first releases on the fixed line and no further. s3fs 2026.6.0
+# still admits aiobotocore 2.26.0, so the boto3/botocore/aiobotocore trio above
+# stays where it is (Dependabot's boto3 1.44.x is outside every released
+# aiobotocore's window).
+gcsfs==2026.6.0
 
 #data transfer
 sentence_transformers>=3.2.1
@@ -144,6 +233,10 @@ connectorx
 markdownify
 chromadb
 beautifulsoup4
+# beautifulsoup4 only floors soupsieve, so the resolver has to be told: 4.0.0
+# closes the three ReDoS advisories against 2.10 (GHSA-mmhr-3c5m-f64f needs 4.0).
+# Its wheels require 3.11.5+, hence the marker rather than a bare floor.
+soupsieve>=4.0.0; python_full_version >= "3.11.5"
 # No upper cap. SQLAlchemy 2.1 changed which DBAPI a bare postgresql:// URL
 # selects -- psycopg2 on 2.0.x, psycopg (v3) on 2.1.x. psycopg is installed
 # below so the new default resolves instead of pinning away from it.
@@ -152,12 +245,17 @@ sqlalchemy>=2.0
 PyJWT>=2.8.0
 
 #data transfer agent
-langchain_anthropic>=0.3.21,<0.4
-# urllib3 / charset-normalizer must be compatible with requests
-urllib3>=1.21.1,<2.0
+# 1.4.6 closes GHSA-gr75-jv2w-4656 (file-search path traversal), which the
+# advisory lists against this package as well as langchain.
+langchain_anthropic>=1.4.6,<2
+# urllib3 1.26 carries seven open advisories, all fixed on the 2.x line only
+# (2.8.0 closes the last two: GHSA-8988-9cw3-xx77, GHSA-vxq7-64xx-v4gw). The
+# old <2.0 cap predated requests' 2.x support; botocore, kubernetes and dulwich
+# all accept 2.x, and dulwich 1.2.9+ requires it.
+urllib3>=2.8.0
 charset-normalizer>=3.5.2   # MIT; replaces chardet (LGPL, ASF Category X)
 psutil>=5.9.0              # for memory stats in test scripts
-s3fs==2025.9.0
+s3fs==2026.6.0
 
 
 # WBS 0.6 — Integration test dependencies
@@ -165,13 +263,10 @@ pytest>=7.4.0
 pytest-asyncio>=0.23.0
 pytest-mock>=3.12.0
 
-# Vector DB
-pymilvus>=2.3.0
 # OpenRouter backup provider (app/core/model_fallback.py) speaks the OpenAI
-# wire protocol, so ChatOpenAI is the whole integration. Capped below 1.0:
-# langchain-openai 1.x pulls langchain-core 1.x, which langchain 0.3.28 and
-# langchain-groq 0.3.8 both refuse.
-langchain-openai>=0.3,<1.0
+# wire protocol, so ChatOpenAI is the whole integration. 1.1.14 closes the
+# image token-counting SSRF (GHSA-r7w7-9xr2-qq2r); the 0.3 line has no fix.
+langchain-openai>=1.1.14,<2
 
 # Custom inference stack: provider-agnostic agent LLMs (app/core/inference.py).
 # langchain-openai powers the OpenAI-spec providers: local (in-cluster vLLM/

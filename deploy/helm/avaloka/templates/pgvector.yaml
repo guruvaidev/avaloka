@@ -1,0 +1,112 @@
+{{- if include "avaloka.pgvectorDeployed" . }}
+{{- $pg := .Values.memory.pgvector }}
+# Postgres with the pgvector extension, for Layer 4 episodic memory ONLY.
+#
+# Rendered only with memory.l4Backend=pgvector (and no memory.pgvector.externalUrl).
+# It is deliberately NOT the main postgres: that one runs postgres:16-alpine, and a
+# data directory initialised by it must never be started under this Debian image
+# (musl vs glibc collation: text indexes come back corrupt, silently). This
+# database starts empty and holds one table, so there is nothing to migrate.
+#
+# Same shape as postgres.yaml: a StatefulSet with a volumeClaimTemplate, replicas 1
+# (Postgres is single-writer), a ClusterIP Service and a headless one.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "avaloka.fullname" . }}-pgvector
+  labels:
+    {{- include "avaloka.labels" . | nindent 4 }}
+    app.kubernetes.io/component: pgvector
+spec:
+  replicas: 1
+  serviceName: {{ include "avaloka.fullname" . }}-pgvector-hl
+  selector:
+    matchLabels:
+      {{- include "avaloka.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: pgvector
+  template:
+    metadata:
+      labels:
+        {{- include "avaloka.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: pgvector
+    spec:
+      containers:
+        - name: pgvector
+          image: {{ $pg.image | quote }}
+          imagePullPolicy: {{ $pg.pullPolicy }}
+          env:
+            - name: POSTGRES_USER
+              value: {{ $pg.user | quote }}
+            - name: POSTGRES_PASSWORD
+              value: {{ $pg.password | quote }}
+            - name: POSTGRES_DB
+              value: {{ $pg.database | quote }}
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - name: postgres
+              containerPort: {{ $pg.port }}
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", {{ $pg.user | quote }}, "-d", {{ $pg.database | quote }}]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          resources:
+            {{- toYaml $pg.resources | nindent 12 }}
+{{- if not ($pg.persistence).enabled }}
+      volumes:
+        - name: data
+          emptyDir: {}
+{{- end }}
+{{- if ($pg.persistence).enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - {{ include "avaloka.accessMode" (dict "ctx" . "component" $pg) }}
+        resources:
+          requests:
+            storage: {{ $pg.persistence.size | quote }}
+        {{- include "avaloka.storageClass" (dict "ctx" . "component" $pg) | nindent 8 }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "avaloka.fullname" . }}-pgvector
+  labels:
+    {{- include "avaloka.labels" . | nindent 4 }}
+    app.kubernetes.io/component: pgvector
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "avaloka.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: pgvector
+  ports:
+    - name: postgres
+      port: {{ $pg.port }}
+      targetPort: postgres
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "avaloka.fullname" . }}-pgvector-hl
+  labels:
+    {{- include "avaloka.labels" . | nindent 4 }}
+    app.kubernetes.io/component: pgvector
+spec:
+  clusterIP: None
+  selector:
+    {{- include "avaloka.selectorLabels" . | nindent 4 }}
+    app.kubernetes.io/component: pgvector
+  ports:
+    - name: postgres
+      port: {{ $pg.port }}
+      targetPort: postgres
+      protocol: TCP
+{{- end }}

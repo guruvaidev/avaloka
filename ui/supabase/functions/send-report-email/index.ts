@@ -790,19 +790,25 @@ Deno.serve(async (req) => {
         durationMs: Date.now() - smtpStartedAt,
       });
     } catch (e) {
-      const raw = e instanceof Error ? (e.stack || e.message) : String(e);
-      const detail = {
-        error: `Email provider error: ${e instanceof Error ? e.message : String(e)}`,
+      // The caller sees the stage and the SMTP server's reply (the error
+      // message); the host, user and stack trace stay in the function log.
+      const reply = e instanceof Error ? e.message : "SMTP delivery failed";
+      console.error("send-report-email smtp failure", JSON.stringify({
+        error: reply,
         stage: "smtp-send",
         smtp_host: Deno.env.get("SMTP_HOST") ?? "",
         smtp_port: Deno.env.get("SMTP_PORT") ?? "587",
         smtp_user: Deno.env.get("SMTP_USERNAME") ?? "",
         from: Deno.env.get("EMAIL_FROM") || (Deno.env.get("SMTP_USERNAME") ?? ""),
         recipients,
-        server_reply: raw.slice(0, 2000),
-      };
-      console.error("send-report-email smtp failure", JSON.stringify(detail));
-      return json(detail, 502);
+        stack: e instanceof Error ? e.stack ?? "" : String(e),
+      }));
+      return json({
+        error: `Email provider error: ${reply}`,
+        stage: "smtp-send",
+        recipients,
+        server_reply: reply.slice(0, 2000),
+      }, 502);
     }
 
 

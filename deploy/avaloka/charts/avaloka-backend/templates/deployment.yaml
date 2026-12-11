@@ -72,12 +72,6 @@ spec:
                 secretKeyRef:
                   name: {{ include "avaloka-backend.fullname" . }}-langgraph-token
                   key: LANGGRAPH_SERVICE_TOKEN
-            # `langgraph dev` otherwise reports each start to LangChain's
-            # analytics and asks PyPI for a newer version.
-            - name: LANGGRAPH_CLI_NO_ANALYTICS
-              value: "1"
-            - name: LANGGRAPH_NO_VERSION_CHECK
-              value: "true"
           {{- with .Values.resources.langgraph }}
           resources:
             {{- toYaml . | nindent 12 }}

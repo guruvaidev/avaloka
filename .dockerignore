@@ -41,7 +41,7 @@ docs/
 *.pth
 planner_graphs/
 
-# Runtime data written by docker-compose (Milvus/etcd/MinIO) - root-owned, never build input
+# Runtime data written by docker-compose (object-store data) - root-owned, never build input
 volumes/
 
 ui/

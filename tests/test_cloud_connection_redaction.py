@@ -43,13 +43,41 @@ def test_large_blobs_fully_masked():
     assert safe["connection_string"] == "***masked***"
 
 
-def test_short_key_partially_masked_for_debugging():
-    safe = cc.redact_connection({"access_key": "AKIA1234567890XYZ"})
-    masked = safe["access_key"]
-    assert masked != "AKIA1234567890XYZ"
-    assert masked.startswith("AKIA")
-    assert masked.endswith("0XYZ")
-    assert "..." in masked
+AWS_SECRET_KEY = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"  # 40 chars, like a real one
+assert len(AWS_SECRET_KEY) == 40
+
+
+@pytest.mark.parametrize(
+    "field, value",
+    [
+        ("access_key", "AKIA1234567890XYZ"),
+        ("secret_key", AWS_SECRET_KEY),
+        ("session_token", "tok-abcdefgh"),
+        ("account_key", "Zm9vYmFyYmF6c2VjcmV0a2V5bWF0ZXJpYWw="),
+    ],
+)
+def test_no_characters_of_a_credential_survive_masking(field, value):
+    # The mask used to keep the first and last four characters "for debugging".
+    # An AWS secret access key is exactly 40 characters, so eight of them
+    # reached the log on every connection lookup and bucket listing.
+    masked = cc.redact_connection({field: value})[field]
+    assert masked != value
+    assert value[:4] not in masked
+    assert value[-4:] not in masked
+    assert masked == "***masked***"
+
+
+def test_non_string_credentials_are_masked_too():
+    # A service-account key that Supabase already parsed to a dict is still
+    # the key; it must not pass through because it is not a str.
+    sa = {"type": "service_account", "private_key": "-----BEGIN PRIVATE KEY-----\nMIIE"}
+    safe = cc.redact_connection({"service_account_json": sa, "scopes": ["a", "b"]})
+    assert safe["service_account_json"] == "***masked***"
+    assert safe["scopes"] == ["a", "b"]
+
+
+def test_empty_credential_stays_empty():
+    assert cc.redact_connection({"secret_key": "", "sas": None}) == {"secret_key": "", "sas": None}
 
 
 def test_non_secret_fields_untouched():
@@ -132,6 +160,7 @@ async def test_get_cloud_connection_does_not_log_plaintext_secrets(monkeypatch, 
         "service_account_json": GCP_SA_KEY,
         "connection_string": AZURE_CONN_STR,
         "account_key": "Zm9vYmFyc2VjcmV0a2V5",
+        "secret_key": AWS_SECRET_KEY,
     }
     _install_fake_supabase(monkeypatch, dict(row))
     monkeypatch.setattr(cc, "SUPABASE_URL", "https://example.supabase.co", raising=False)
@@ -149,4 +178,6 @@ async def test_get_cloud_connection_does_not_log_plaintext_secrets(monkeypatch, 
     assert "MIIEvQIBADANBgkqhkiG9w0" not in logged
     assert "AccountKey=abc123def456" not in logged
     assert "Zm9vYmFyc2VjcmV0a2V5" not in logged
+    assert AWS_SECRET_KEY[:4] not in logged
+    assert AWS_SECRET_KEY[-4:] not in logged
     assert "***masked***" in logged

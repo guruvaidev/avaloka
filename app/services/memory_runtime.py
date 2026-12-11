@@ -112,18 +112,16 @@ def validate_memory_runtime_config() -> Dict[str, str]:
     if not _module_available("psycopg2") and not _module_available("psycopg"):
         issues.append("psycopg2-binary or psycopg is required for PostgreSQL access.")
 
-    milvus_host = os.environ.get("MILVUS_HOST", "").strip()
-    milvus_port = os.environ.get("MILVUS_PORT", "").strip()
-    milvus_collection = os.environ.get("MILVUS_COLLECTION", "").strip()
-    if not milvus_host:
-        issues.append("MILVUS_HOST is required for Layer 4 time-series memory.")
-    if not milvus_port:
-        issues.append("MILVUS_PORT is required for Layer 4 time-series memory.")
-    if not milvus_collection:
-        issues.append("MILVUS_COLLECTION is required for Layer 4 time-series memory.")
+    # Layer 4 is optional: "none" (the default) is a valid configured state and
+    # asks for nothing. Only a name that no backend registered is an error.
+    from app.services.db.episodic_backend import DEFAULT_BACKEND, registered_backends  # noqa: PLC0415
 
-    if not _module_available("pymilvus"):
-        issues.append("pymilvus package is required for Layer 4 time-series memory.")
+    l4_backend = (os.environ.get("MEMORY_L4_BACKEND") or DEFAULT_BACKEND).strip().lower()
+    if l4_backend not in registered_backends():
+        issues.append(
+            f"MEMORY_L4_BACKEND={l4_backend!r} is not a registered Layer 4 backend "
+            f"(available: {', '.join(registered_backends())})."
+        )
 
     # Same selection embed_text() makes: local unless the operator opted in to
     # OpenAI with EMBEDDING_PROVIDER=openai AND EMBEDDING_OPENAI_API_KEY. The

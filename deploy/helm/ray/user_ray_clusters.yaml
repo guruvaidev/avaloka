@@ -3,7 +3,7 @@
 # 1. The namespace the clusters live in.
 # 2. The right for the backend and Celery to manage RayClusters and their
 #    NetworkPolicies there -- and nowhere else (no cluster-wide rights).
-# 3. Network isolation (PR #733 review): Ray's dashboard port runs any job it
+# 3. Network isolation (found in review): Ray's dashboard port runs any job it
 #    is sent, so nothing may reach a user's cluster except
 #      - the platform: backend, Celery, the /ray proxy, the KubeRay operator
 #        (dashboard port 8265 on head pods only), and
@@ -107,7 +107,7 @@ spec:
               kubernetes.io/metadata.name: default
           podSelector:
             matchLabels:
-              app: ray-dashboard-proxy           # /ray proxy (#734)
+              app: ray-dashboard-proxy           # /ray proxy
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: default

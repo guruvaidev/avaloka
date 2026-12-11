@@ -58,13 +58,13 @@ def _is_sensitive_field(name: str) -> bool:
 
 
 def _mask_secret_value(v: Any) -> Any:
-    if not isinstance(v, str) or not v:
+    # A placeholder, never any characters of the credential. The partial mask
+    # this replaced (first and last four characters, "for debugging") missed
+    # that an AWS secret access key is exactly 40 characters, so eight of them
+    # reached the log on every connection lookup. Non-string values are masked
+    # too: a service-account key already parsed to a dict is still the key.
+    if not v:
         return v
-    # Structured blobs (SA JSON, connection strings, PEM keys) reveal nothing.
-    if "\n" in v or len(v) > 40:
-        return "***masked***"
-    if len(v) > 10:
-        return v[:4] + "..." + v[-4:]
     return "***masked***"
 
 

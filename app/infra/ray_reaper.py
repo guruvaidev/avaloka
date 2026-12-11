@@ -124,7 +124,17 @@ class K8s:
         if namespace:
             out = self.custom.list_namespaced_custom_object("ray.io", "v1", namespace, plural)
         else:
-            out = self.custom.list_cluster_custom_object("ray.io", "v1", plural)
+            try:
+                out = self.custom.list_cluster_custom_object("ray.io", "v1", plural)
+            except Exception as exc:  # noqa: BLE001
+                # The chart grants the worker a namespaced Role, not a ClusterRole, so the
+                # cluster-wide list is refused (403). Reap what the release namespace holds
+                # rather than failing the whole run every hour.
+                if getattr(exc, "status", None) != 403:
+                    raise
+                logger.warning("[reaper] cluster-wide list of %s refused (403); limiting to namespace %s",
+                               plural, RAY_NAMESPACE)
+                out = self.custom.list_namespaced_custom_object("ray.io", "v1", RAY_NAMESPACE, plural)
         return list(out.get("items", []))
 
     def delete_ray(self, plural: str, namespace: str, name: str) -> None:
@@ -134,9 +144,16 @@ class K8s:
         self.custom.patch_namespaced_custom_object("ray.io", "v1", namespace, plural, name, body)
 
     def list_namespaces(self) -> List[Dict[str, Any]]:
+        try:
+            items = self.core.list_namespace().items
+        except Exception as exc:  # noqa: BLE001 - namespaced Role: no cluster-wide list (403)
+            if getattr(exc, "status", None) != 403:
+                raise
+            logger.warning("[reaper] namespace list refused (403); skipping legacy-namespace cleanup")
+            return []
         return [{"metadata": {"name": ns.metadata.name, "labels": ns.metadata.labels or {},
                               "creationTimestamp": ns.metadata.creation_timestamp}}
-                for ns in self.core.list_namespace().items]
+                for ns in items]
 
     def delete_namespace(self, name: str) -> None:
         self.core.delete_namespace(name)
@@ -167,7 +184,10 @@ def rayjob_is_active(item: Dict[str, Any]) -> bool:
 def looks_orphan(meta: Dict[str, Any]) -> bool:
     name = str(meta.get("name") or "")
     labels = meta.get("labels") or {}
-    return bool(ORPHAN_NAME_RE.match(name)) or labels.get(PART_OF) == "avaloka"
+    # The legacy path names the CLUSTER after the GKE cluster ("ray-gke-trainer") and puts the
+    # job's identity in the NAMESPACE (ray-trainer-<id>), so the namespace has to count too.
+    in_legacy_ns = bool(ORPHAN_NAME_RE.match(str(meta.get("namespace") or "")))
+    return bool(ORPHAN_NAME_RE.match(name)) or in_legacy_ns or labels.get(PART_OF) == "avaloka"
 
 
 def older_than(meta: Dict[str, Any], hours: float, *, now: Optional[datetime] = None) -> bool:

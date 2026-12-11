@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getRuntimeEnv } from "@/lib/runtime-env";
+import { getPublicRuntimeEnv, publicEnvScript } from "@/lib/runtime-env";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   Outlet,
@@ -83,7 +83,7 @@ function ErrorComponent({ error: thrown, reset }: { error: unknown; reset: () =>
   );
 }
 
-const getPublicEnv = createServerFn({ method: "GET" }).handler(() => getRuntimeEnv());
+const getPublicEnv = createServerFn({ method: "GET" }).handler(() => getPublicRuntimeEnv());
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   loader: () => getPublicEnv(),
@@ -123,11 +123,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   const env = Route.useLoaderData();
-  const serialized = JSON.stringify(env).replace(/</g, "\\u003c");
   return (
     <html lang="en">
       <head>
-        <script dangerouslySetInnerHTML={{ __html: `window.__ENV__=${serialized}` }} />
+        <script dangerouslySetInnerHTML={{ __html: publicEnvScript(env) }} />
         <HeadContent />
       </head>
       <body>

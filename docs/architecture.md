@@ -249,7 +249,7 @@ interchangeable caches; each answers a different question.
 | **L1** | Redis | Session/thread working state | Session |
 | **L2** | Chroma | Usage context (`layer2_usage_context`) | Persistent (PVC) |
 | **L3** | Postgres | Structured session records | Persistent |
-| **L4** | Milvus | Episodic memory, retrieved by vector similarity | Persistent |
+| **L4** | Pluggable (`MEMORY_L4_BACKEND`, default `none`) | Episodic memory, retrieved by vector similarity | Backend-defined |
 
 `memory_injection_node` is the **entry point of the agent graph** — every turn
 passes through it before the conversational agent sees the message. It returns
@@ -259,18 +259,12 @@ which is indistinguishable from "memory could not answer". Only `True`/`False`
 are honest states, and the distinction is guarded by
 `tests/test_memory_plane.py`.
 
-**L4 depends on object storage.** Milvus stores its segments in S3-compatible
-object storage, and the chart points it at the MinIO it deploys
-(`deploy/helm/avaloka/templates/milvus.yaml:148-172`). That makes MinIO a
-dependency of the memory plane and not only of uploads — and it is the most
-fragile dependency in the stack, because the images have moved registries.
-`values.yaml:194-216` pins `quay.io/minio/minio` and `quay.io/minio/mc` with a
-comment recording that Docker Hub stopped serving them anonymously; the `mc`
-image matters as much as the server, because it runs the bucket-creation hook.
-If the MinIO pod cannot pull, uploads return HTTP 500 and L4 has nowhere to
-write. **Confirm the pinned images pull in your own environment before relying
-on them** — replacing MinIO is proposed on `origin/feat/seaweedfs-object-storage`
-and that branch is **not merged** into `develop-1.6`.
+**L4 is a plug-in, and off by default.** The memory plane talks to the
+`EpisodicBackend` interface (`app/services/db/episodic_backend.py`); the only
+backend built in is `none`, selected by `MEMORY_L4_BACKEND` (chart:
+`memory.l4Backend`). With it, episodic recall returns nothing, a live analysis
+comes back with `memory_hints: None`, and a delete has nothing to delete there.
+Milvus, which was the earlier L4 store, was removed.
 
 **Embedding is local.** Queries are embedded with sentence-transformers
 (`all-MiniLM-L6-v2`), and the model is **baked into the API image at build time**
@@ -543,16 +537,16 @@ function returns.
 Previously the code existed and nothing ran it. Four faults were stacked behind
 a single symptom — `memory_hints: None` — and each hid the next:
 
-1. Milvus was never deployed; the chart expected one to exist elsewhere.
+1. The Layer 4 vector store was never deployed; the chart expected one to exist
+   elsewhere (Milvus then; Layer 4 is now a pluggable backend, off by default).
 2. Chroma had **no persistent volume**, so every pod restart erased tier L2.
-3. The Milvus MinIO credentials referenced key names the secret does not use,
-   with `optional: true`, so they were silently unset and Milvus fell back to
-   default credentials.
+3. The Layer 4 store's object-store credentials referenced key names the secret
+   does not use, with `optional: true`, so they were silently unset and it fell
+   back to default credentials.
 4. `MEMORY_CIRCUIT_BREAKER_TIMEOUT` was **3.0 s** against a 4–6 s retrieval, so
    the breaker aborted every call.
 
-The chart now deploys Milvus with etcd (reusing the deployed MinIO), gives
-Chroma a PVC, and ships a breaker above the real retrieval time.
+The chart gives Chroma a PVC and ships a breaker above the real retrieval time.
 
 ### Offline operation is a first-class mode
 
@@ -747,8 +741,7 @@ graph TD
         L1["L1 Redis — session state"]
         L2["L2 Chroma — usage context"]
         L3["L3 Postgres — session records"]
-        L4["L4 Milvus — episodic"]
-        MO["MinIO (S3) — Milvus segments"]
+        L4["L4 pluggable — episodic (off by default)"]
     end
 
     A --> B
@@ -761,7 +754,6 @@ graph TD
     MP --> L2
     MP --> L3
     MP --> L4
-    L4 --> MO
     CA --> D
     C --> D
     C --> E
@@ -812,9 +804,9 @@ Model choice is configuration, not code:
 
 The local tier is profile-aware: a cluster GPU serves `google/gemma-4-31b-it`
 (`AVALOKA_LOCAL_MODEL_CLUSTER`, `model_fallback.py:463`); a laptop gets
-the default local model, `qwen3:4b-instruct-2507-q4_K_M`
+the default local model, `granite4:3b`
 (`AVALOKA_LOCAL_MODEL_LAPTOP`, from `inference.DEFAULT_LOCAL_MODEL`; Apache-2.0,
-and what `deploy/inference/ollama-cpu.yaml` serves) — chosen
+2.1 GB; the quality option, `gpt-oss:20b`, is 13 GB) — chosen
 deliberately and stated in the logs, because a laptop serving 27B+ turns a
 fallback into a hang. Detection uses `KUBERNETES_SERVICE_HOST` (kubelet-injected,
 line 482); `AVALOKA_DEPLOYMENT_PROFILE` overrides. The ids a given vLLM or

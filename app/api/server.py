@@ -179,6 +179,7 @@ from app.agents.sampling_agent import sample_data_from_source, DEFAULT_SAMPLE_MA
 from app.agents.sampling_agent_daft import sample_with_profiling
 from file_handler.excel_connector import describe_sheet_choice, export_workbook_sheets_to_csv
 from app.agents.sampling_async import sample_quick
+from avaloka.io.loader import UnusableDataset, refuse_binary_bytes, refuse_binary_text
 from app.agents.profiling_agent import profile_full
 from app.agents.sampling_persistence import persist_full_profile, load_portfolio, load_profile, upsert_profile
 from app.agents.execution_agent import execution_agent_node_local, execution_agent_node_ray
@@ -422,12 +423,15 @@ def _read_version() -> str:
     env = (os.getenv("APP_VERSION") or "").strip()
     if env:
         return env
-    # The OSS distribution ships its own line: this is the first public
-    # release, so it is 1.0.x there while the internal branch stays on the 1.6
-    # line. AVALOKA_EDITION is already how the build tells the two apart.
+    # The open-source distribution numbers its own line (1.0.x, set in the
+    # published tree's VERSION file), and AVALOKA_OSS_VERSION lets a build
+    # stamp that line explicitly. It used to default to a literal 1.0.0 here,
+    # which answered 1.0.0 after the public tree moved on; with it unset the
+    # VERSION file below is the answer in every edition.
     if (os.getenv("AVALOKA_EDITION") or "").strip().lower() in ("oss", "community"):
-        oss = (os.getenv("AVALOKA_OSS_VERSION") or "1.0.0").strip()
-        return oss
+        oss = (os.getenv("AVALOKA_OSS_VERSION") or "").strip()
+        if oss:
+            return oss
     for candidate in (
         os.path.join(os.path.dirname(__file__), "..", "..", "VERSION"),
         "/app/VERSION",
@@ -1839,6 +1843,54 @@ async def _read_upload_to_path_with_limit(
     return written
 
 
+def _refuse_binary_object(fs, path: str, ext: str, name: str) -> None:
+    """The binary check on an object before it is read as text: its first
+    64 KiB, and its end where the store can seek there."""
+    with fs.open(path, "rb") as handle:
+        head = handle.read(64 * 1024)
+    tail, size = b"", 0
+    try:
+        size = int(fs.info(path).get("size") or 0)
+        with fs.open(path, "rb") as handle:
+            handle.seek(max(0, size - 8))
+            tail = handle.read(8)
+    except Exception:  # noqa: BLE001 - the head alone still decides most cases
+        logger.debug("could not read the end of %s", path, exc_info=True)
+    refuse_binary_bytes(head, name, ext, tail=tail, size=size)
+
+
+async def _refuse_binary_download(path: Path, ext: str, name: str, work_dir: Path) -> None:
+    """422 for a registered csv/tsv that holds binary content; nothing is kept."""
+    if ext not in ("csv", "tsv"):
+        return
+    try:
+        await asyncio.to_thread(refuse_binary_text, path, ext, name)
+    except UnusableDataset as exc:
+        _safe_rmtree(work_dir)
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
+
+
+def _sampler_call(sampler, **kwargs):
+    """Run a sampler, turning a native reader panic into a 422.
+
+    pyo3's PanicException (Daft's reader) derives from BaseException, so it
+    passed every ``except Exception`` and left the request's files behind. It
+    has no importable home, hence the match by name; anything else, including
+    KeyboardInterrupt and SystemExit, is re-raised untouched.
+    """
+    try:
+        return sampler(**kwargs)
+    except BaseException as exc:
+        if type(exc).__name__ != "PanicException":
+            raise
+        logger.error("the file reader panicked: %s", type(exc).__name__)
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "The file could not be read: its contents are not what its name says. "
+            "Re-export it and try again.",
+        ) from None
+
+
 from contextlib import contextmanager
 
 
@@ -2147,6 +2199,14 @@ async def upload_csv(
             except Exception:
                 pass
 
+            if ext in ("csv", "tsv"):
+                # Compressed or binary bytes under a text name parsed to
+                # mojibake, or panicked the sampler, depending on the bytes.
+                try:
+                    await asyncio.to_thread(refuse_binary_text, tmp_upload, ext, filename)
+                except UnusableDataset as exc:
+                    raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
+
             if ext in ("xls", "xlsx"):
                 try:
                     exports, sheet_notes = await asyncio.to_thread(
@@ -2315,7 +2375,8 @@ async def upload_csv(
             try:
                 with _stage("sample", dsid):
                     agent_res = await asyncio.to_thread(
-                        sample_with_profiling,
+                        _sampler_call,
+                        sampler=sample_with_profiling,
                         path=str(input_copy),
                         source_type=ext,
                         sample_size=DEFAULT_SAMPLE_MAX_ROWS,
@@ -2332,6 +2393,8 @@ async def upload_csv(
                     used_agent = True
                 else:
                     logger.warning("[upload] sample_with_profiling error: %s", (agent_res or {}).get("error"))
+            except HTTPException:
+                raise
             except Exception as e:
                 logger.warning("[upload] sample_with_profiling failed -> fallback: %s", e)
 
@@ -2860,6 +2923,11 @@ async def register_existing(
                             break
                 return rows
 
+            # Before csv reads it as text, which accepts any bytes.
+            await asyncio.to_thread(
+                _refuse_binary_object, _fs, gcs_path, ext, _reg_filename
+            )
+
             head_rows = await asyncio.to_thread(
                 _stream_gcs_head, _fs, gcs_path, DEFAULT_SAMPLE_MAX_ROWS
             )
@@ -2888,6 +2956,9 @@ async def register_existing(
                         e,
                     )
                     file_size_bytes = 0
+        except UnusableDataset as exc:
+            _safe_rmtree(work_dir)
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
         except Exception as e:
             logger.warning(
                 "[register-existing] GCS head stream failed; falling back to full download: %s",
@@ -2914,6 +2985,7 @@ async def register_existing(
                 f"Unexpected storage error: {e}",
             )
         sampling_path = local_input
+        await _refuse_binary_download(local_input, ext, _reg_filename, work_dir)
 
         try:
             file_size_bytes = local_input.stat().st_size
@@ -2942,7 +3014,8 @@ async def register_existing(
         )
         try:
             agent_res = await asyncio.to_thread(
-                sample_quick,
+                _sampler_call,
+                sampler=sample_quick,
                 path=str(sampling_path),
                 source_type=("csv" if gcs_streamed else ext),
                 # None => let should_use_ray() decide from size. This branch is
@@ -2965,6 +3038,9 @@ async def register_existing(
                 used_agent = True
             else:
                 logger.warning("[register-existing] sample_quick error: %s", (agent_res or {}).get("error"))
+        except HTTPException:
+            _safe_rmtree(work_dir)
+            raise
         except Exception as e:
             logger.warning("[register-existing] sample_quick failed -> fallback: %s", e)
     else:
@@ -2990,6 +3066,8 @@ async def register_existing(
                     status.HTTP_500_INTERNAL_SERVER_ERROR,
                     f"Unexpected storage error: {e}",
                 )
+            # The head passed; this is the copy the analysis will run on.
+            await _refuse_binary_download(local_input, ext, _reg_filename, work_dir)
         else:
             sampler_source_path = str(sampling_path)
             sampler_source_type = "csv" if gcs_streamed else ext
@@ -2997,7 +3075,8 @@ async def register_existing(
 
         try:
             agent_res = await asyncio.to_thread(
-                sample_with_profiling,
+                _sampler_call,
+                sampler=sample_with_profiling,
                 path=sampler_source_path,
                 source_type=sampler_source_type,
                 sample_size=DEFAULT_SAMPLE_MAX_ROWS,
@@ -3024,7 +3103,8 @@ async def register_existing(
                     local_input,
                 )
                 agent_res = await asyncio.to_thread(
-                    sample_with_profiling,
+                    _sampler_call,
+                    sampler=sample_with_profiling,
                     path=str(local_input),
                     source_type=ext,
                     sample_size=DEFAULT_SAMPLE_MAX_ROWS,
@@ -3047,15 +3127,30 @@ async def register_existing(
                     "[register-existing] sample_with_profiling error: %s",
                     (agent_res or {}).get("error"),
                 )
+        except HTTPException:
+            _safe_rmtree(work_dir)
+            raise
         except Exception as e:
             logger.warning("[register-existing] sample_with_profiling failed -> fallback: %s", e)
 
     if not used_agent:
         fallback_path = str(local_input if local_input.exists() else sampling_path)
         if ext == "csv" or gcs_streamed:
-            samples_all, schema_dict, ddl = await asyncio.to_thread(
-                _fallback_sample_csv, fallback_path
-            )
+            try:
+                samples_all, schema_dict, ddl = await asyncio.to_thread(
+                    _fallback_sample_csv, fallback_path
+                )
+            except Exception as exc:
+                # Past what the byte check reads, or a field too large for
+                # csv. This is the last reader, so nothing is kept. Only the
+                # type is logged: the message can quote the file.
+                _safe_rmtree(work_dir)
+                logger.warning("[register-existing] fallback sample failed: %s", type(exc).__name__)
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    f"'{_reg_filename}' could not be read as {ext.upper()}. "
+                    "Re-export it as UTF-8 and try again.",
+                )
             samples = (samples_all or [])[:DEFAULT_SAMPLE_MAX_ROWS]
             schema_any = schema_dict
         else:
@@ -3406,7 +3501,8 @@ async def register_existing_folder(
     _use_ray = total_bytes >= LARGE_DATASET_THRESHOLD_BYTES
     try:
         agent_res = await asyncio.to_thread(
-            sample_with_profiling,
+            _sampler_call,
+            sampler=sample_with_profiling,
             path=sampler_source_path,
             source_type=sampler_source_type,
             sample_size=DEFAULT_SAMPLE_MAX_ROWS,
@@ -3415,6 +3511,9 @@ async def register_existing_folder(
         )
 
 
+    except HTTPException:
+        _safe_rmtree(work_dir)
+        raise
     except Exception as e:
         _safe_rmtree(work_dir)
         logger.exception("[register-folder] sample_with_profiling raised for %s", folder_uri)
@@ -4182,7 +4281,7 @@ async def _forget_thread_memory(user_id: str, thread_id: str, sid: Optional[str]
 async def forget_account_memory(user_id: str) -> Dict[str, Any]:
     """Internal API: delete all of a user's learned memory, for account
     deletion. 1.6 has no account-deletion route; whatever deletes an account
-    calls this. Covers every Milvus insight and Chroma signature filed under
+    calls this. Covers every Layer 4 insight and Chroma signature filed under
     the user, rows filed under the user's sessions, and the Redis copies of
     the threads bound to those sessions. Returns {store: rows removed or
     "failed: ..."}; never raises."""

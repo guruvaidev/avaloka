@@ -4,14 +4,33 @@
 # Build context = repo root:
 #   docker build -f deploy/docker/Dockerfile.api -t avaloka-api:latest .
 #
-# Multi-stage + CPU-only torch keeps the image lean:
-#   * torch/torchvision come from the CPU wheel index, so the ~4-5GB of nvidia-cu*
-#     CUDA libraries a CPU API pod never uses are never pulled in;
+# The default build is GPU-free: no nvidia-*/cuda-* package is installed, on
+# amd64 or arm64, and the build fails if one is. Teams serving or training on an
+# NVIDIA GPU build the same file with --build-arg ACCELERATOR=gpu
+# (docs/deployment.md, "CPU and GPU images").
+#
+# Multi-stage + CPU-only builds keep the image lean:
+#   * torch/torchvision come from the CPU wheel index, and xgboost-cpu stands in
+#     for xgboost, so the CUDA libraries a CPU pod never uses are never pulled in;
 #   * build toolchain (build-essential) lives only in the builder stage;
 #   * a .dockerignore keeps .git/artifacts/.env out of the context (size + secrets).
 
 # ---------- builder: compile/install everything into a venv ----------
 FROM python:3.11-slim AS builder
+# Third-party usage beacons off by default (app/core/thirdparty_optout.py says
+# what each switch silences). Override with `-e` or the pod spec to opt back in.
+ENV DO_NOT_TRACK=true \
+    SCARF_NO_ANALYTICS=true \
+    ORT_DISABLE_TELEMETRY=1 \
+    ANONYMIZED_TELEMETRY=False \
+    MLFLOW_DISABLE_TELEMETRY=true \
+    HF_HUB_DISABLE_TELEMETRY=1 \
+    DVC_NO_ANALYTICS=1 \
+    RAY_USAGE_STATS_ENABLED=0 \
+    RAY_USAGE_STATS_REPORT_URL=http://127.0.0.1:9/ \
+    STREAMLIT_BROWSER_GATHER_USAGE_STATS=false \
+    LANGGRAPH_CLI_NO_ANALYTICS=1 \
+    LANGGRAPH_NO_VERSION_CHECK=true
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential libpq-dev curl \
@@ -39,22 +58,45 @@ RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 RUN pip install --no-cache-dir --upgrade pip
 
+# cpu (default) or gpu. TORCH_INDEX is read by the gpu build only: empty takes
+# PyPI's default Linux wheel (CUDA); set it for another CUDA release, e.g.
+# https://download.pytorch.org/whl/cu126
+ARG ACCELERATOR=cpu
+ARG TORCH_INDEX=
+RUN case "$ACCELERATOR" in cpu|gpu) ;; \
+      *) echo "ACCELERATOR must be cpu or gpu, not '$ACCELERATOR'" >&2; exit 1 ;; esac
+
 # CPU-only torch FIRST, so the subsequent requirements install sees torch already
 # satisfied and never resolves the default (CUDA) wheel from PyPI.
 # A floor, not an equality pin. `torch==2.11.0` names a release that has no
 # wheel on every platform this image is built for, and an unbuildable image is
 # worse than a slightly floating one. requirements.txt carries the same floor.
-RUN pip install --no-cache-dir --prefer-binary \
-        --index-url https://download.pytorch.org/whl/cpu \
-        "torch>=2.0.0" torchvision
+RUN if [ "$ACCELERATOR" = cpu ]; then TORCH_INDEX=https://download.pytorch.org/whl/cpu; fi; \
+    if [ -n "$TORCH_INDEX" ]; then \
+        pip install --no-cache-dir --prefer-binary --index-url "$TORCH_INDEX" \
+            "torch>=2.0.0" torchvision; \
+    fi
 
 COPY requirements.txt /tmp/requirements.txt
 # --extra-index-url keeps any torch-family resolutions on the CPU index too.
+# xgboost-cpu is the same project and `import xgboost`; PyPI's Linux xgboost
+# depends on NVIDIA's collective library (scripts/install.sh does the same).
 # --prefer-binary: see the Rust note above. This is what keeps the build from
 # silently turning into a compile.
-RUN pip install --no-cache-dir --prefer-binary \
-        --extra-index-url https://download.pytorch.org/whl/cpu \
-        -r /tmp/requirements.txt
+RUN EXTRA_INDEX=; \
+    if [ "$ACCELERATOR" = cpu ]; then \
+        sed -i -E 's/^xgboost([<>=!~ ;#]|$)/xgboost-cpu\1/' /tmp/requirements.txt; \
+        EXTRA_INDEX="--extra-index-url https://download.pytorch.org/whl/cpu"; \
+    fi; \
+    pip install --no-cache-dir --prefer-binary $EXTRA_INDEX -r /tmp/requirements.txt
+# The CPU image ships no GPU package. A new dependency that brings one fails the
+# build here, instead of adding gigabytes to every install without a word.
+RUN if [ "$ACCELERATOR" = cpu ]; then \
+        found="$(pip list --format=freeze | grep -iE '^(nvidia-|cuda-|cupy|triton==)' || true)"; \
+        if [ -n "$found" ]; then echo "CPU image, but GPU packages were installed: $found" >&2; exit 1; fi; \
+        pip list --format=freeze | grep -qE '^torch==.*\+cpu$' \
+            || { echo "CPU image, but torch is not the +cpu build" >&2; exit 1; }; \
+    fi
 
 # No langchain-google-vertexai here. Installed unpinned after the requirements,
 # it upgraded what they pin -- langchain-core to 1.x against a <0.4 cap, pyarrow
@@ -83,6 +125,20 @@ RUN python -c "import os; from sentence_transformers import SentenceTransformer;
 
 # ---------- runtime: slim, no build toolchain ----------
 FROM python:3.11-slim AS runtime
+# Third-party usage beacons off by default (app/core/thirdparty_optout.py says
+# what each switch silences). Override with `-e` or the pod spec to opt back in.
+ENV DO_NOT_TRACK=true \
+    SCARF_NO_ANALYTICS=true \
+    ORT_DISABLE_TELEMETRY=1 \
+    ANONYMIZED_TELEMETRY=False \
+    MLFLOW_DISABLE_TELEMETRY=true \
+    HF_HUB_DISABLE_TELEMETRY=1 \
+    DVC_NO_ANALYTICS=1 \
+    RAY_USAGE_STATS_ENABLED=0 \
+    RAY_USAGE_STATS_REPORT_URL=http://127.0.0.1:9/ \
+    STREAMLIT_BROWSER_GATHER_USAGE_STATS=false \
+    LANGGRAPH_CLI_NO_ANALYTICS=1 \
+    LANGGRAPH_NO_VERSION_CHECK=true
 
 WORKDIR /app
 

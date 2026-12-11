@@ -62,7 +62,11 @@ def test_training_rayjob_targets_the_shared_cluster_and_never_its_own():
     spec = m["spec"]
     assert spec["clusterSelector"] == {"ray.io/cluster": "avaloka-raycluster"}
     assert "rayClusterSpec" not in spec, "no cluster per job"
-    assert spec["shutdownAfterJobFinishes"] is False and spec["ttlSecondsAfterFinished"] == 600
+    assert spec["shutdownAfterJobFinishes"] is False
+    # KubeRay (1.4 and 1.6 alike) refuses the CR outright when a job that does not
+    # shut its cluster down carries a TTL: jobDeploymentStatus ValidationFailed,
+    # nothing submitted (seen live on 1.4.2, 2026-11-28). The reaper removes finished CRs.
+    assert "ttlSecondsAfterFinished" not in spec
     assert "entrypointNumGpus" not in spec, "CPU unless the plan asks for a GPU"
     env = yaml.safe_load(spec["runtimeEnvYAML"])["env_vars"]
     assert env == {"EPOCHS": "3"}, "secrets never travel in the CR"

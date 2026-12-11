@@ -6,7 +6,7 @@ Bug (Avaloka issue tracker): `_compose_top_hints` filled the non-preference
 slots with the most recently appended hints (`[-3:]`). Because LLM-extracted
 hints are appended LAST in `_retrieve_memory_internal`, generic extractions
 evicted the query-relevant hints — the [L3] artifact-reuse hint, the domain
-schema insight, and the Milvus similarity results — from the top-3 the
+schema insight, and the Layer 4 similarity results — from the top-3 the
 planner receives.
 
 Fix: hints carry a provenance tier; slots fill in relevance order
@@ -73,7 +73,7 @@ DATASET = "orders"
 
 L3_MARKER = "[L3] Prior artifact"
 DOMAIN_HINT = "Domain insight: orders(order_id, user_id, region, amount, created_at)"
-MILVUS_HINT = "User previously aggregated monthly revenue by region"
+EPISODIC_HINT = "User previously aggregated monthly revenue by region"
 NOISE_HINTS = [
     "noise: user typed a query",
     "noise: conversation is ongoing",
@@ -83,7 +83,7 @@ PREFERENCE = "The user's favorite column is 'reordered'"
 
 
 def _stubbed_orchestrator(with_artifact=True, with_schema=True,
-                          milvus_hits=(MILVUS_HINT,), llm_hints=NOISE_HINTS):
+                          episodic_hits=(EPISODIC_HINT,), llm_hints=NOISE_HINTS):
     """MemoryOrchestrator with every DB layer mocked; __init__ skipped so no
     real clients are constructed. The per-instance state __init__ would have
     created comes from the same method __init__ uses, not from a copy of it."""
@@ -108,9 +108,9 @@ def _stubbed_orchestrator(with_artifact=True, with_schema=True,
     mo.chroma = MagicMock()
     mo.chroma.get_user_signature.return_value = None
 
-    mo.milvus = MagicMock()
-    mo.milvus.search_similar_insights.return_value = [
-        {"content": h} for h in milvus_hits
+    mo.episodic = MagicMock()
+    mo.episodic.search_similar_insights.return_value = [
+        {"content": h} for h in episodic_hits
     ]
     mo._embed = MagicMock(return_value=[0.0] * 8)  # no embedding provider in a unit test
 
@@ -163,7 +163,7 @@ def test_llm_noise_does_not_evict_relevant_hints():
     assert len(top) == 3
     assert any(L3_MARKER in h for h in top), "artifact-reuse hint must survive"
     assert DOMAIN_HINT in top, "domain schema hint must survive"
-    assert MILVUS_HINT in top, "similarity-ranked insight must survive"
+    assert EPISODIC_HINT in top, "similarity-ranked insight must survive"
     assert not any(h in NOISE_HINTS for h in top), "unranked LLM hints must not fill relevant slots"
 
 
@@ -174,7 +174,7 @@ def test_relevance_order_is_artifact_then_domain_then_similar():
     top = result["memory_hints"]
     assert L3_MARKER in top[0]
     assert top[1] == DOMAIN_HINT
-    assert top[2] == MILVUS_HINT
+    assert top[2] == EPISODIC_HINT
 
 
 def test_accumulated_hints_still_carry_everything():
@@ -192,7 +192,7 @@ def test_accumulated_hints_still_carry_everything():
 def test_hints_learned_from_a_query_are_not_served_on_that_turn():
     """The contract PR #420 introduced, stated outright: extraction is off the
     request path, so this turn's payload carries none of it."""
-    mo = _stubbed_orchestrator(with_artifact=False, with_schema=False, milvus_hits=())
+    mo = _stubbed_orchestrator(with_artifact=False, with_schema=False, episodic_hits=())
     result = _turn(mo)
 
     assert result["memory_hints"] == []
@@ -245,7 +245,7 @@ def test_three_preferences_leave_no_fill_slots():
 
 def test_degrades_to_recent_session_hints_without_relevant_sources():
     mo = _stubbed_orchestrator(with_artifact=False, with_schema=False,
-                               milvus_hits=(), llm_hints=None)
+                               episodic_hits=(), llm_hints=None)
     MemoryOrchestrator._session_hints_store[SESSION] = [f"old-{i}" for i in range(5)]
     result = mo._retrieve_memory_internal(QUERY, session_id=SESSION, dataset_id=DATASET)
 
@@ -330,16 +330,16 @@ def test_l3_metadata_without_known_fields_still_ranks_as_artifact():
 
 
 def test_duplicate_llm_hint_not_double_stored():
-    """LLM re-emitting a hint Milvus already surfaced: no duplicate persisted
+    """LLM re-emitting a hint Layer 4 already surfaced: no duplicate persisted
     to the session store, one copy in the accumulated list -- and the hint
     keeps its similarity rank next turn instead of sinking into session
     history, which is what a stored duplicate would do to it."""
     mo = _stubbed_orchestrator(with_artifact=False, with_schema=False,
-                               llm_hints=[MILVUS_HINT, "genuinely new fact"])
+                               llm_hints=[EPISODIC_HINT, "genuinely new fact"])
     _turn(mo)
 
     stored = MemoryOrchestrator._session_hints_store.get(SESSION, [])
-    assert MILVUS_HINT not in stored, "only genuinely new hints persist to the session store"
+    assert EPISODIC_HINT not in stored, "only genuinely new hints persist to the session store"
     assert "genuinely new fact" in stored
 
     seen = {}
@@ -348,8 +348,8 @@ def test_duplicate_llm_hint_not_double_stored():
         seen.update(hints) or compose(session_id, hints, limit))
     result = _turn(mo)
 
-    assert result["accumulated_memory_hints"].count(MILVUS_HINT) == 1
-    assert seen["similar"] == [MILVUS_HINT], "the Milvus hit must stay in its ranked tier"
+    assert result["accumulated_memory_hints"].count(EPISODIC_HINT) == 1
+    assert seen["similar"] == [EPISODIC_HINT], "the Layer 4 hit must stay in its ranked tier"
 
 
 def test_one_store_down_costs_only_its_own_hints():
@@ -361,7 +361,7 @@ def test_one_store_down_costs_only_its_own_hints():
     mo.postgres.connect.side_effect = RuntimeError("postgres down")
     result = mo._retrieve_memory_internal(QUERY, session_id=SESSION, dataset_id=DATASET)
 
-    assert result["memory_hints"] == [DOMAIN_HINT, MILVUS_HINT]
+    assert result["memory_hints"] == [DOMAIN_HINT, EPISODIC_HINT]
     assert result["prior_artifact_found"] is False
     assert result["memory_context_unavailable"] is False
 
@@ -385,7 +385,7 @@ def test_retrieve_memory_wrapper_preserves_relevance_contract():
     top = result["memory_hints"]
     assert any(L3_MARKER in h for h in top)
     assert DOMAIN_HINT in top
-    assert MILVUS_HINT in top
+    assert EPISODIC_HINT in top
 
 
 def test_four_preferences_newest_three_win_with_tiered_sources():

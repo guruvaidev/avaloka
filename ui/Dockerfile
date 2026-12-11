@@ -12,7 +12,8 @@
 # node-server or the final CMD has nothing to run. See the nitro preset note.
 #
 # RUNTIME ENV (read live via process.env at container start, NOT baked at build):
-#   SUPABASE_URL, SUPABASE_ANON_KEY, API_BASE, MCP_API_BASE, MCP_TOOL_BASE
+#   SUPABASE_URL, SUPABASE_ANON_KEY, API_BASE, MCP_API_BASE, MCP_TOOL_BASE,
+#   PUBLIC_API_BASE (the only API address published into the page)
 # In-cluster these must NOT be localhost — point them at in-cluster Service URLs
 # (or "" for same-origin via nginx). Set them with `kubectl set env` / Helm values,
 # never hard-coded here.

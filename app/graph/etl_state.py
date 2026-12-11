@@ -129,7 +129,7 @@ class ETLState(TypedDict):
     # Tenant-scoped MCP auth token; the MCP maps key->customer, so schema
     # hot-load must use the requesting tenant's key, not a global one.
     mcp_api_key: Optional[str]
-    milvus_context_id: str
+    episodic_context_id: str
 
     # Data upload and preview fields
     deploy_on_k8s: bool

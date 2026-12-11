@@ -5,6 +5,11 @@ import traceback
 import os
 import importlib.util
 
+try:
+    import app  # noqa: F401  third-party usage beacons off before daft and ray
+except ImportError:  # run without the app package: the image's ENV holds them
+    pass
+
 import ray
 import daft
 

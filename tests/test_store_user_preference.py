@@ -11,7 +11,7 @@ Covers:
 - Memory Plane persistence (session store + retrieval round-trip)
 - Reserved top-3 slots: stored preferences survive ordinary hint churn
 - Multi-tool responses: the handler must not clobber another tool's routing
-- Failure-safety (Milvus down, empty preference)
+- Failure-safety (Layer 4 down, empty preference)
 - Tool registration / parsing plumbing
 - Security-policy source tripwire (refusal rules stay intact)
 """
@@ -257,13 +257,13 @@ def test_orchestrator_store_rejects_empty():
     assert orch.store_user_preference(None, "sess-x") is False
 
 
-def test_orchestrator_store_survives_milvus_failure():
-    """A raising Milvus client must neither fail the store nor propagate."""
+def test_orchestrator_store_survives_episodic_failure():
+    """A raising Layer 4 client must neither fail the store nor propagate."""
     orch = MemoryOrchestrator(llm_client=None)
-    with patch.object(orch.milvus, "insert_insight", side_effect=RuntimeError("milvus down")):
-        assert orch.store_user_preference(PREFERENCE_FACT, "sess-milvus-down") is True
-        orch._persist_preference_to_milvus("sess-milvus-down", PREFERENCE_FACT)  # must not raise
-    assert PREFERENCE_FACT in MemoryOrchestrator._session_hints_store["sess-milvus-down"]
+    with patch.object(orch.episodic, "insert_insight", side_effect=RuntimeError("layer 4 down")):
+        assert orch.store_user_preference(PREFERENCE_FACT, "sess-l4-down") is True
+        orch._persist_preference_to_episodic("sess-l4-down", PREFERENCE_FACT)  # must not raise
+    assert PREFERENCE_FACT in MemoryOrchestrator._session_hints_store["sess-l4-down"]
 
 
 def test_module_level_wrapper_uses_state_session_id():
@@ -319,9 +319,9 @@ def test_stored_preference_surfaces_in_retrieval():
     # Decouple from live infra: only the in-process stores matter here.
     # dataset_id must be the canonical "unknown_dataset" sentinel (as the
     # production retrieve_memory wrapper passes) to skip the MCP hot-load path.
-    with patch.object(orch, "chroma") as chroma, patch.object(orch, "milvus") as milvus:
+    with patch.object(orch, "chroma") as chroma, patch.object(orch, "episodic") as episodic:
         chroma.get_user_signature.return_value = None
-        milvus.search_similar_insights.return_value = []
+        episodic.search_similar_insights.return_value = []
         payload = orch._retrieve_memory_internal(
             "what is the mean of reordered?",
             session_id="sess-roundtrip",

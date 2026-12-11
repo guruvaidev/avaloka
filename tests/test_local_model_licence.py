@@ -28,34 +28,37 @@ ROOT = Path(__file__).resolve().parents[1]
 #: Licences a shipped default may carry.
 PERMITTED_LICENCES = frozenset({"Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause"})
 
-#: Tag (as served) -> licence of the weights it names. Evidence, 2026-11-01:
-#:  qwen3:4b-instruct-2507-q4_K_M  HF Qwen/Qwen3-4B-Instruct-2507 license: apache-2.0;
-#:      Ollama licence layer sha256:d18a5cc7... is the Apache License 2.0 text.
-#:  Qwen/Qwen2.5-14B-Instruct      HF license: apache-2.0 (vLLM GPU default).
+#: Tag (as served) -> licence of the weights it names. Evidence, 2026-12-03/04
+#: (each Ollama licence layer was read from the pulled model's blob):
+#:  gpt-oss:20b                    Ollama manifest f38aa0c53da5, licence layer
+#:      sha256:f60356777647 (11,353 bytes) is the unmodified Apache License 2.0
+#:      text. OpenAI publishes the weights as Apache-2.0.
+#:  openai/gpt-oss-20b             the HuggingFace repo behind it (vLLM default).
+#:  granite4:3b                    Ollama manifest 89962fcc7523, licence layer
+#:      sha256:cfc7749b96f6 (11,358 bytes) is the unmodified Apache License 2.0
+#:      text. IBM publishes Granite 4.0 as Apache-2.0.
 #:  gemma4:e4b                     HF google/gemma-4-E4B-it license: apache-2.0;
 #:      Ollama licence layer sha256:7339fa41... is the Apache License 2.0 text.
+#:  google/gemma-4-31b-it          HF google/gemma-4-31B-it license: apache-2.0
+#:      (model_fallback cluster default).
 #:  qwen2.5:3b-instruct            HF license: other (Qwen RESEARCH LICENSE
 #:      AGREEMENT); Ollama licence layer sha256:b5c0e5cf... is the same text.
 #:      Kept here so the reason it may not ship is on record, not forgotten.
-#:  google/gemma-4-31b-it          HF google/gemma-4-31B-it license: apache-2.0
-#:      (model_fallback cluster default).
-#:  qwen/qwen3.8-27b               HF Qwen/Qwen3.8-27B license: apache-2.0
-#:      (model_fallback cluster alternate).
 #:  google/gemma-3-4b-it           HF license: gemma (Gemma Terms of Use). The
 #:      laptop fallback default until 2026-11-01; recorded so it cannot return.
 LOCAL_MODEL_LICENCES = {
-    "qwen3:4b-instruct-2507-q4_K_M": "Apache-2.0",
-    "Qwen/Qwen2.5-14B-Instruct": "Apache-2.0",
+    "gpt-oss:20b": "Apache-2.0",
+    "openai/gpt-oss-20b": "Apache-2.0",
+    "granite4:3b": "Apache-2.0",
     "gemma4:e4b": "Apache-2.0",
-    "qwen2.5:3b-instruct": "Qwen-Research",
     "google/gemma-4-31b-it": "Apache-2.0",
-    "qwen/qwen3.8-27b": "Apache-2.0",
+    "qwen2.5:3b-instruct": "Qwen-Research",
     "google/gemma-3-4b-it": "Gemma-Terms-of-Use",
 }
 
 #: The vLLM manifest's client-facing alias, not a model: the weights behind it
 #: are the ``--model`` repo, which is checked instead.
-_SERVED_ALIASES = frozenset({"qwen-local"})
+_SERVED_ALIASES = frozenset({"gpt-oss-20b"})
 
 
 def _read(rel: str) -> str:
@@ -176,9 +179,11 @@ def test_every_shipped_local_model_has_a_permitted_licence():
 
 
 def test_the_default_local_model_is_one_name_everywhere():
-    """Code, chart, manifest and benchmark name the same small default."""
+    """Code, chart, manifest and benchmark name the same default; the laptop
+    fallback is the one deliberate exception and is checked on its own."""
     shipped = _shipped_local_models()
     small = {k: v for k, v in shipped.items()
              if not k.startswith(("vllm-gpu.yaml", "docker-compose.quickstart", "quickstart.sh",
-                                  "model_fallback.py LOCAL_MODEL_CLUSTER"))}
+                                  "model_fallback.py LOCAL_MODEL_CLUSTER",
+                                  "model_fallback.py LOCAL_MODEL_LAPTOP"))}
     assert len(set(small.values())) == 1, f"the default local model has drifted: {small}"

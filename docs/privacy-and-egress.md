@@ -101,7 +101,7 @@ On OpenRouter's list of 2026-11-01, `openai/gpt-4o` has only Azure, and
 
 | Setting (env / Helm `inference.*`) | Default | Effect |
 |---|---|---|
-| `INFERENCE_PROVIDER` / `inference.provider` | `auto` in the chart: OpenRouter with its key, Groq with only Groq keys | `openrouter`, `groq`, `local` (nothing leaves your environment), `openai`, `bedrock`, `vertex`, `azure` |
+| `INFERENCE_PROVIDER` / `inference.provider` | `auto` in the chart: OpenRouter with its key, Groq with only Groq keys | `openrouter`, `groq`, `local` (no model request leaves your environment: no backup is ever attached), `openai`, `bedrock`, `vertex`, `azure` |
 | `AVALOKA_OPENROUTER_ONLY` / `openrouter.providersOnly` | unset: each model's own list | replaces the list for the primary, whatever its model; `none` lifts it (OpenRouter's whole pool) |
 | `AVALOKA_<AGENT>_OPENROUTER_ONLY` | unset | per-agent allowlist |
 | `AVALOKA_OPENROUTER_ALLOW_FALLBACKS` / `openrouter.allowFallbacks` | `false` | `true` lets OpenRouter leave the list when it is busy |
@@ -116,3 +116,77 @@ On OpenRouter's list of 2026-11-01, `openai/gpt-4o` has only Azure, and
 
 Before adding a provider to an allowlist, check it against the criteria above and
 its entry in OpenRouter's ZDR list.
+
+## Third-party usage beacons
+
+Several libraries Avaloka installs send usage data to their vendors unless told
+not to. Avaloka switches these off by default: when its Python packages load, in
+the images, in the Helm chart, in the Compose services and in the Ray pods it
+describes or creates. A value you set yourself, in the environment or in `.env`,
+is kept.
+
+| Library | What it sent by default | Switch Avaloka sets |
+| --- | --- | --- |
+| Daft | version, OS, Python version, CPU architecture, on every import and query, to `daft.gateway.scarf.sh` and `osstelemetry.io` | `DO_NOT_TRACK=true`, `SCARF_NO_ANALYTICS=true` |
+| ONNX Runtime | usage events and a persistent device identifier, to Microsoft | `ORT_DISABLE_TELEMETRY=1` |
+| MLflow (client and server) | usage telemetry; contacts `config.mlflow-telemetry.io` | `MLFLOW_DISABLE_TELEMETRY=true`, `DO_NOT_TRACK=true` |
+| Ray head started by `ray start` or KubeRay | usage reports to `usage-stats.ray.io` | `RAY_USAGE_STATS_ENABLED=0`, `RAY_USAGE_STATS_REPORT_URL=http://127.0.0.1:9/` |
+| Hugging Face Hub | usage telemetry | `HF_HUB_DISABLE_TELEMETRY=1` |
+| `langgraph dev` | OS, Python and CLI version to a LangChain-owned `supabase.co` project; a version check to `pypi.org` | `LANGGRAPH_CLI_NO_ANALYTICS=1`, `LANGGRAPH_NO_VERSION_CHECK=true` |
+| Kedro (command line) | usage events to `heapanalytics.com` | `DO_NOT_TRACK=true` |
+| DVC (command line) | usage reports to `analytics.dvc.org` | `DVC_NO_ANALYTICS=1` |
+| ChromaDB, Streamlit | product or browser usage statistics (the pinned ChromaDB 1.5.9 client already sends none) | `ANONYMIZED_TELEMETRY=False`, `STREAMLIT_BROWSER_GATHER_USAGE_STATS=false` |
+| vLLM server (chart and `deploy/inference/`) | usage statistics | `VLLM_NO_USAGE_STATS=1` |
+
+The Ray record needs both variables: with reports off, a head started by
+`ray start` still posts one "usage stats are disabled" record to the report URL.
+
+**Set them yourself** where a program starts before any Avaloka code does and
+you start it from your own shell: `langgraph dev`, `ray start`,
+`mlflow server`, `kedro`, `dvc`, or a job in an image you did not build from
+this repository. `.env` is read too late for the `langgraph dev` command-line
+report.
+
+**To turn one back on**, set it to the opposite value in the environment or in
+`.env` (`thirdPartyTelemetryEnv` in the chart's values; the Ray manifests under
+`deploy/helm/ray/` have their own `env`). Where two switches cover one library,
+change both: for MLflow, `MLFLOW_DISABLE_TELEMETRY=false` and
+`DO_NOT_TRACK=false`. For Daft, `DO_NOT_TRACK=false` and
+`SCARF_NO_ANALYTICS=false`. For Ray in a pod or container, set
+`RAY_USAGE_STATS_ENABLED=1` and `RAY_USAGE_STATS_REPORT_URL=https://usage-stats.ray.io/`.
+
+## Local models: what can still leave
+
+With `INFERENCE_PROVIDER=local` the agents' prompts go to your model server and
+no cloud backup is attached. That is not the same as no outbound connection.
+What we know of in this release:
+
+- **Model files** are downloaded from Hugging Face, and by Chroma's default
+  embedding function from its public bucket, when they are not already cached.
+  [Running Avaloka completely offline](INSTALL.md#running-avaloka-completely-offline)
+  shows how to have them in place.
+- **LangSmith tracing**, if you turn it on, sends prompts to LangSmith.
+  `LANGSMITH_TRACING=true` turns it on, and so does a non-empty
+  `LANGSMITH_API_KEY` on the LangGraph server unless `LANGSMITH_TRACING=false`.
+  Earlier `.env.example` files carried a placeholder there: if your `.env` still
+  has `<langsmith-api-key-or-leave-blank>`, empty it.
+- **`AVALOKA_VISUALIZATION_BACKEND=openrouter`** sends chart requests to
+  OpenRouter even when the other roles are local.
+- **Services you configure**, such as a hosted Supabase project or a GitHub
+  token for the job registry, receive what those features store.
+- **`avaloka --llm`** with a Claude model sends to Anthropic, because you asked
+  for it.
+
+- **Cloud metadata lookups.** Ray's dashboard asks the metadata address of the
+  cloud it runs on (`169.254.169.254`, `metadata.google.internal`) which cloud
+  that is, with usage reports off too. The AWS SDK asks the same address for
+  credentials when it has none. Neither goes to a third party.
+- **Streamlit** started outside the images, without `--server.address`, asks
+  `checkip.amazonaws.com` for the machine's public address.
+
+The [usage beacons](#third-party-usage-beacons) of the libraries listed above
+are off by default. We have not checked every library, nor the third-party
+server images (databases, object stores, Ollama, vLLM). Where nothing
+may leave, enforce it at the network: block outbound traffic rather than relying
+on settings.
+

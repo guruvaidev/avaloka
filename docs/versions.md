@@ -19,14 +19,17 @@ pinned numbers, so there is one place to update when a version changes.
 
 | Component | Version | Where it's pinned |
 | --------- | ------- | ----------------- |
-| Ray / Ray Serve (app client) | 2.49.2 | `requirements.txt` (`ray[air,serve]==2.49.2`) |
-| Ray (cluster image) | 2.49.2 | `deploy/docker/Dockerfile.ray` (`rayproject/ray:2.49.2-py311`) |
-| RayCluster CR `rayVersion` | 2.49.2 | `deploy/helm/ray/raycluster.yaml` |
-| RayService CR `rayVersion` (opt-in backend, `INFERENCE_BACKEND=rayserve`) | 2.49.2 | `deploy/helm/ray/rayservice.yaml` |
+| Ray / Ray Serve (app client) | 2.56.0 | `requirements.txt` (`ray[air,serve]==2.56.0`) |
+| Ray (cluster image) | 2.56.0 | `deploy/docker/Dockerfile.ray` (`rayproject/ray:2.56.0-py311`) |
+| RayCluster CR `rayVersion` | 2.56.0 | `deploy/helm/ray/raycluster.yaml` |
+| RayService CR `rayVersion` (opt-in backend, `INFERENCE_BACKEND=rayserve`) | 2.56.0 | `deploy/helm/ray/rayservice.yaml` |
 | KubeRay operator | set by `KUBERAY_OPERATOR_VERSION` | `app/infra/ray_manager.py` |
 | Daft (getdaft) | `>=0.5.0,<0.6` | `requirements.txt` |
 
-> **Why 2.49.2.** The matrix previously named 2.53.0, a Ray release that does
+> **Why 2.56.0.** It is the smallest Ray release past the 2.49.2 advisories
+> (GHSA-q279-jhrf-cc6v, GHSA-mw35-8rx3-xf9r, GHSA-hhrp-gw25-jr43,
+> GHSA-q5fh-2hc8-f6rq); see `requirements.txt`. Before that, 2.49.2 was chosen
+> for a plainer reason: the matrix previously named 2.53.0, a Ray release that does
 > not exist — the newest published is 2.49.2. Every consumer agreed with every
 > other, so the guard test passed, and `pip install -r requirements.txt` failed
 > on every platform with "No matching distribution found for ray==2.53.0". A
@@ -48,6 +51,10 @@ pinned numbers, so there is one place to update when a version changes.
 > deliberately *not* listed — it has no wheels, so pip would build it from
 > source and fail on a clean machine.
 
+> **Intel Macs run Ray 2.57.0** from conda-forge (see
+> [INSTALL](INSTALL.md#intel-macs)); every other platform and every image runs
+> the pin above.
+
 > **Ray version must match on both ends.** The app talks to the cluster over the
 > Ray Client protocol (`ray://…:10001`), which requires the app-side Ray and the
 > cluster-side Ray to be the same major/minor. Keep the app pin, the Ray image
@@ -58,11 +65,11 @@ pinned numbers, so there is one place to update when a version changes.
 
 | Component | Version | Where it's pinned |
 | --------- | ------- | ----------------- |
-| LangChain | 0.3.x | `requirements.txt` |
-| LangGraph | 0.6.x | `requirements.txt` |
-| LangGraph CLI | 0.4.x | `requirements.txt` |
+| LangChain | `>=1.3.9,<2` | `requirements.txt` |
+| LangGraph | `>=1.0.10,<2` | `requirements.txt` |
+| LangGraph CLI | `>=0.4.44,<0.5` | `requirements.txt` |
 | MCP SDK | `>=1.18,<2` | `requirements.txt` |
-| langchain-openai | `>=0.3,<1.0` | `requirements.txt` (OpenRouter and local models use this client) |
+| langchain-openai | `>=1.1.14,<2` | `requirements.txt` (OpenRouter and local models use this client) |
 | LLM provider (local / CLI default) | OpenRouter, resolved key-aware | `app/core/inference.py` — unset `INFERENCE_PROVIDER` resolves to OpenRouter, falling back to Groq when only a Groq key is present |
 | LLM provider (Helm default) | Groq Cloud | `deploy/helm/avaloka/values.yaml` (`inference.provider: "groq"`), always emitted via `templates/configmap.yaml` |
 
@@ -88,7 +95,7 @@ pinned numbers, so there is one place to update when a version changes.
 | PyTorch | `>=2.0.0` (no upper cap) | `requirements.txt` |
 | torchvision | `>=0.15.0` | `requirements.txt` |
 | numpy | `>=1.24.0`; capped `<2` only on macOS x86_64 | `requirements.txt` — older torch wheels were built against numpy 1.x |
-| MLflow | `==3.14.0` | `requirements.txt` |
+| MLflow | `==3.17.2` | `requirements.txt` |
 | scikit-learn | `>=1.3.0` | `requirements.txt` |
 
 ## Container images
@@ -101,11 +108,11 @@ pinned numbers, so there is one place to update when a version changes.
 | `ghcr.io/guruvaidev/avaloka-functions` | same set | `main` |
 
 All four pull anonymously. **Semver tags start at 1.0.0** — `images.yml`
-publishes `:<version>` and `:<major>.<minor>` on a `v*` git tag, so `v1.0.0` gives `:1.0.0` and `:1.0`;
+publishes `:<version>` and `:<major>.<minor>` on a `v*` git tag, so `v1.0.1` gives `:1.0.1` and `:1.0`;
 no earlier semver tag exists, and `:develop-1.6` does not resolve. Verify before pinning:
 `docker manifest inspect ghcr.io/guruvaidev/avaloka-api:<tag>`.
 
-Chart version is `1.0.0` / appVersion `1.0.0` (`deploy/helm/avaloka/Chart.yaml`),
+Chart version is `1.0.1` / appVersion `1.0.1` (`deploy/helm/avaloka/Chart.yaml`),
 which is independent of the image tags above.
 
 ### Third-party images that do not pull

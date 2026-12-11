@@ -13,3 +13,23 @@ from your values.
 {{- end }}
 {{- end }}
 {{- end }}
+{{- if (.Values.milvus).enabled }}
+
+WARNING: milvus.enabled is ignored. Milvus support was removed from this chart; nothing
+Milvus-related is deployed. Layer 4 episodic memory is selected with memory.l4Backend
+(default "none"). Remove the milvus block from your values.
+{{- end }}
+{{- if eq ((.Values.memory).l4Backend | default "none") "pgvector" }}
+
+Layer 4 episodic memory is on pgvector (memory.l4Backend=pgvector).
+{{- if include "avaloka.pgvectorDeployed" . }}
+The chart runs its own small Postgres for it ({{ include "avaloka.fullname" . }}-pgvector, image {{ .Values.memory.pgvector.image }}).
+It starts empty and holds one table; the main Postgres (postgres:16-alpine) is untouched.
+{{- else if (.Values.memory.pgvector).externalUrl }}
+Layer 4 uses the database named by memory.pgvector.externalUrl (it must offer CREATE EXTENSION vector).
+{{- else }}
+Layer 4 uses POSTGRES_URL. Its server must have the pgvector extension; the main postgres:16-alpine does
+NOT, and the app then logs "pgvector extension not available" and runs without Layer 4.
+{{- end }}
+NEVER point postgres.image at a pgvector image on an existing volume: see docs/upgrade-l4-pgvector.md.
+{{- end }}

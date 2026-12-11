@@ -1,15 +1,13 @@
 """
-Memory can be deleted: by thread, by user and by id, in Milvus (L4 insights)
+Memory can be deleted: by thread, by user and by id, in Layer 4 (episodic insights)
 and Chroma (L2 signatures); deleting a thread, a dataset's threads or an
 account removes what they learned (1.6 hotfix, 1.6-CAPABILITY-GAPS item 5a).
 
 Before this, neither client had a delete method and DELETE /threads/{id} left
 the thread's memory in place.
 
-Milvus runs on the real MilvusClientImpl over an in-memory stand-in for the
-pymilvus Collection that evaluates the boolean expressions Milvus would (and
-refuses any other, so the client cannot quietly send something it does not
-understand). Chroma runs on the real ChromaClientImpl twice: over an in-memory
+Layer 4 runs on an in-memory backend that follows the EpisodicBackend delete
+contract. Chroma runs on the real ChromaClientImpl twice: over an in-memory
 chromadb collection, and on its in-process fallback store.
 
 Each test asserts on what is left in the stores, so on the code before the fix
@@ -38,7 +36,7 @@ except ModuleNotFoundError:  # pragma: no cover
 
 import app.services.memory_plane as mp
 from app.services.db.chroma_client import ChromaClientImpl
-from app.services.db.milvus_client import MilvusClientImpl
+from app.services.db.episodic_backend import EpisodicBackend
 from app.services.db.redis_client import RedisClientImpl
 from app.services.memory_plane import MemoryOrchestrator
 
@@ -77,136 +75,71 @@ def _method(obj, name):
     return fn
 
 
-# ── Milvus: an in-memory Collection ─────────────────────────────────────────
+# ── Layer 4: an in-memory backend ───────────────────────────────────────────
 
 
-class FakeMilvusCollection:
-    """The part of pymilvus.Collection the client uses, over a list of rows.
+class InMemoryEpisodic(EpisodicBackend):
+    """A Layer 4 backend over a list of rows. Deletes follow the contract in
+    episodic_backend.py: only rows memory_scope.owns_key assigns to the scope,
+    and a RuntimeError when the store is unreachable."""
 
-    Expressions are evaluated as Milvus does for the forms the client sends --
-    `field in [...]`, `field == "..."`, `field like "..."` ("%" any run, "_"
-    any one character, the broader reading) -- joined by "&&". Any other form
-    raises, so a test cannot pass on an expression Milvus would reject."""
-
-    _CLAUSE = re.compile(r'^\s*(id|session_id)\s+(in|==|like)\s+(.+?)\s*$', re.S)
+    name = "in-memory-test"
 
     def __init__(self):
         self.rows = []
+        self.reachable = True
         self._next_id = 1
 
-    def insert(self, data, partition_name=None):
-        vector, ts, session_id, nb, role, cell, ref, content = (col[0] for col in data)
-        self.rows.append({"id": self._next_id, "session_id": session_id, "content": content,
-                          "agent_role": role, "timestamp": ts})
+    def connect(self):
+        return self.reachable
+
+    def insert_insight(self, session_id, content, agent_role="assistant", vector=None,
+                       notebook_id=None, cell_id=None, artifact_ref="none"):
+        self.rows.append({"id": self._next_id, "session_id": session_id, "content": content})
         self._next_id += 1
 
-    def flush(self):
-        return None
+    def search_similar_insights(self, session_id, query_vector=None, top_k=None,
+                                notebook_id=None, time_range_seconds=None):
+        return [dict(r) for r in self.rows if r["session_id"] == session_id][:top_k]
 
-    def _match(self, expr):
-        clauses = [c for c in expr.split("&&")]
+    def _delete(self, keep):
+        if not self.reachable:
+            raise RuntimeError("Layer 4 store not reachable; nothing was deleted")
+        before = len(self.rows)
+        self.rows = [r for r in self.rows if not keep(r)]
+        return before - len(self.rows)
 
-        def test(row):
-            for clause in clauses:
-                m = self._CLAUSE.match(clause)
-                if not m:
-                    raise ValueError(f"unsupported Milvus expression: {expr!r}")
-                field, op, literal = m.groups()
-                value = row[field]
-                if op == "in":
-                    if not (literal.startswith("[") and literal.endswith("]")):
-                        raise ValueError(f"unsupported Milvus expression: {expr!r}")
-                    if value not in json.loads(literal):
-                        return False
-                elif op == "==":
-                    if value != json.loads(literal):
-                        return False
-                else:
-                    pattern = json.loads(literal)
-                    rx = "".join(".*" if ch == "%" else "." if ch == "_" else re.escape(ch)
-                                 for ch in pattern)
-                    if not re.fullmatch(rx, str(value), re.S):
-                        return False
-            return True
+    def delete_keys(self, keys):
+        wanted = {str(k) for k in keys or [] if k}
+        return self._delete(lambda r: r["session_id"] in wanted)
 
-        return test
+    def delete_thread(self, scope, thread_id):
+        from app.services.memory_scope import thread_key
+        if not scope or not thread_id:
+            return 0
+        return self.delete_keys([thread_key(scope, thread_id)])
 
-    def query(self, expr, output_fields=None, limit=None, **_):
-        test = self._match(expr)
-        hits = [dict(r) for r in self.rows if test(r)]
-        return hits[:limit] if limit else hits
+    def delete_user(self, scope, legacy_keys=None):
+        from app.services.memory_scope import owns_key
+        if not scope:
+            return 0
+        return (self._delete(lambda r: owns_key(r["session_id"], scope))
+                + self.delete_keys(legacy_keys or []))
 
-    def delete(self, expr, **_):
-        test = self._match(expr)
-        self.rows = [r for r in self.rows if not test(r)]
-
-    def search(self, data, anns_field, param, limit, expr, partition_names=None, output_fields=None):
-        test = self._match(expr.replace("'", '"'))
-        hits = [types.SimpleNamespace(id=r["id"], distance=0.0, entity=r)
-                for r in self.rows if test(r)][:limit]
-        return [hits]
+    def delete_by_ids(self, ids, scope):
+        from app.services.memory_scope import owns_key
+        wanted = {int(i) for i in ids or []}
+        if not wanted or not scope:
+            return 0
+        return self._delete(lambda r: r["id"] in wanted and owns_key(r["session_id"], scope))
 
 
-def _milvus():
-    client = MilvusClientImpl()
-    client._collection = FakeMilvusCollection()
-    return client
+def _episodic():
+    return InMemoryEpisodic()
 
 
-def _milvus_keys(client):
-    return sorted(r["session_id"] for r in client._collection.rows)
-
-
-def _seed_milvus(client):
-    for key in (_k_thread(U1, "a"), _k_thread(U1, "a"), _k_thread(U1, "b"), _k_pref(U1),
-                _k_dataset(U1, "patients"), U1, "sess-u1-legacy",
-                _k_thread(U2, "a"), _k_pref(U2), U2,
-                _k_pref(U1_PREFIX_TWIN), _k_thread(U1_LIKE_TWIN, "a")):
-        client.insert_insight(key, f"insight under {key}", "memory_llm")
-
-
-def test_milvus_delete_by_thread_removes_that_thread_only():
-    client = _milvus()
-    _seed_milvus(client)
-    removed = _method(client, "delete_thread")(U1, "a")
-    keys = _milvus_keys(client)
-    assert _k_thread(U1, "a") not in keys
-    assert removed == 2
-    # Another thread of the user, the user's preferences, and another user's
-    # thread with the same id are untouched.
-    for kept in (_k_thread(U1, "b"), _k_pref(U1), _k_thread(U2, "a")):
-        assert kept in keys
-
-
-def test_milvus_delete_by_user_removes_every_row_of_the_user_and_no_other():
-    client = _milvus()
-    _seed_milvus(client)
-    _method(client, "delete_user")(U1, ["sess-u1-legacy"])
-    keys = _milvus_keys(client)
-    assert not [k for k in keys if k == U1 or k.startswith(U1 + "#") or k == "sess-u1-legacy"], keys
-    assert keys == sorted([_k_thread(U2, "a"), _k_pref(U2), U2,
-                           _k_pref(U1_PREFIX_TWIN), _k_thread(U1_LIKE_TWIN, "a")])
-
-
-def test_milvus_delete_by_id_removes_only_the_users_own_rows():
-    client = _milvus()
-    _seed_milvus(client)
-    own = next(r["id"] for r in client._collection.rows if r["session_id"] == _k_pref(U1))
-    other = next(r["id"] for r in client._collection.rows if r["session_id"] == _k_pref(U2))
-    removed = _method(client, "delete_by_ids")([own, other], U1)
-    keys = _milvus_keys(client)
-    assert removed == 1
-    assert _k_pref(U1) not in keys
-    assert _k_pref(U2) in keys, "a row of another user was deleted by id"
-
-
-def test_milvus_delete_raises_when_milvus_is_not_connected():
-    """A delete that silently did nothing would leave memory behind."""
-    client = MilvusClientImpl()
-    client._collection = None
-    delete_thread = _method(client, "delete_thread")
-    with pytest.raises(RuntimeError):
-        delete_thread(U1, "a")
+def _episodic_keys(client):
+    return sorted(r["session_id"] for r in client.rows)
 
 
 # ── Chroma: in-memory chromadb and the in-process fallback ──────────────────
@@ -306,23 +239,23 @@ def test_chroma_delete_by_id_removes_only_the_users_own_signatures(chroma):
 @pytest.fixture
 def stores(monkeypatch):
     """The process-wide orchestrator the routes use, on in-memory stores."""
-    milvus, chroma = _milvus(), _chroma_fallback()
+    episodic, chroma = _episodic(), _chroma_fallback()
     redis = RedisClientImpl()
     redis.use_mock = True
     redis.client = None
     orch = mp._orchestrator
-    monkeypatch.setattr(orch, "milvus", milvus)
+    monkeypatch.setattr(orch, "episodic", episodic)
     monkeypatch.setattr(orch, "chroma", chroma)
     monkeypatch.setattr(orch, "redis", redis)
-    for name in ("milvus", "chroma", "redis"):
+    for name in ("episodic", "chroma", "redis"):
         monkeypatch.setitem(orch._store_ready, name, True)
     MemoryOrchestrator.clear_all_sessions()
-    yield types.SimpleNamespace(milvus=milvus, chroma=chroma, redis=redis, orch=orch)
+    yield types.SimpleNamespace(episodic=episodic, chroma=chroma, redis=redis, orch=orch)
     MemoryOrchestrator.clear_all_sessions()
 
 
 def _seed_thread_memory(stores, user, thread, session=None):
-    stores.milvus.insert_insight(_k_thread(user, thread), f"task hint of {thread}", "memory_llm")
+    stores.episodic.insert_insight(_k_thread(user, thread), f"task hint of {thread}", "memory_llm")
     stores.chroma.update_user_signature(_k_thread(user, thread), f"Return what {thread} asked")
     stores.redis.set_json(f"ctxmem:{thread}:hints", [f"session hint of {thread}"])
     stores.redis.set_json(f"ctxmem:{thread}:prefs", [f"explicit preference of {thread}"])
@@ -333,8 +266,8 @@ def _seed_thread_memory(stores, user, thread, session=None):
 
 def _thread_memory_left(stores, user, thread):
     left = []
-    if _k_thread(user, thread) in _milvus_keys(stores.milvus):
-        left.append("milvus")
+    if _k_thread(user, thread) in _episodic_keys(stores.episodic):
+        left.append("episodic")
     if stores.chroma.get_user_signature(_k_thread(user, thread)):
         left.append("chroma")
     if stores.redis.get_json(f"ctxmem:{thread}:hints") or stores.redis.get_json(f"ctxmem:{thread}:prefs"):
@@ -351,15 +284,15 @@ def test_deleting_a_thread_deletes_its_memory(client, stores):
     THREAD_TO_SESSION["thread-b"] = "sid-1"
     _seed_thread_memory(stores, U1, "thread-a")
     _seed_thread_memory(stores, U1, "thread-b")
-    stores.milvus.insert_insight(_k_pref(U1), "User prefers metric units", "memory_llm")
+    stores.episodic.insert_insight(_k_pref(U1), "User prefers metric units", "memory_llm")
 
     resp = client.delete("/threads/thread-a", headers=make_auth_headers(U1))
     assert resp.status_code == 204, resp.text
 
     assert _thread_memory_left(stores, U1, "thread-a") == [], "the deleted thread's memory is still stored"
     # The user's other thread and their general preferences stay.
-    assert _thread_memory_left(stores, U1, "thread-b") == ["milvus", "chroma", "redis", "in-process"]
-    assert _k_pref(U1) in _milvus_keys(stores.milvus)
+    assert _thread_memory_left(stores, U1, "thread-b") == ["episodic", "chroma", "redis", "in-process"]
+    assert _k_pref(U1) in _episodic_keys(stores.episodic)
 
 
 def test_deleting_a_dataset_deletes_the_memory_of_its_threads_and_its_facts(client, stores):
@@ -370,14 +303,14 @@ def test_deleting_a_dataset_deletes_the_memory_of_its_threads_and_its_facts(clie
     _run(session_service.cache.sadd(f"user:{U1}:sids", "sid-1"))
     _run(session_service.cache.sadd("sess:sid-1:threads", "thread-a"))
     _seed_thread_memory(stores, U1, "thread-a")
-    stores.milvus.insert_insight(_k_dataset(U1, "ds-1"), "Column 'stroke' is 1 when ...", "memory_llm")
-    stores.milvus.insert_insight(_k_dataset(U1, "ds-2"), "Column 'ward' is ...", "memory_llm")
+    stores.episodic.insert_insight(_k_dataset(U1, "ds-1"), "Column 'stroke' is 1 when ...", "memory_llm")
+    stores.episodic.insert_insight(_k_dataset(U1, "ds-2"), "Column 'ward' is ...", "memory_llm")
 
     resp = client.delete("/datasets/ds-1", headers=make_auth_headers(U1))
     assert resp.status_code == 204, resp.text
 
     assert _thread_memory_left(stores, U1, "thread-a") == []
-    keys = _milvus_keys(stores.milvus)
+    keys = _episodic_keys(stores.episodic)
     assert _k_dataset(U1, "ds-1") not in keys, "the deleted dataset's learned facts are still stored"
     assert _k_dataset(U1, "ds-2") in keys
 
@@ -392,20 +325,20 @@ def test_deleting_an_account_deletes_all_of_its_memory(client, stores):
     _seed_thread_memory(stores, U1, "thread-a")
     _seed_thread_memory(stores, U2, "thread-z")
     for key in (_k_pref(U1), _k_dataset(U1, "ds-1"), U1, "sid-1"):
-        stores.milvus.insert_insight(key, f"insight under {key}", "memory_llm")
+        stores.episodic.insert_insight(key, f"insight under {key}", "memory_llm")
     stores.chroma.update_user_signature(U1, "pre-fix signature of user 1")
     stores.chroma.update_user_signature(_k_pref(U1), "User prefers concise answers")
-    stores.milvus.insert_insight(_k_pref(U2), "user 2 preference", "memory_llm")
+    stores.episodic.insert_insight(_k_pref(U2), "user 2 preference", "memory_llm")
 
     result = _run(forget(U1))
 
     assert _thread_memory_left(stores, U1, "thread-a") == []
-    keys = _milvus_keys(stores.milvus)
+    keys = _episodic_keys(stores.episodic)
     assert not [k for k in keys if k in (U1, "sid-1") or k.startswith(U1 + "#")], keys
     assert stores.chroma.get_user_signature(U1) is None
     assert stores.chroma.get_user_signature(_k_pref(U1)) is None
     # Nobody else's memory goes.
-    assert _thread_memory_left(stores, U2, "thread-z") == ["milvus", "chroma", "redis", "in-process"]
+    assert _thread_memory_left(stores, U2, "thread-z") == ["episodic", "chroma", "redis", "in-process"]
     assert _k_pref(U2) in keys
     assert not any(str(v).startswith("failed") for v in result.values()), result
 
@@ -414,16 +347,15 @@ def test_a_store_that_is_down_does_not_fail_the_thread_delete(client, stores, mo
     SESSIONS["sid-1"] = {"user_id": U1}
     THREAD_TO_SESSION["thread-a"] = "sid-1"
     _seed_thread_memory(stores, U1, "thread-a")
-    collection = stores.milvus._collection
-    stores.milvus._collection = None  # Milvus unreachable
+    stores.episodic.reachable = False  # Layer 4 store unreachable
 
     resp = client.delete("/threads/thread-a", headers=make_auth_headers(U1))
     assert resp.status_code == 204
-    # What could be deleted was; Milvus reports that it was not.
+    # What could be deleted was; Layer 4 reports that it was not.
     assert stores.chroma.get_user_signature(_k_thread(U1, "thread-a")) is None
     assert stores.redis.get_json("ctxmem:thread-a:hints") is None
     assert not MemoryOrchestrator._session_hints_store.get("thread-a")
     result = stores.orch.forget_thread(U1, "thread-a", "sid-1")
-    assert str(result.get("milvus", "")).startswith("failed"), result
-    stores.milvus._collection = collection
-    assert _k_thread(U1, "thread-a") in _milvus_keys(stores.milvus)
+    assert str(result.get("episodic", "")).startswith("failed"), result
+    stores.episodic.reachable = True
+    assert _k_thread(U1, "thread-a") in _episodic_keys(stores.episodic)

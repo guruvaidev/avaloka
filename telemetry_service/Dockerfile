@@ -6,6 +6,20 @@
 # itself, which is a different program entirely.
 
 FROM python:3.12-slim AS runtime
+# Third-party usage beacons off by default (app/core/thirdparty_optout.py says
+# what each switch silences). Override with `-e` or the pod spec to opt back in.
+ENV DO_NOT_TRACK=true \
+    SCARF_NO_ANALYTICS=true \
+    ORT_DISABLE_TELEMETRY=1 \
+    ANONYMIZED_TELEMETRY=False \
+    MLFLOW_DISABLE_TELEMETRY=true \
+    HF_HUB_DISABLE_TELEMETRY=1 \
+    DVC_NO_ANALYTICS=1 \
+    RAY_USAGE_STATS_ENABLED=0 \
+    RAY_USAGE_STATS_REPORT_URL=http://127.0.0.1:9/ \
+    STREAMLIT_BROWSER_GATHER_USAGE_STATS=false \
+    LANGGRAPH_CLI_NO_ANALYTICS=1 \
+    LANGGRAPH_NO_VERSION_CHECK=true
 
 # Fail fast, do not buffer logs, and do not litter the image with .pyc files.
 ENV PYTHONDONTWRITEBYTECODE=1 \

@@ -1,7 +1,6 @@
 import { supabase } from "@/integrations/supabase/external-client";
-import { BACKEND_API_BASE as API_BASE } from "@/lib/api/backend-config";
 // The configured MCP bases (runtime env, else localhost); never a hardcoded tunnel.
-import { MCP_API_BASE, MCP_TOOL_BASE } from "@/lib/api/mcp-config";
+import { MCP_TOOL_TARGET } from "@/lib/api/mcp-config";
 
 export const SERVICE_RESTARTING_MESSAGE =
   "The Avaloka backend is temporarily unavailable and may be restarting or rolling out. " +
@@ -272,11 +271,24 @@ function getInferenceSessionId(): string {
       /* ignore */
     }
   }
-  _inferenceSessionId =
-    typeof crypto !== "undefined" && "randomUUID" in crypto
-      ? crypto.randomUUID()
-      : `inf-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  _inferenceSessionId = newInferenceSessionId();
   return _inferenceSessionId;
+}
+
+/**
+ * A fresh session id. The id is sent to the backend and keyed on, so it must
+ * not be guessable: randomUUID where available, else getRandomValues (present
+ * in every browser and Node we run on, including non-secure contexts, where
+ * randomUUID is missing). Math.random is never used here.
+ */
+export function newInferenceSessionId(): string {
+  const c: Crypto | undefined = typeof crypto !== "undefined" ? crypto : undefined;
+  if (c && typeof c.randomUUID === "function") return c.randomUUID();
+  if (!c || typeof c.getRandomValues !== "function") {
+    throw new Error("no cryptographic random source available for the inference session id");
+  }
+  const bytes = c.getRandomValues(new Uint8Array(16));
+  return `inf-${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
 
 /** Normalize message content that may arrive as a string or as content blocks. */
@@ -385,17 +397,16 @@ export async function proxyFetch(path: string, init: RequestInit & { sessionId?:
   const { sessionId, headers: initHeaders, ...rest } = init;
   const headers = new Headers(initHeaders as HeadersInit | undefined);
   headers.set("X-Backend-Path", path);
-  headers.set("X-Backend-Base", API_BASE);
   if (sessionId) headers.set("X-Avaloka-Session", sessionId);
   return fetch(proxyUrl(), { ...rest, headers });
 }
 
-// MCP calls reuse the same backend-proxy, but forward to the MCP base.
+// MCP calls reuse the same backend-proxy, which forwards to the named target.
 // The proxy runs server-side, so the in-cluster MCP URL resolves there.
-export async function mcpProxyFetch(base: string, path: string, init: RequestInit = {}): Promise<Response> {
+export async function mcpProxyFetch(target: string, path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers as HeadersInit | undefined);
   headers.set("X-Backend-Path", path);
-  headers.set("X-Backend-Base", base);
+  headers.set("X-Backend-Base", target);
   return fetch(proxyUrl(), { ...init, headers });
 }
 
@@ -517,8 +528,9 @@ export const backendApi = {
   },
 
   /**
-   * Health of the database query service: GET /health on MCP_TOOL_BASE, the
-   * MCP server that List tables and queries call, through the same proxy.
+   * Health of the database query service: GET /health on the MCP server that
+   * List tables and queries call (the server's MCP_TOOL_BASE), through the same
+   * proxy.
    * (It used to invoke a "check-mcp-health" edge function that no install
    * ships -- ui/supabase/functions has none -- so it read unhealthy even
    * while registration and queries worked.) An unreachable upstream comes
@@ -527,8 +539,11 @@ export const backendApi = {
    */
   async checkMcpHealth(): Promise<{ status: string; healthy: boolean }> {
     try {
-      const response = await mcpProxyFetch(MCP_TOOL_BASE, "/health", { method: "GET" });
+      const response = await mcpProxyFetch(MCP_TOOL_TARGET, "/health", { method: "GET" });
       const data: any = await response.json().catch(() => null);
+      if (response.status === 503 && data?.error === "NOT_CONFIGURED") {
+        return { status: "not configured", healthy: false };
+      }
       if (data?.fallback === true) return { status: "unreachable", healthy: false };
       if (!response.ok) return { status: `unhealthy (HTTP ${response.status})`, healthy: false };
       if (data?.status === "healthy") return { status: "healthy", healthy: true };
@@ -723,7 +738,6 @@ export const backendApi = {
 
       xhr.open("POST", proxyUrl());
       xhr.setRequestHeader("X-Backend-Path", "/api/upload");
-      xhr.setRequestHeader("X-Backend-Base", API_BASE);
       if (accessToken) xhr.setRequestHeader("Authorization", `Bearer ${accessToken}`);
 
       xhr.upload.onprogress = (e) => {
@@ -1487,10 +1501,6 @@ export const backendApi = {
       rawResponse: res,
     };
   },
-
-  _mcpApi: MCP_API_BASE,
-
-  _mcpTool: MCP_TOOL_BASE,
 };
 
 export interface BackendModel {

@@ -38,6 +38,15 @@ spec:
                 name: {{ include "avaloka.fullname" . }}-config
             - secretRef:
                 name: {{ include "avaloka.secretName" . }}
+          env:
+            # The worker scales the model-server Deployments and reaps them when
+            # idle (app/infra/model_server_scaler.py), in its own namespace.
+            # Without this it assumed "default" and every scale call answered
+            # 403 on a release installed anywhere else (first live run, 2026-11-28).
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
           {{- if .Values.gcp.existingSecret }}
           volumeMounts:
             - name: gcp-sa
@@ -144,6 +153,10 @@ spec:
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["python", "-c", "import signal,sys,time; signal.signal(signal.SIGTERM, lambda *_: sys.exit(0)); time.sleep(10**9)"]
+          # Scheduled scripts run here and load no ConfigMap.
+          env:
+            {{- include "avaloka.thirdPartyOptoutEnv" . | nindent 12 }}
+            {{- include "avaloka.tracingEnv" . | nindent 12 }}
           resources:
             {{- toYaml (.Values.celery.executor).resources | nindent 12 }}
           readinessProbe:

@@ -1,6 +1,6 @@
-# Avaloka 1.0.0 — Demo Guide
+# Avaloka 1.0.1 — Demo Guide
 
-How to show Avaloka 1.0.0 to data scientists, analysts and data engineers, in the
+How to show Avaloka 1.0.1 to data scientists, analysts and data engineers, in the
 web app and on the command line. Each step tells you what to do, what appears,
 what to say, and how to recover if it goes wrong.
 
@@ -81,14 +81,14 @@ Every dataset used here ships in the repository and is public:
 > - **A model card or feature-importance view in the web app.** Neither exists in
 >   the web app. The CLI writes a `model_card.md`. Feature importance is not
 >   produced by either.
-> - **The wrong plan for collaboration.** In 1.0.0: **Free**
+> - **The wrong plan for collaboration.** In 1.0.1: **Free**
 >   shares by email or public link only. **Professional** invites
 >   collaborators onto its own analyses and reports (the invitee may be on any
 >   plan, Free included) and forms teams whose members are Professional or
 >   higher. **Enterprise** has everything. **Departments, roles, branches and
 >   app users are Enterprise-only.** The server enforces this, not only the
 >   screen.
-> - **A database-to-database transfer on a laptop.** On 1.0.0 these run as
+> - **A database-to-database transfer on a laptop.** On 1.0.1 these run as
 >   Ray jobs and need a Ray cluster. On the verification build the step did not
 >   complete (see [DE-3](#de-3-a-database-to-database-transfer)).
 > - **Scheduled runs off Kubernetes.** Scheduled runs execute only on
@@ -113,22 +113,22 @@ Every dataset used here ships in the repository and is public:
 Python 3.11 or 3.12.
 
 ```bash
-git clone <your Avaloka 1.0.0 checkout> avaloka && cd avaloka
+git clone <your Avaloka 1.0.1 checkout> avaloka && cd avaloka
 python3.11 -m venv .venv && source .venv/bin/activate
 pip install -e .
-avaloka --version        # prints 1.0.0
+avaloka --version        # prints 1.0.1
 ```
 
 The CLI runs entirely on your machine. Every command below is deterministic and
-nothing leaves the laptop. The 1.0.0 CLI calls a model only when you add `--llm`,
+nothing leaves the laptop. The 1.0.1 CLI calls a model only when you add `--llm`,
 which rewords its narration and needs `ANTHROPIC_API_KEY`; this guide never
 uses it.
 
 ### The web app
 
-1.0.0's supported way to run the full web stack is the Helm chart on a local
+1.0.1's supported way to run the full web stack is the Helm chart on a local
 Kubernetes cluster (kind), described in [INSTALL.md](INSTALL.md#a-kubernetes-recommended-and-what-is-actually-tested)
-and [deployment.md](deployment.md). 1.0.0 has no one-command quickstart. The web
+and [deployment.md](deployment.md). 1.0.1 has no one-command quickstart. The web
 app needs, besides the API and UI: Supabase (sign-in and plans), a LangGraph
 server, Redis, the MCP server (database connections and transfers), and a
 Celery worker and beat (scheduling).
@@ -138,7 +138,7 @@ Celery worker and beat (scheduling).
 Kubernetes, and the Helm chart generates them into its Secret. You only supply a
 model key and `SUPABASE_JWT_SECRET`. See [INSTALL.md](INSTALL.md#configuration).
 
-**Models.** On 1.0.0, with `INFERENCE_PROVIDER` unset, the agents use **Groq**
+**Models.** On 1.0.1, with `INFERENCE_PROVIDER` unset, the agents use **Groq**
 (`openai/gpt-oss-120b`) when a Groq key is present, and otherwise **OpenRouter**
 with the same `openai/gpt-oss-120b` model when only an OpenRouter key is
 present (`app/core/inference.py`). The Helm chart pins `groq`; pass
@@ -146,10 +146,12 @@ present (`app/core/inference.py`). The Helm chart pins `groq`; pass
 guide used `INFERENCE_PROVIDER=openrouter`.
 
 **Offline option.** `INFERENCE_PROVIDER=local` uses an OpenAI-compatible local
-server (Ollama or vLLM); the 1.0.0 default local model is
-`qwen3:4b-instruct-2507-q4_K_M` (Apache-2.0). *Not verified for this
-guide:* the demo runs below used OpenRouter. Expect slower and weaker planning
-on a 4B local model; rehearse with it before relying on it.
+server (Ollama or vLLM); the default local model is `granite4:3b`
+(Apache-2.0, 2.1 GB on disk, about 5 GB of memory), and `gpt-oss:20b`
+(Apache-2.0, 13 GB on disk, about 16 GB of free memory) is the quality option for
+a larger machine. *Not verified
+for this guide:* the demo runs below used OpenRouter, and neither local model was
+run through the demo; rehearse with it before relying on it.
 
 **Sign-in** is by emailed magic link (there is no password, and no sign-up
 form). On a stack with no mail server, an operator creates the demo account and
@@ -168,7 +170,7 @@ row before the demo.
 
 ## Pre-demo checklist
 
-- [ ] `avaloka --version` prints `1.0.0`.
+- [ ] `avaloka --version` prints `1.0.1`.
 - [ ] No `--llm` in any command you plan to type (the outputs below are without it).
 - [ ] A scratch folder for outputs: `mkdir -p ~/avaloka-demo && cd ~/avaloka-demo`.
 - [ ] The leaky copy of the churn data exists (step 5.2 shows how to make it).
@@ -639,7 +641,7 @@ screen."
 >   respond"). This is under investigation.
 > - Otherwise it misread which table to write to. After *"create"*, it
 >   reported that a transfer between databases needs a Ray cluster, which
->   this local setup does not have. On 1.0.0 these transfers run as Ray jobs.
+>   this local setup does not have. On 1.0.1 these transfers run as Ray jobs.
 >
 > **What to say if asked:** database-to-database transfer is in the product
 > and runs on a Ray cluster. Show it only on a deployment where you have
@@ -713,7 +715,7 @@ again.
   on the published `avaloka-api:main` image; and Supabase (Postgres, GoTrue,
   PostgREST, Kong) with that build's chart migrations applied. The model was
   OpenRouter `openai/gpt-oss-120b`. **This stack was a verification harness,
-  not an install path.** The supported 1.0.0 web install is the Helm chart on
+  not an install path.** The supported 1.0.1 web install is the Helm chart on
   kind ([INSTALL.md](INSTALL.md#a-kubernetes-recommended-and-what-is-actually-tested)),
   which this check did not run.
 - **Re-run on a later build:** DS-6, DE-3, DE-4 and DE-5 were re-run on images

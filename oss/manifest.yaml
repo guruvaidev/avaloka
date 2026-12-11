@@ -11,13 +11,13 @@
 
 # Paths on develop-1.6 that must never reach the public tree.
 exclude:
-  # --- public version 1.0.0: begin ---
+  # --- public version 1.0.1: begin ---
   - path: oss/internal/
     reason: >-
       The generator's own input for public text: its old column is exactly the
       text the public tree must not carry. Read from the working tree at
       generation time, never published.
-  # --- public version 1.0.0: end ---
+  # --- public version 1.0.1: end ---
   - path: deploy/k8s/avaloka-mongo-test.yaml
     reason: >-
       Configuration for one hosted test deployment's namespace. It has no use
@@ -98,6 +98,14 @@ exclude:
       Deployment configuration for the hosted telemetry ingest service. It
       executes nothing for anyone deploying from the public tree; the service
       itself (telemetry_service/) and its tests are published.
+  - path: deploy/gcp/
+    reason: >-
+      Operations tooling for the hosted service's cloud project. It executes
+      nothing for anyone deploying from the public tree; its tests are
+      withheld with it.
+  - path: tests/costguard/
+    reason: >-
+      Tests of the operations tooling withheld above; they import it by path.
   - path: docs/research/
     keep_globs: ["*.pdf", "README.md", "*.png"]
     reason: >-
@@ -140,26 +148,40 @@ splice:
   - file: README.md
     section: "## Quickstart"
     from: oss/overlay/README.quickstart.md
-  # --- public version 1.0.0: begin ---
-  # The public version, 1.0.0. Matched by pattern, not by develop's number, so
+  # --- public version 1.0.1: begin ---
+  # The public version, 1.0.1. Matched by pattern, not by develop's number, so
   # a version bump on develop-1.6 does not change the public one.
   - file: pyproject.toml
     match: 'version = "[^"]*"'
-    with: 'version = "1.0.0"'
+    with: 'version = "1.0.1"'
   - file: deploy/helm/avaloka/Chart.yaml
     match: 'version: \S+'
-    with: "version: 1.0.0"
+    with: "version: 1.0.1"
   - file: deploy/helm/avaloka/Chart.yaml
     match: 'appVersion: \S+'
-    with: 'appVersion: "1.0.0"'
-  # The release entry for 1.0.0. The test that compares VERSION with the
-  # newest CHANGELOG heading reads this, so it moves with the version.
+    with: 'appVersion: "1.0.1"'
+  # The CLI's last-resort number, for a wheel installed without its metadata.
+  - file: avaloka/version.py
+    match: '_FALLBACK = "[^"]*"'
+    with: '_FALLBACK = "1.0.1"'
+  # The release entries, newest first: each is inserted ahead of [Unreleased],
+  # so the one listed first here ends up on top. The test that compares
+  # VERSION with the newest CHANGELOG heading reads the top one, so a new
+  # release adds its entry at the head of this list.
   - file: CHANGELOG.md
-    before: "## [Unreleased]"
+    before: "## [1.6.2] — 2026-12-01"
+    from: oss/overlay/CHANGELOG.1.0.1.md
+  - file: CHANGELOG.md
+    before: "## [1.6.2] — 2026-12-01"
     from: oss/overlay/CHANGELOG.1.0.0.md
+  # The internal heading carries the 1.6.2 number; the public tree calls the same
+  # section [Unreleased], as it always has.
   - file: CHANGELOG.md
-    line: "On `develop-1.6` since 1.6.0, not yet tagged. Every entry below is a change"
-    with: "Made on the 1.6 line after 1.6.0. Everything listed here at the `v1.0.0` tag is in 1.0.0. Every entry below is a change"
+    line: "## [1.6.2] — 2026-12-01"
+    with: "## [Unreleased]"
+  - file: CHANGELOG.md
+    line: "Made on the 1.6 line after 1.6.0, not yet tagged. It holds fixes for installs and first"
+    with: "Made on the 1.6 line after 1.6.0. Everything listed here is in 1.0.1; the release entries above say what each tag added. It holds fixes for installs and first"
   # The advisory, restated in the public numbering. Builds of main before the
   # fix were never tagged, and all of them reported 1.6.0, so the affected
   # builds are named by date and 1.0.0 is stated as not affected.
@@ -187,19 +209,19 @@ splice:
     with: "All four pull anonymously. **Semver tags start at 1.0.0** — `images.yml`"
   - file: docs/versions.md
     line: "publish one on a `v*` git tag, but none has been pushed, so `:1.0.0` / `:1.6.0`"
-    with: "publishes `:<version>` and `:<major>.<minor>` on a `v*` git tag, so `v1.0.0` gives `:1.0.0` and `:1.0`;"
+    with: "publishes `:<version>` and `:<major>.<minor>` on a `v*` git tag, so `v1.0.1` gives `:1.0.1` and `:1.0`;"
   - file: docs/versions.md
     line: "do not resolve. Neither does `:develop-1.6`. Verify before pinning:"
     with: "no earlier semver tag exists, and `:develop-1.6` does not resolve. Verify before pinning:"
   - file: docs/versions.md
     match: 'Chart version is `[^`]*` / appVersion `[^`]*` \(`deploy/helm/avaloka/Chart.yaml`\),'
-    with: "Chart version is `1.0.0` / appVersion `1.0.0` (`deploy/helm/avaloka/Chart.yaml`),"
+    with: "Chart version is `1.0.1` / appVersion `1.0.1` (`deploy/helm/avaloka/Chart.yaml`),"
   - file: docs/deployment.md
     line: "and a `sha-<short>` tag per build. There are **no semver tags** —"
     with: "and a `sha-<short>` tag per build. **Semver tags start at 1.0.0** —"
   - file: docs/deployment.md
     line: "`images.yml` would publish them on a `v*` git tag, but no such tag has been"
-    with: "`images.yml` publishes them on a `v*` git tag, so `v1.0.0` gives `:1.0.0` and"
+    with: "`images.yml` publishes them on a `v*` git tag, so `v1.0.1` gives `:1.0.1` and"
   - file: docs/deployment.md
     line: "pushed, so `:1.0.0` and `:1.6.0` do not resolve. There is also no"
     with: "`:1.0`; no earlier semver tag exists. There is also no"
@@ -208,24 +230,29 @@ splice:
     with: "| [CHANGELOG.md](../CHANGELOG.md) | upgraders | What changed in each release, starting with 1.0.0, the first public release, and the breaking changes it carries |"
   # The demo guide tells the presenter what `avaloka --version` prints.
   - file: docs/DEMO_GUIDE.md
-    line: "avaloka --version        # prints 1.6.0"
-    with: "avaloka --version        # prints 1.0.0"
+    line: "avaloka --version        # prints 1.6.2"
+    with: "avaloka --version        # prints 1.0.1"
   - file: docs/DEMO_GUIDE.md
-    line: "- [ ] `avaloka --version` prints `1.6.0`."
-    with: "- [ ] `avaloka --version` prints `1.0.0`."
-  # --- public version 1.0.0: end ---
+    line: "- [ ] `avaloka --version` prints `1.6.2`."
+    with: "- [ ] `avaloka --version` prints `1.0.1`."
+  # --- public version 1.0.1: end ---
 
-# --- public version 1.0.0: begin ---
+# --- public version 1.0.1: begin ---
 # Public text: literal replacements applied after the splices. The table is
 # withheld (see exclude), because what it replaces -- internal change numbers,
 # branch names, commit ids, the 1.6 line's wording -- must not be published,
 # here included. Every row must match exactly as often as it says, or the run
 # fails. The invariants below check the result.
 replace_table: oss/internal/public-text.tsv
-# --- public version 1.0.0: end ---
+# --- public version 1.0.1: end ---
 
 # Invariants checked after every generation. A failure blocks the push.
 assert_present:
+  # The licence explanations ship with the tree; langgraph-api must stay listed
+  # as excluded, not accepted.
+  THIRD_PARTY_LICENSES.md:
+    - "## Excluded: not accepted"
+    - "Elastic-2.0"
   README.md:
     - "support@avaloka.ai"
     # Merged on the public repository (GitHub #82); kept so a later sync
@@ -243,24 +270,37 @@ assert_present:
     - "/artifacts/"
     - "/scorecard.json"
     - "ui/.lovable/"
-  # pyarrow==16.1.0 ships cp38-cp312 wheels only. An uncapped floor sends a
-  # 3.13+ interpreter into an Arrow C++ source build.
+  # The CI matrix and the images run 3.11 and 3.12 only; an uncapped floor
+  # offers an untested interpreter (and once sent 3.13 into an Arrow C++ build).
   pyproject.toml:
     - ">=3.11,<3.13"
-    - 'version = "1.0.0"'
-  # --- public version 1.0.0: begin ---
+    - 'version = "1.0.1"'
+  # --- public version 1.0.1: begin ---
   # The public version. Each of these is set by the overlay or a splice above;
   # without them the public tree would read develop-1.6's 1.6.0.
   VERSION:
-    - "1.0.0"
+    - "1.0.1"
   deploy/helm/avaloka/Chart.yaml:
-    - "version: 1.0.0"
-    - 'appVersion: "1.0.0"'
+    - "version: 1.0.1"
+    - 'appVersion: "1.0.1"'
+  # The CLI's last-resort number for a wheel installed without its metadata;
+  # a bump on the 1.6 line moves it with the rest.
   avaloka/version.py:
-    - '_FALLBACK = "1.0.0"'
+    - '_FALLBACK = "1.0.1"'
+  # GET /version reads the VERSION file in every edition; a fixed number for
+  # the open-source edition once answered 1.0.0 whatever the file said.
+  app/api/server.py:
+    - 'os.getenv("AVALOKA_OSS_VERSION") or ""'
   CHANGELOG.md:
+    - "## [1.0.1]"
     - "## [1.0.0]"
   SECURITY.md:
+    # The open ChromaDB advisories are disclosed for as long as they have no fix.
+    - "### ChromaDB: no fixed release"
+    - "GHSA-f4j7-r4q5-qw2c"
+    # The limits of what the chart does about them travel with the disclosure.
+    - "**What the NetworkPolicy does not do:**"
+    - "Neither the NetworkPolicy nor the pinned"
     - "**1.0.0 is not affected.**"
     - "**Fixed in:** 1.0.0"
     # The /execute advisory must ship with the release that fixes it.
@@ -269,35 +309,55 @@ assert_present:
     - "**Fixed in:** 1.0.0. The service is replaced"
     - "sync of 2026-10-29"
   docs/versions.md:
-    - "Chart version is `1.0.0` / appVersion `1.0.0`"
+    - "Chart version is `1.0.1` / appVersion `1.0.1`"
   docs/deployment.md:
-    - "`v1.0.0` gives `:1.0.0`"
+    - "`v1.0.1` gives `:1.0.1`"
   docs/DOCS_MAP.md:
     - "starting with 1.0.0, the first public release"
   docs/research/README.md:
-    - "Avaloka 1.0.0"
+    - "Avaloka 1.0.1"
   docs/DEMO_GUIDE.md:
-    - "# prints 1.0.0"
-    - "prints `1.0.0`."
-    - "# Avaloka 1.0.0 — Demo Guide"
+    - "# prints 1.0.1"
+    - "prints `1.0.1`."
+    - "# Avaloka 1.0.1 — Demo Guide"
+  # The README's release-notes section describes the 1.0 line, so it names the
+  # line, not the patch.
   README.md:
-    - "## What's new in 1.0.0"
+    - "**Security notice: ChromaDB has unfixed critical vulnerabilities.**"
+    - "SECURITY.md#chromadb-no-fixed-release"
+    - "## What's new in 1.0"
   docs/USER_GUIDE.md:
-    - "Applies to Avaloka 1.0.0"
+    - "Applies to Avaloka 1.0.1"
   docs/TECHNICAL_USER_GUIDE.md:
-    - "Applies to Avaloka 1.0.0"
+    - "Applies to Avaloka 1.0.1"
   docs/guide/index.html:
-    - "Avaloka 1.0.0 · Apache-2.0"
-  # --- public version 1.0.0: end ---
+    - "Avaloka 1.0.1 · Apache-2.0"
+  # --- public version 1.0.1: end ---
 assert_absent:
-  # --- public version 1.0.0: begin ---
-  # develop-1.6's number must not reach the public tree as its version.
+  # --- public version 1.0.1: begin ---
+  # develop-1.6's number must not reach the public tree as its version, and
+  # neither must the previous public number.
   VERSION:
     - "1.6.0"
+    - "1.6.2"
+    - "1.0.0"
   pyproject.toml:
     - "1.6.0"
+    - "1.6.2"
+    - 'version = "1.0.0"'
   deploy/helm/avaloka/Chart.yaml:
     - "1.6.0"
+    - "1.6.2"
+    - "1.0.0"
+  avaloka/version.py:
+    - '_FALLBACK = "1.0.0"'
+    - '_FALLBACK = "1.6.2"'
+  CHANGELOG.md:
+    - "## [1.6.2]"
+  docs/versions.md:
+    - "appVersion `1.6.2`"
+  app/api/server.py:
+    - 'or "1.0.0"'
   # The 1.6 line's wording, rewritten for 1.0.0 by the replacement table.
   README.md:
     - "What's new in 1.6"
@@ -313,13 +373,17 @@ assert_absent:
     - "Guide · 1.6"
     - "In 1.6 "
   docs/DEMO_GUIDE.md:
+    - "prints 1.6.2"
+    - "prints `1.6.2`"
+    - "prints 1.0.0"
+    - "prints `1.0.0`"
     - "develop-1.6"
     - "Avaloka 1.6"
     - " 1.6 "
     - " 1.6,"
     - " 1.6."
     - "1.6's"
-  # --- public version 1.0.0: end ---
+  # --- public version 1.0.1: end ---
   README.md:
     - "SUPABASE_JWT_SECRET"
     - "redis-server"
@@ -358,9 +422,9 @@ assert_absent_from_withheld:
 # Tree-level invariants. Globs that must match nothing in the generated tree.
 # These are the leaks that actually happened, not hypotheticals.
 assert_no_paths:
-  # --- public version 1.0.0: begin ---
+  # --- public version 1.0.1: begin ---
   - "oss/internal/**/*"       # public-text replacement table, withheld above
-  # --- public version 1.0.0: end ---
+  # --- public version 1.0.1: end ---
   - "deploy/k8s/avaloka-mongo-test.yaml"
   - "**/*.sty"          # third-party LaTeX packages, not Apache-2.0
   - "**/*.bst"
@@ -382,6 +446,8 @@ assert_no_paths:
   - ".claude/**/*"            # agent definitions and skills, withheld above
   - "**/bitbucket-pipelines.yml"   # internal CI configuration, withheld above
   - "deploy/telemetry/**/*"   # hosted-service deployment configuration, withheld above
+  - "deploy/gcp/**/*"         # hosted-service operations tooling, withheld above
+  - "tests/costguard/**"
   - "avaloka/arena/**"         # asserted by tests/test_oss_readiness.py
   - "tests/arena/**"
   # --- provider selection record (owner ruling 2026-11-02) ---
@@ -413,7 +479,16 @@ assert_no_secrets:
 # The leak that happened: Dockerfile.train-plus-dta named the shared GKE Ray
 # cluster's dashboard IP:port in its first line.
 assert_no_addresses:
-  allow: []
+  allow:
+    # Fixtures of the inference service's address guard
+    # (tests/test_inference_service_source_guard.py): the guard must let a
+    # globally routable address through, and the documentation ranges are not
+    # routable, so the test names two public resolvers, the example.com host
+    # and a multicast address. None of them is anyone's deployment.
+    - "8.8.8.8"
+    - "93.184.216.34"
+    - "151.101.1.69"
+    - "224.0.0.1"
 
 # Paths that must not be reachable from the published ref -- not merely absent
 # from its tree. A tree-only check passes while the history behind the ref still
@@ -423,7 +498,7 @@ assert_unreachable:
   - ".env"
   - ".env.bak.pre-docker-switch"
 
-# --- public version 1.0.0: begin ---
+# --- public version 1.0.1: begin ---
 # Patterns that must match nowhere in the files a glob selects.
 #
 # Internal change numbers: "#" and three or four digits, not inside a word,
@@ -450,4 +525,4 @@ assert_no_match:
   # Nor by internal branch name.
   - glob: "docs/DEMO_GUIDE.md"
     pattern: '(?:fix|hotfix|bugfix|feat|docs)/1\.[0-9]'
-# --- public version 1.0.0: end ---
+# --- public version 1.0.1: end ---

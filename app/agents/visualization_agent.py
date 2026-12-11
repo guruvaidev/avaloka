@@ -1874,7 +1874,11 @@ def _ground_rate_by_group(
 # LLM sentence vs chart numbers
 # -------------------------------------------------------------------
 
-_PCT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*%")
+# (?<!\d): a digit run is tried once, from its first digit. Without it every
+# digit of a long run was a fresh start that re-scanned the rest of the run
+# (CodeQL py/polynomial-redos); a later start inside a run can never match
+# where the run's first digit did not, so the matches are unchanged.
+_PCT_RE = re.compile(r"(?<!\d)(\d+(?:\.\d+)?)\s*%")
 # Plain numbers (not percentages); "7,014" is one number, "33.5%" is skipped.
 # The sign may be an ASCII hyphen or a typographic minus/dash: LLMs write
 # "skewness −0.65", and reading that as +0.65 rejected correct sentences.

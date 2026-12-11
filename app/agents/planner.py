@@ -740,13 +740,18 @@ def is_explicit_mode_switch_message(text: str) -> bool:
     }
 
 
+# "sample\s*:?\s*" let three whitespace runs share one span of blanks, which
+# backtracked quadratically on a long run of spaces (CodeQL py/polynomial-redos).
+# "(?:\s*:)?\s*" accepts exactly the same strings with one way to split them.
+_USE_SAMPLE_RE = re.compile(r"use\s+sample(?:\s*:)?\s*([a-zA-Z0-9_\-\.]+)", re.IGNORECASE)
+_SWITCH_SAMPLE_RE = re.compile(r"switch\s+to\s+sample(?:\s*:)?\s*([a-zA-Z0-9_\-\.]+)", re.IGNORECASE)
+
+
 def parse_selected_sample_from_control_text(text: str) -> Optional[str]:
     t = (text or "").strip()
     if not t:
         return None
-    match = re.fullmatch(r"use\s+sample\s*:?\s*([a-zA-Z0-9_\-\.]+)", t, re.IGNORECASE)
-    if not match:
-        match = re.fullmatch(r"switch\s+to\s+sample\s*:?\s*([a-zA-Z0-9_\-\.]+)", t, re.IGNORECASE)
+    match = _USE_SAMPLE_RE.fullmatch(t) or _SWITCH_SAMPLE_RE.fullmatch(t)
     return match.group(1).strip() if match else None
 
 
@@ -1660,7 +1665,7 @@ PLANNER_TEMPERATURE = float(os.getenv("AVALOKA_PLANNER_TEMPERATURE", "0.2"))
 # gpt-oss value space. qwen3/deepseek-r1 use different reasoning controls
 # (none/default, reasoning_format) and would 400 on these values. Reasoning is
 # also Groq-specific, so gate it on the active provider as well.
-_REASONING_MODEL_PREFIXES = ("openai/gpt-oss",)
+from app.core.reasoning_models import REASONING_MODEL_PREFIXES as _REASONING_MODEL_PREFIXES  # noqa: E402
 PLANNER_SUPPORTS_REASONING = (
     _PLANNER_PROVIDER == "groq"
     and PLANNER_MODEL.lower().startswith(_REASONING_MODEL_PREFIXES)

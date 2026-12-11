@@ -32,6 +32,7 @@ to start: **[README.md](../README.md)** for what Avaloka is,
 | [api.md](api.md) | integrators | The HTTP surface: authentication (and the exact env var it needs), the routes, and how to mint a token that verifies |
 | [cli.md](cli.md) | integrators | The *planning* CLI (`python -m app.interfaces.cli.main`) and the MCP server tools — a different tool from the `avaloka` command above |
 | [context-memory.md](context-memory.md) | engineers on the memory plane | Subsystem notes for the four memory layers: modules, configuration, timeouts and their history. Implementation detail, not a user guide |
+| [upgrade-l4-pgvector.md](upgrade-l4-pgvector.md) | operators enabling Layer 4 on pgvector | Why not to swap `postgres:16-alpine` for a pgvector image under an existing volume (measured), the opt-in separate Postgres, dump/restore, Milvus re-embed |
 
 ## Evidence
 

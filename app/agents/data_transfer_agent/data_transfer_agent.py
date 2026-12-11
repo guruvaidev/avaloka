@@ -1170,6 +1170,21 @@ def _unsafe_script_literals(final_state: dict) -> List[Tuple[str, str]]:
     ]
 
 
+def _unsafe_literals_messages(unsafe: List[Tuple[str, str]]) -> Tuple[str, str]:
+    """The user's error_message and the log line for ``_unsafe_script_literals`` hits.
+
+    The user sees the offending values; the log only sees which fields they were
+    (table and file names are customer data and stay out of the logs).
+    """
+    error_message = (
+        "Transfer aborted: "
+        + "; ".join(f"{what} contains unsupported characters: {val!r}" for what, val in unsafe)
+        + ". Quotes, backslashes and newlines are not allowed in table names or file paths."
+    )
+    log_message = "Transfer aborted: unsupported characters in " + ", ".join(what for what, _ in unsafe)
+    return error_message, log_message
+
+
 def make_injection_script(final_state: dict) -> str:
     """
     Assembles the complete, self-contained Python script that a Ray pod will
@@ -2079,12 +2094,8 @@ def data_transfer_pipeline(
         unsafe = _unsafe_script_literals(final_state)
         if unsafe:
             final_state["destination_schema_compatible"] = False
-            final_state["error_message"] = (
-                "Transfer aborted: "
-                + "; ".join(f"{what} contains unsupported characters: {val!r}" for what, val in unsafe)
-                + ". Quotes, backslashes and newlines are not allowed in table names or file paths."
-            )
-            logger.error("[%s] %s", _ts(), final_state["error_message"])
+            final_state["error_message"], log_message = _unsafe_literals_messages(unsafe)
+            logger.error("[%s] %s", _ts(), log_message)
             return final_state, None
         dest_creds = final_state.get("destination_db_credentials") or {}
         final_state["destination_sslmode"] = (

@@ -7,8 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { AlertTriangle, Database, Loader2, Table as TableIcon, Play } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { backendApi } from "@/lib/api/backendApi";
-import { BACKEND_API_BASE } from "@/lib/api/backend-config";
-import { MCP_TOOL_BASE } from "@/lib/api/mcp-config";
+import { MCP_TOOL_TARGET } from "@/lib/api/mcp-config";
 import { mcpProxyFetch, proxyFetch } from "@/lib/api/backendApi";
 
 import { openDatasetsInProAnalysis } from "@/lib/open-analysis-from-datasets";
@@ -263,7 +262,7 @@ export function DatabaseQueryModal({
     try {
       const { apiKey } = await decryptApiKey(connection.id);
       
-      const res = await mcpProxyFetch(MCP_TOOL_BASE, "/call_tool", {
+      const res = await mcpProxyFetch(MCP_TOOL_TARGET, "/call_tool", {
           method: "POST",
           headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
           body: JSON.stringify({ method: "call_tool", params: { name, arguments: args } }),

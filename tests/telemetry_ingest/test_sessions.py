@@ -44,7 +44,7 @@ class _Session:
 
     def _event_id(self, what):
         # Hex, as the ingest requires, and derived from the whole session id.
-        return hashlib.md5(f"{self.session_id}-{what}-{self._n:04d}".encode()).hexdigest()
+        return hashlib.sha256(f"{self.session_id}-{what}-{self._n:04d}".encode()).hexdigest()
 
     def start(self, agent):
         seq = self._next()

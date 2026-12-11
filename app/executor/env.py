@@ -38,16 +38,14 @@ from __future__ import annotations
 import os
 from typing import Dict, Mapping, Optional
 
-#: Third-party usage beacons and the cloud-metadata credential probe, off.
-#: The subset of 2.0's ``app/core/thirdparty_optout.py`` a script can trigger.
+from app.core.thirdparty_optout import RAY_REPORT_URL_VAR, THIRDPARTY_TELEMETRY_OPTOUT_ENV
+
+#: Third-party usage beacons (app/core/thirdparty_optout.py) and the
+#: cloud-metadata credential probe, off. Ray's report URL is left out: a script
+#: only starts Ray through ``ray.init``, which posts nothing when reports are
+#: off, and no URL passes into a script's environment.
 THIRDPARTY_OPTOUT_ENV: Dict[str, str] = {
-    "DO_NOT_TRACK": "true",                # daft; also mlflow, HF hub
-    "SCARF_NO_ANALYTICS": "true",          # daft's Scarf gateway
-    "ORT_DISABLE_TELEMETRY": "1",          # onnxruntime 1DS
-    "ANONYMIZED_TELEMETRY": "False",       # chromadb
-    "MLFLOW_DISABLE_TELEMETRY": "true",    # mlflow 3.x
-    "HF_HUB_DISABLE_TELEMETRY": "1",       # huggingface_hub
-    "RAY_USAGE_STATS_ENABLED": "0",        # ray
+    **{k: v for k, v in THIRDPARTY_TELEMETRY_OPTOUT_ENV.items() if k != RAY_REPORT_URL_VAR},
     "AWS_EC2_METADATA_DISABLED": "true",   # botocore: no 169.254.169.254 probe
 }
 

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="470" viewBox="0 0 720 470" role="img" aria-labelledby="t d">
+<title id="t">How Avaloka works</title>
+<desc id="d">You ask a question. The planner, sampler and profiler read the data and plan the analysis. The coder writes Python and the validator checks it in three layers before it runs; a failed check sends it back to the coder. The executor runs the code locally, as a Kubernetes job or on a Ray cluster, and the trainer fits models. Three checks stand between a result and you: integrity, evaluation and the claim verifier. A model provider of your choice serves every agent.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#444"/></marker></defs>
+<rect x="1" y="1" width="718" height="468" rx="14" fill="#fff" stroke="#d0d7de" stroke-width="2"/>
+<g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" text-anchor="middle" fill="#1f2328">
+<rect x="20" y="20" width="680" height="46" rx="10" fill="#ddf4ff" stroke="#0969da" stroke-width="2"/>
+<text x="360" y="49" font-size="18" font-weight="700">You ask a question in plain language</text>
+<rect x="20" y="92" width="680" height="82" rx="10" fill="#ddf4ff" stroke="#0969da" stroke-width="2"/>
+<text x="360" y="118" font-size="16" font-weight="700">Understand and plan</text>
+<text x="360" y="142" font-size="14" fill="#47525d">Planner · Sampling and profiling · Planner graph</text>
+<text x="360" y="162" font-size="13" fill="#47525d">reads the data, finds the columns that matter, plans the analysis</text>
+<rect x="20" y="200" width="330" height="96" rx="10" fill="#fff1d6" stroke="#9a6700" stroke-width="2"/>
+<text x="185" y="226" font-size="16" font-weight="700">Write and check the code</text>
+<text x="185" y="250" font-size="14" fill="#47525d">Coder → Validator (3 layers)</text>
+<text x="185" y="272" font-size="13" fill="#47525d">a failed check goes back to the coder</text>
+<rect x="370" y="200" width="330" height="96" rx="10" fill="#fff1d6" stroke="#9a6700" stroke-width="2"/>
+<text x="535" y="226" font-size="16" font-weight="700">Run and train</text>
+<text x="535" y="250" font-size="14" fill="#47525d">Execution · Model training · Visualization</text>
+<text x="535" y="272" font-size="13" fill="#47525d">on your laptop, a Kubernetes job or a Ray cluster</text>
+<rect x="20" y="322" width="680" height="82" rx="10" fill="#dafbe1" stroke="#1a7f37" stroke-width="2"/>
+<text x="360" y="348" font-size="16" font-weight="700">Three checks before you see a result</text>
+<text x="360" y="372" font-size="14" fill="#47525d">Integrity (no leaked targets) · Evaluation (beat a trivial baseline) · Claim verifier (words match numbers)</text>
+<text x="360" y="392" font-size="13" fill="#47525d">the claim verifier uses no language model</text>
+<rect x="20" y="424" width="680" height="30" rx="8" fill="#f6f8fa" stroke="#57606a" stroke-width="1.5"/>
+<text x="360" y="444" font-size="13" fill="#47525d">Every agent that needs a model uses the provider you choose, including one on your own hardware</text>
+<path d="M360 66V90M360 174V198M185 296L300 320M535 296L420 320" stroke="#444" stroke-width="2" fill="none" marker-end="url(#a)"/>
+<path d="M350 248H368" stroke="#444" stroke-width="2" fill="none" marker-end="url(#a)"/>
+</g>
+</svg>

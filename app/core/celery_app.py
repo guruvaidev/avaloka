@@ -101,7 +101,8 @@ class AvalokaEntry(RedBeatSchedulerEntry):
 # Housekeeping entries that run every few minutes for ever: the scheduler does
 # not append their run ids to task_data (which exists for user schedules' run
 # history and would otherwise grow without end).
-_UNTRACKED_BEAT_ENTRIES = {"reap-idle-user-ray-clusters", "purge-celery-task-results"}
+_UNTRACKED_BEAT_ENTRIES = {"reap-idle-user-ray-clusters", "purge-celery-task-results",
+                           "reap-legacy-trainer-clusters"}
 
 
 class AvalokaScheduler(RedBeatScheduler):
@@ -235,15 +236,15 @@ def _register_side_tasks(**_kwargs):
     """Register tasks the API dispatches with ``.delay()`` from other modules.
 
     Seen on the kind deploy: every scheduled run ended with
-    ``KeyError: 'app.services.milvus_recorder.record_execution_to_milvus'`` in
+    ``KeyError: 'app.services.episodic_recorder.record_execution_episode'`` in
     the worker, because nothing on the worker side imported that module, so
     the execution insight was never recorded. A failing import only logs: the
     recorder is a side channel, not the run.
     """
     try:
-        import app.services.milvus_recorder  # noqa: F401
+        import app.services.episodic_recorder  # noqa: F401
     except Exception as exc:  # noqa: BLE001
-        logger.warning("[worker] milvus recorder task not registered (%s: %s)", type(exc).__name__, exc)
+        logger.warning("[worker] episodic recorder task not registered (%s: %s)", type(exc).__name__, exc)
     try:
         from app.infra import training_tasks
         training_tasks.tasks()
@@ -1170,6 +1171,14 @@ def reap_orphan_ray() -> dict:
     return {"acted": ray_reaper.reap_orphan_ray()}
 
 
+@celery_app.task(name="app.core.celery_app.reap_legacy_trainer_clusters")
+def reap_legacy_trainer_clusters() -> dict:
+    """Per-job RayClusters on the trainer GKE cluster (opt-in legacy path): expired,
+    over-age or stuck in ImagePullBackOff. Report-only until RAY_LEGACY_REAPER_DRY_RUN=0."""
+    from app.agents.mta_v2.gcp import cluster_guard
+    return cluster_guard.reap_remote()
+
+
 @celery_app.task(name="app.core.celery_app.resume_stale_training_polls")
 def resume_stale_training_polls() -> dict:
     from app.infra import training_tasks
@@ -1190,6 +1199,10 @@ if os.getenv("AVALOKA_REAPERS", "1").strip().lower() not in ("0", "false", "no")
         "reap-orphan-ray": {
             "task": "app.core.celery_app.reap_orphan_ray",
             "schedule": float(os.getenv("RAY_ORPHAN_REAP_EVERY_S", "3600")),
+        },
+        "reap-legacy-trainer-clusters": {
+            "task": "app.core.celery_app.reap_legacy_trainer_clusters",
+            "schedule": float(os.getenv("RAY_LEGACY_REAP_EVERY_S", "600")),
         },
         "resume-stale-training-polls": {
             "task": "app.core.celery_app.resume_stale_training_polls",

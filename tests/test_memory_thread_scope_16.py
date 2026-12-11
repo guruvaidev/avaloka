@@ -6,7 +6,7 @@ On 1.6 a thread is bound to the session it was created in (POST /threads ->
 bind_thread_session), and every thread a browser opens on a dataset shares that
 session. The memory plane kept learned hints, explicit preferences and past
 queries per session (in process and in Redis under ctxmem:<session>:...), and
-Chroma signatures and Milvus insights per user, so a hint learned in one
+Chroma signatures and Layer 4 insights per user, so a hint learned in one
 conversation was served to every other one. tests/test_memory_thread_scope.py
 (ported from 2.0 #580) covers the user-keyed stores; this file covers the
 session-keyed ones, which 2.0's tests do not reach because 2.0 threads do not
@@ -67,7 +67,7 @@ class _DictRedis:
 
 
 class _Empty:
-    """Chroma/Milvus/Postgres with nothing stored."""
+    """Chroma/Layer 4/Postgres with nothing stored."""
 
     _vector_dim = 8
 
@@ -101,7 +101,7 @@ def _orchestrator():
     mo._explicit_llm = object()
     mo._init_runtime_state()
     mo.redis = _DictRedis()
-    mo.chroma = mo.milvus = mo.postgres = _Empty()
+    mo.chroma = mo.episodic = mo.postgres = _Empty()
     mo._embed = MagicMock(return_value=[0.0] * 8)
     mo._extract_context_with_llm = _learner
     return mo
@@ -141,7 +141,7 @@ def test_a_hint_learned_in_one_thread_is_not_served_to_another_thread_of_the_sam
 
 def test_an_explicit_preference_stays_in_its_thread_as_a_session_hint(monkeypatch):
     """Stored through the planner's entry point. The in-process preference
-    store is per thread too; what crosses threads is the Milvus copy, and only
+    store is per thread too; what crosses threads is the Layer 4 copy, and only
     if it is a style preference (memory_scope)."""
     import app.services.memory_plane as mp
     mo = _orchestrator()

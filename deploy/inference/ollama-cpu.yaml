@@ -2,21 +2,29 @@
 # -----------------------------------------------------------------------------
 # Local, CPU-only OpenAI-spec LLM for laptop / kind development.
 #
-# Serves a small (~4B) instruct model through Ollama's OpenAI-compatible API
+# Serves Granite 4.0 3B through Ollama's OpenAI-compatible API
 # (POST /v1/chat/completions) so the Avaloka agent stack can run end-to-end with
-# NO cloud dependency and NO GPU. Point the app at it with:
+# NO cloud dependency. Point the app at it with:
 #
 #     INFERENCE_PROVIDER=local
 #     INFERENCE_LOCAL_BASE_URL=http://avaloka-local-llm:11434/v1
-#     INFERENCE_LOCAL_MODEL_LARGE=qwen3:4b-instruct-2507-q4_K_M
-#     INFERENCE_LOCAL_MODEL_SMALL=qwen3:4b-instruct-2507-q4_K_M
+#     INFERENCE_LOCAL_MODEL_LARGE=granite4:3b
+#     INFERENCE_LOCAL_MODEL_SMALL=granite4:3b
 #
-# Default model: Qwen3-4B-Instruct-2507 (Ollama tag
-# qwen3:4b-instruct-2507-q4_K_M), licensed Apache-2.0. It replaced
-# Qwen2.5-3B-Instruct, whose weights are under the Qwen Research licence and so
-# cannot be the default of a commercial edition. The Avaloka agents drive the
-# model almost entirely through OpenAI tool/function calls and strict JSON; the
-# Instruct-2507 build has no thinking mode, so tool calls come back clean.
+# Default model: Granite 4.0 3B (IBM; Ollama tag granite4:3b), licensed
+# Apache-2.0. 2.1 GB on disk, tool calling. Measured resident memory is about
+# 5 GB at the 32k context served below (2.5 GB at 4k, 13 GB at 128k), so the pod
+# asks for 8 Gi and is capped at 12 Gi.
+#
+# Quality option: gpt-oss-20b (OpenAI; Ollama tag gpt-oss:20b, Apache-2.0), a
+# reasoning model. 13 GB on disk and 12-13 GB resident: to use it set MODEL
+# below and both INFERENCE_LOCAL_MODEL_* to gpt-oss:20b, and raise the resources
+# to requests 16Gi / limits 24Gi. The local provider sends it
+# reasoning_effort="low" (INFERENCE_LOCAL_REASONING_EFFORT to change it).
+# The Avaloka agents drive the model almost entirely through OpenAI
+# tool/function calls and strict JSON.
+# Not measured: this manifest on a CPU-only node. Both models were measured
+# through Ollama on an Apple-silicon Mac (deploy/inference/README.md).
 # Swap it by editing MODEL below (any Ollama tag) — the agents are unchanged —
 # but check the licence first: tests/test_local_model_licence.py holds every
 # shipped tag to an allowlist of permissive licences.
@@ -24,7 +32,7 @@
 # Quick start (kind):
 #     kubectl apply -f deploy/inference/ollama-cpu.yaml
 #     kubectl rollout status deploy/avaloka-local-llm --timeout=600s
-# First rollout pulls the model (~2.5 GB) before it becomes Ready.
+# First rollout pulls the model (~2.1 GB; ~13 GB for gpt-oss:20b) before it becomes Ready.
 # -----------------------------------------------------------------------------
 apiVersion: apps/v1
 kind: Deployment
@@ -57,8 +65,12 @@ spec:
             # Keep the model resident so the first agent call is not cold.
             - name: OLLAMA_KEEP_ALIVE
               value: "-1"
+            # Ollama sizes its cache to the context it serves; the model allows
+            # 128k. 32k covers the agents' prompts and keeps granite4:3b near 5 GB.
+            - name: OLLAMA_CONTEXT_LENGTH
+              value: "32768"
             - name: MODEL
-              value: "qwen3:4b-instruct-2507-q4_K_M"
+              value: "granite4:3b"
           command: ["/bin/sh", "-c"]
           args:
             - |
@@ -89,12 +101,14 @@ spec:
             initialDelaySeconds: 30
             periodSeconds: 30
           resources:
+            # Sized for granite4:3b (about 5 GB resident at 32k context). For
+            # gpt-oss:20b (12-13 GB resident) use memory 16Gi / 24Gi.
             requests:
-              cpu: "500m"
-              memory: "4Gi"
-            limits:
-              cpu: "4"
+              cpu: "2"
               memory: "8Gi"
+            limits:
+              cpu: "8"
+              memory: "12Gi"
           volumeMounts:
             - name: models
               mountPath: /root/.ollama

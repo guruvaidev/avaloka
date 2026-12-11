@@ -9,7 +9,6 @@ from langchain_core.messages import HumanMessage
 
 from app.api.workflow import build_graph
 from app.graph.etl_state import ETLState
-from app.services.db.milvus_client import milvus_client
 
 
 @pytest.fixture(scope="session")
@@ -78,15 +77,16 @@ def test_e2e_youtube_aggregation_target(compiled_graph, youtube_dataset_path, tm
 # Phase 5.3: Memory Validation
 # ---------------------------------------------------------------------------
 @pytest.mark.e2e
-@patch('app.services.milvus_recorder.record_execution_to_milvus.delay')
-def test_e2e_youtube_milvus_trigger(mock_record_delay, compiled_graph, youtube_dataset_path, tmp_path):
+@patch('app.services.db.episodic_backend.get_episodic_backend', return_value=MagicMock(enabled=True))
+@patch('app.services.episodic_recorder.record_execution_episode.delay')
+def test_e2e_youtube_episodic_trigger(mock_record_delay, _backend, compiled_graph, youtube_dataset_path, tmp_path):
     """
     Test Phase 5.3: Memory Validation.
-    Ensure Layer 4 (Milvus) tasks are correctly triggered.
+    Ensure Layer 4 (episodic) tasks are correctly triggered.
     """
-    output_location = tmp_path / "youtube_output_milvus.csv"
+    output_location = tmp_path / "youtube_output_episodic.csv"
     prompt = f"Find the top 5 YouTube channels with the highest video views."
-    session_id = "test_youtube_milvus_session_1"
+    session_id = "test_youtube_episodic_session_1"
     
     initial_state = ETLState(
         messages=[HumanMessage(content=prompt)],
@@ -106,7 +106,7 @@ def test_e2e_youtube_milvus_trigger(mock_record_delay, compiled_graph, youtube_d
     assert exec_result.get("status") in ["success", "completed"]
     
     # Verify the celery background task was triggered
-    assert mock_record_delay.called, "record_execution_to_milvus.delay was not called!"
+    assert mock_record_delay.called, "record_execution_episode.delay was not called!"
     
     # Verify the correct session ID was passed
     args, kwargs = mock_record_delay.call_args

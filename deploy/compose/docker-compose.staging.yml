@@ -2,10 +2,15 @@ version: '3.8'
 
 services:
   chromadb:
-    image: chromadb/chroma:latest
+    # Same version and digest as the Helm chart (chroma.image in values.yaml).
+    image: chromadb/chroma:1.5.9@sha256:1e0b73a187a28757c572acba508c46f48c9e8b0acaf5c20e6d95cdedce1acdf6
     container_name: staging-chromadb
+    environment:
+      # chroma's product telemetry, off (app/core/thirdparty_optout.py).
+      ANONYMIZED_TELEMETRY: "False"
     ports:
-      - "8000:8000"
+      # Loopback only: the server has no authentication (SECURITY.md).
+      - "127.0.0.1:8000:8000"
     volumes:
       - ./volumes/staging_chroma:/chroma/chroma
 

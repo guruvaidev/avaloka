@@ -975,6 +975,32 @@ class TestInferenceEncoding:
         ) == [1.0, 0.0]
         assert "alice@example.com" not in str(cfg.preprocessing)
 
+    def test_uncastable_value_is_not_logged(self, caplog):
+        # The row cell is customer data; the warning may say the cast failed
+        # and for which feature, but must not quote the value itself.
+        import logging
+        from app.agents.mta_v2.inference import InferenceInterface
+        from app.agents.mta_v2.model import ModelConfig
+
+        cfg = ModelConfig(
+            input_size=1,
+            output_size=1,
+            hidden_sizes=[4],
+            feature_names=["salary"],
+            preprocessing={"feature_scaling": {"salary": {"mean": 42.0, "std": 1.0}}},
+        )
+        cell = "SW1A 1AA / 0207-946-0958"
+
+        with caplog.at_level(logging.WARNING):
+            value = InferenceInterface._encode_feature_value("salary", cell, cfg)
+
+        assert value == 42.0  # the training mean
+        logged = "\n".join(r.getMessage() for r in caplog.records)
+        assert "cannot be cast to float" in logged
+        assert cell not in logged
+        assert "SW1A" not in logged
+        assert "str" in logged
+
 
 # ---------------------------------------------------------------------------
 # Tests: _is_local_data_source

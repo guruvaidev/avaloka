@@ -13,9 +13,15 @@ The fallback is OPT-IN because on a deployed host that file is the PLATFORM's ke
 so an unattended fallback would silently run a tenant's transfer as the platform.
 """
 import json
+import os
+import stat
 
+import pytest
+
+import app.data_transfer_docker.docker_run as docker_run
 from app.data_transfer_docker.docker_run import (
     _write_container_gcs_sa,
+    launch_docker_pipeline,
     _GCS_SA_FILENAME,
 )
 
@@ -101,3 +107,74 @@ def test_invalid_json_key_is_rejected(tmp_path, monkeypatch):
     monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
     assert _write_container_gcs_sa(tmp_path, "job-5", "not-json{") is None
     assert not (tmp_path / _GCS_SA_FILENAME).exists()
+
+
+# ── the key file: owner-only while the container runs, gone afterwards ───────
+#
+# The job dir is pipeline_runs/<job> under the host's cwd, mounted read-only
+# into the container. A key left there outlives the transfer and is readable by
+# every local user, so it is written 0600 and removed in the runner's finally.
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
+def test_key_file_is_owner_only_even_when_rewritten(tmp_path, monkeypatch):
+    monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
+    (tmp_path / _GCS_SA_FILENAME).write_text("stale")       # an earlier run's file, 0644
+    _write_container_gcs_sa(tmp_path, "job-m", json.dumps(_SA))
+    mode = stat.S_IMODE((tmp_path / _GCS_SA_FILENAME).stat().st_mode)
+    assert mode == 0o600, oct(mode)
+
+
+class _FakeContainer:
+    def __init__(self, key_path, status=0):
+        self.name = "dta_fake"
+        self._key_path = key_path
+        self._status = status
+        self.key_present_while_running = None
+
+    def wait(self, timeout=None):
+        self.key_present_while_running = self._key_path.exists()
+        return {"StatusCode": self._status}
+
+    def logs(self):
+        return b""
+
+    def remove(self, force=False):
+        pass
+
+
+def _fake_docker(monkeypatch, container):
+    class _Containers:
+        def run(self, **kwargs):
+            return container
+    class _Client:
+        containers = _Containers()
+    monkeypatch.setattr(docker_run.docker, "from_env", lambda: _Client())
+
+
+def test_launch_removes_key_after_the_container_exits(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
+    key_path = tmp_path / "pipeline_runs" / "job-rm" / _GCS_SA_FILENAME
+    container = _FakeContainer(key_path)
+    _fake_docker(monkeypatch, container)
+
+    result = launch_docker_pipeline("print('hi')", job_id="job-rm", gcp_sa_json=_SA)
+
+    assert result.success
+    assert container.key_present_while_running is True   # the container could read it
+    assert not key_path.exists()                          # and nothing outlives the run
+    assert (key_path.parent / "injection_script.py").exists()   # the (credential-free) script stays
+
+
+def test_launch_removes_key_when_the_daemon_is_down(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
+
+    def _down():
+        raise RuntimeError("Cannot connect to the Docker daemon")
+    monkeypatch.setattr(docker_run.docker, "from_env", _down)
+
+    result = launch_docker_pipeline("print('hi')", job_id="job-down", gcp_sa_json=_SA)
+
+    assert not result.success
+    assert not (tmp_path / "pipeline_runs" / "job-down" / _GCS_SA_FILENAME).exists()

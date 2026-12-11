@@ -38,12 +38,23 @@ their licenses are:
   - sqlglot ....................................... MIT
       Copyright (c) 2026 Toby Mao
 
+  - pgvector (optional: the Helm chart's memory.l4Backend=pgvector runs the
+    pgvector/pgvector:pg16 image) ............... PostgreSQL License
+      Portions Copyright (c) 1996-2026, PostgreSQL Global Development Group;
+      Portions Copyright (c) 1994, The Regents of the University of California.
+      Pulled by the cluster at run time, not redistributed here. Licence text
+      read from /usr/share/doc/pgvector/LICENSE in the image (extension 0.8.7).
+
 Model weights are likewise NOT redistributed here. The local-inference
 manifests (deploy/inference/, the Helm chart's localLLM) download them at run
 time from their publishers. The defaults and their licenses are:
 
-  - Qwen3-4B-Instruct-2507 (Ollama: qwen3:4b-instruct-2507-q4_K_M) . Apache-2.0
-  - Qwen2.5-14B-Instruct (vLLM GPU default) ...................... Apache-2.0
+  - Granite 4.0 3B (Ollama: granite4:3b, the default) ............ Apache-2.0
+  - gpt-oss-20b (Ollama: gpt-oss:20b, the quality option; vLLM GPU) Apache-2.0
+
+The dependencies that are not plainly permissive (LGPL, MPL-2.0, notice-bearing
+Apache-2.0, and the ones that are excluded) are explained in
+`THIRD_PARTY_LICENSES.md`.
 
 For the authoritative and complete list, see `requirements.txt` and the
 metadata of each installed distribution (`pip show <package>`). This NOTICE is
