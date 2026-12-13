@@ -169,7 +169,14 @@ def _state_for(user_id: str) -> Dict[str, Any]:
 
 
 @pytest.mark.parametrize("victim", ["b_finance", "b_hr"])
-def test_user_a_naming_user_bs_database_gets_no_handle_and_no_fetch(two_users, stub_pipeline, monkeypatch, victim):
+@pytest.mark.parametrize("service_token", [None, "svc-token"])
+def test_user_a_naming_user_bs_database_gets_no_handle_and_no_fetch(
+        two_users, stub_pipeline, monkeypatch, victim, service_token):
+    # Both environments, so the result does not depend on what the runner exports.
+    if service_token is None:
+        monkeypatch.delenv("MCP_SERVICE_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("MCP_SERVICE_TOKEN", service_token)
     net = _Network(["a_sales", "a_warehouse", "b_finance", "b_hr"])
     monkeypatch.setattr(planner_mod, "requests", net)
     state = _state_for(USER_A)
@@ -180,10 +187,17 @@ def test_user_a_naming_user_bs_database_gets_no_handle_and_no_fetch(two_users, s
         user_prompt=f"transfer orders from a_sales to {victim}"))
     assert f"Destination **`{victim}`** not registered" in msg
     assert victim not in state["dta_database_registry"]
-    # Asked as A (ownership decides, decision 1 of the 1.7 merge), and refused;
-    # nothing A sent carried B's key or anything but A's own identity.
-    victim_calls = [h for u, h in net.calls if f"/customers/{victim}/" in u]
-    assert all(assertion_user(h) == USER_A for h in victim_calls)
+    # Whatever names B's database carries A's identity and nothing else, and is
+    # refused (ownership decides): /credentials is
+    # asked as A's signed assertion (404), and, only when MCP_SERVICE_TOKEN is
+    # set (CI's environment sets it; a laptop's may not), the service token's
+    # /status probe names A too. That probe releases no handle; the service
+    # identity is never sent to B's /credentials.
+    victim_calls = [(u, h) for u, h in net.calls if f"/customers/{victim}/" in u]
+    for u, h in victim_calls:
+        if assertion_user(h) == USER_A:
+            continue
+        assert u.endswith("/status") and h.get("X-Avaloka-User") == USER_A and "Authorization" not in h, (u, h)
     assert not [h for _, h in net.calls if two_users.keys[victim] in json.dumps(h)]
 
 

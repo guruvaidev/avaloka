@@ -159,6 +159,19 @@ ray[air,serve]==2.57.0 ; sys_platform == "darwin" and platform_machine == "x86_6
 # conda's Ray brings OpenTelemetry's HTTP exporter; chromadb then has pip upgrade
 # the shared parts of the family past it. Lift the exporter with them.
 opentelemetry-exporter-otlp-proto-http>=1.45.2 ; sys_platform == "darwin" and platform_machine == "x86_64"
+# Keep the OpenTelemetry family on 1.45.x / 0.66b. Ray pulls the Prometheus
+# exporter unpinned, so the main environment would take 0.67b1 and with it
+# opentelemetry-api/sdk 1.46. langgraph-api 0.17 caps the exporter <0.67, so the
+# server venv (scripts/langgraph_server_tests.sh, --system-site-packages over this
+# environment) installs 1.45.3. opentelemetry is a namespace package: two
+# versions on one path mix (opentelemetry.logs from 1.46, environment_variables
+# from 1.45) and `import fastapi` fails on OTEL_PYTHON_LOGGER_PROVIDER. With the
+# same cap here both environments resolve to one family. Lift it together with
+# langgraph-api's. The exporter's floor is there because 0.66 is a beta (b3): a
+# bare <0.67 excludes it and the resolver falls back to 0.42b0.
+opentelemetry-api<1.46
+opentelemetry-sdk<1.46
+opentelemetry-exporter-prometheus>=0.66b0,<0.67
 onnx>=1.15.0
 # Pinned: 1.31.0 is the version whose 1DS telemetry was measured and whose
 # ORT_DISABLE_TELEMETRY opt-out is tested (tests/test_thirdparty_optout.py).
