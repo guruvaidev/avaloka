@@ -344,7 +344,7 @@ assert_present:
     - "Not tested on"
     # The images the README shows, and the open ChromaDB advisory, which must
     # not drop out of a rewrite while no fixed release exists.
-    - "docs/images/avaloka-logo.svg"
+    - "docs/images/avaloka-logo.png"
     - "docs/images/avaloka-architecture.png"
     - "SECURITY.md#chromadb-no-fixed-release"
   SECURITY.md:
@@ -352,8 +352,6 @@ assert_present:
     - "GHSA-36p7-vc44-83pf"
     - "GHSA-2wm9-hf6c-p5cr"
     - "GHSA-xph7-9rjv-w5fr"
-  docs/images/avaloka-logo.svg:
-    - "<svg"
   app/infra/providers/factory.py:
     - "CLOUD_PLATFORMS"
     - "cloud_provisioning"

@@ -1,7 +1,5 @@
-<!-- LOGO SLOT: docs/images/avaloka-logo.svg is a placeholder, not the Avaloka logo.
-     Replace that one file (same name) with the real logo, then update the alt text. -->
 <p align="center">
-  <img src="docs/images/avaloka-logo.svg" width="360" alt="Placeholder for the Avaloka logo">
+  <img src="docs/images/avaloka-logo.png" width="360" alt="Avaloka">
 </p>
 
 # Avaloka
