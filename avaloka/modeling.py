@@ -54,9 +54,20 @@ def _feature_types(X: pd.DataFrame) -> tuple[list[str], list[str]]:
     categorical = [c for c in X.columns if c not in numeric]
     return numeric, categorical
 
+def _replace_pd_na_in_categorical(X: pd.DataFrame, categorical: list[str]) -> pd.DataFrame:
+    if not categorical:
+        return X
+    X = X.copy()
+    for col in categorical:
+        s = X[col]
+        if pd.api.types.is_object_dtype(s) or isinstance(s.dtype, pd.CategoricalDtype) or pd.api.types.is_string_dtype(s):
+            X[col] = s.astype(object).where(pd.notna(s), np.nan)
+    return X
+
 
 def build_preprocessor(X: pd.DataFrame) -> ColumnTransformer:
     numeric, categorical = _feature_types(X)
+    X = _replace_pd_na_in_categorical(X, categorical)
     num_pipe = Pipeline([
         ("impute", SimpleImputer(strategy="median")),
         ("scale", StandardScaler()),
@@ -262,6 +273,8 @@ def train_candidates(
         raise ValueError(
             "No usable features remain after dropping identifier-like columns."
         )
+    _, _cat_cols = _feature_types(X)
+    X = _replace_pd_na_in_categorical(X, _cat_cols)
     y = data[target]
 
     if task != "regression":
