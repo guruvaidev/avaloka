@@ -325,6 +325,23 @@ def test_batch_inference_starts_on_a_ray_whose_resource_limits_are_read_only():
     scope["init_ray"]()
 
 
+def test_the_gpu_opt_in_is_documented_and_named_the_same_everywhere():
+    """ACCELERATOR (images) and AVALOKA_ACCELERATOR / --gpu (installer): as the docs give them."""
+    for rel in SWITCHABLE:
+        text = (ROOT / rel).read_text()
+        assert re.search(r"^ARG ACCELERATOR=cpu$", text, re.M), f"{rel}: the default must be cpu"
+    install = (ROOT / "scripts/install.sh").read_text()
+    assert "--gpu)" in install and "AVALOKA_ACCELERATOR" in install
+    docs = (ROOT / "docs/deployment.md").read_text() + (ROOT / "docs/INSTALL.md").read_text()
+    assert "--build-arg ACCELERATOR=gpu" in docs and "install.sh --gpu" in docs
+
+
+def test_the_changelog_and_licence_row_say_cpu_is_the_default():
+    licences = (ROOT / "THIRD_PARTY_LICENSES.md").read_text()
+    (row,) = [line for line in licences.splitlines() if line.startswith("| `nvidia-*`")]
+    assert "Default installs are CPU-only" in row and "ACCELERATOR=gpu" in row
+
+
 def test_the_scheduler_compose_services_install_cpu_torch_before_the_requirements():
     """They pip install at start-up inside python:3.11-slim, outside any Dockerfile."""
     text = (ROOT / "deploy/compose/docker-compose.scheduler.yml").read_text()

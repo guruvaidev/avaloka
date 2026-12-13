@@ -132,12 +132,12 @@ def test_split_conformal_regression_and_classification():
     assert classification.efficiency >= 1.0
 
 
-def test_question_plan_routes_dab_specialists_without_claiming_new_tools():
+def test_question_plan_routes_specialists_without_claiming_new_tools():
     plan = build_question_plan(
-        "Which state has the highest proportion of businesses offering WiFi? Return only the state.",
-        "MongoDB nested business records and SQLite reviews",
+        "Which marina rents out the largest share of its berths, by proportion? Return only the marina.",
+        "MongoDB nested berth records and SQLite rental log",
     )
-    source_map = build_source_map("MongoDB nested business records and SQLite reviews")
+    source_map = build_source_map("MongoDB nested berth records and SQLite rental log")
     route = route_specialists(plan, source_map)
     assert plan.statistical_intent == "descriptive"
     assert plan.join_required

@@ -238,7 +238,7 @@ RECIPE_CUES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("describe", (
         r"\bdistribution\b", r"\baverage\b", r"\bmean\b", r"\bmedian\b", r"\btypical\b",
         r"\bdescribe\b(?! (?:the |this |my )?(?:data|file|dataset|table|csv|spreadsheet)\b)", r"\bspread\b",
-        r"\brange\b", r"\bpercentile", r"\bquartile", r"\bhistogram\b", r"\bskew", r"\bvariab",
+        r"\brange\b", r"\bpercentile", r"\bquartile", r"\bhistogram\b", r"\bskew", r"\bvariab", r"\bvariation\b", r"\bdispersion\b",
         r"\bstandard deviation\b", r"\bstats? (?:for|of|on)\b",
         r"\bsummar(?:y|ise|ize)\b(?! (?:of )?(?:the |this |my )?(?:data|file|dataset|table|csv|spreadsheet)\b)",
         r"\bhow (?:big|large|long|high|low|much) (?:is|are) (?:a |an |the )?typical\b", r"\bshape\b")),
@@ -464,6 +464,76 @@ def _mask_time_columns(question: str, sem: Mapping[str, ColumnSemantics]) -> str
     return text
 
 
+#: "compare the spread / distribution / variation of X" asks how one figure is
+#: spread, not how two periods differ, though "compare" still cues periods.
+_COMPARE_A_DISTRIBUTION = re.compile(
+    r"\bcompar\w*\s+(?:the\s+|their\s+|its\s+)?(?:\w+\s+)?"
+    r"(?:spread|distribution|variation|variability|dispersion|range|volatility)s?\b", re.IGNORECASE)
+#: Words that ask for the shape of a figure, which "by <dimension>" does not
+#: turn into group means: "the spread of mrr by plan" is still a description.
+_SHAPE_WORDS = re.compile(
+    r"\b(?:distribution|spread|range|percentiles?|quartiles?|histogram|skew\w*|variab\w*|variation|"
+    r"dispersion|standard deviation|shape)\b", re.IGNORECASE)
+_GROUPING_WORD = re.compile(r"\b(?:by|per|across|for each|within|between)\b", re.IGNORECASE)
+_SUPERLATIVES = frozenset({
+    "most", "highest", "lowest", "least", "largest", "biggest", "smallest", "greatest", "fewest",
+    "best", "worst", "top", "bottom"})
+_QUESTION_WORDS = frozenset({"which", "what", "who"})
+#: Recipes whose cue is a verb or a statistic, which a ranking or a grouping
+#: phrase outranks: "which region drives the most revenue" ranks regions.
+_YIELDS_TO_RANKING = frozenset({"regress", "correlate", "describe"})
+
+
+def _dimension_stems(sem: Mapping[str, ColumnSemantics]) -> frozenset[str]:
+    """Stems of the distinctive tokens of every dimension column's name."""
+    out: set[str] = set()
+    for n, c in sem.items():
+        if c.role == "dimension":
+            toks = _tokens(normalise(n))
+            out.update(_stem(t) for t in ([t for t in toks if t not in _GENERIC_TOKENS] or toks))
+    return frozenset(out)
+
+
+def _is_ranking(question: str, sem: Mapping[str, ColumnSemantics]) -> bool:
+    """"which <dimension> ... the most/highest/best ...": a question that ranks
+    the groups of a dimension, whatever verb sits between (drives, has, sells).
+    The superlative must follow the dimension closely, so "which product
+    features drive churn the most" is still a drivers question."""
+    words, stems = _tokens(question), _dimension_stems(sem)
+    for w, word in enumerate(words):
+        if word not in _QUESTION_WORDS:
+            continue
+        for d in range(w + 1, min(w + 4, len(words))):
+            if _stem(words[d]) in stems and any(g in _SUPERLATIVES for g in words[d + 1: d + 4]):
+                return True
+    return False
+
+
+def _groups_by_dimension(question: str, sem: Mapping[str, ColumnSemantics]) -> bool:
+    """A "by / per / across / for each" phrase that names a dimension column:
+    a real grouping, not the "by" of "led by" or "by far"."""
+    stems = _dimension_stems(sem)
+    for m in _GROUPING_WORD.finditer(question):
+        if any(_stem(t) in stems for t in _tokens(question[m.end():])[:2]):
+            return True
+    return False
+
+
+def _arbitrate(recipe: str, tie: bool, scores: Mapping[str, float], question: str,
+               sem: Mapping[str, ColumnSemantics]) -> tuple[str, bool]:
+    """Settle the cases a count of cues gets wrong, from the column roles.
+    Returns the recipe and whether the choice is still a tie worth flagging."""
+    if recipe in _YIELDS_TO_RANKING and _is_ranking(question, sem):
+        return "segment", False                   # a ranking is decisive: nothing to flag
+    if (recipe == "describe" and "segment" in scores and not _SHAPE_WORDS.search(question)
+            and _groups_by_dimension(question, sem)):
+        return "segment", tie                     # "average revenue by region" is group means
+    if (recipe == "compare_periods" and "describe" in scores and scores[recipe] <= scores["describe"]
+            and _COMPARE_A_DISTRIBUTION.search(question)):
+        return "describe", tie                    # both cues fired, so the flag stays
+    return recipe, tie
+
+
 def _pick_outcome(question: str, fits: Sequence[tuple[str, int]]) -> str:
     """Of equally good measure mentions, the regression outcome: the later one
     when the question says one acts on the other, else the first named."""
@@ -532,6 +602,8 @@ def heuristic_intent(question: str, sem: Mapping[str, ColumnSemantics],
     focus = clauses[0] if multi else question
     scores = cue_scores(_mask_time_columns(focus, sem))
     recipe, tie = _choose_recipe(scores)
+    if recipe is not None:
+        recipe, tie = _arbitrate(recipe, tie, scores, focus, sem)
     flags: list[str] = []
     confidence = 0.0
     params: dict[str, Any] = {}

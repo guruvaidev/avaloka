@@ -6661,6 +6661,7 @@ async def send_message(
         _swarm_prompt_text: Optional[str] = None
         _swarm_findings_text: Optional[str] = None
         _swarm_findings: Optional[Dict[str, Any]] = None
+        _swarm_output_json: Optional[List[Dict[str, Any]]] = None
         _swarm_label = primary_sess.get("alias") or primary_sess.get("filename") or None
         _pending_mid = chat_swarm.pending_mission(primary_sess)
         if _pending_mid:
@@ -6669,6 +6670,7 @@ async def send_message(
                 chat_swarm.remember(primary_sess, _pending_mid, told=True)
             else:
                 _swarm_findings = chat_swarm.findings_text(_mission["records"])
+                _swarm_output_json = chat_swarm.output_rows(_mission["records"])
                 _swarm_prompt = chat_swarm.summary_prompt(
                     _mission["records"], edition=_swarm_edition, mission_id=_pending_mid,
                     finished=_mission["finished"], dataset_label=_swarm_label)
@@ -6691,6 +6693,7 @@ async def send_message(
                     _mission = await chat_swarm.run_mission(
                         user_id, dataset_path=str(_swarm_path), goal=_goal, edition=_swarm_edition)
                     _swarm_findings = chat_swarm.findings_text(_mission["records"])
+                    _swarm_output_json = _mission["output_json"]
                     _swarm_prompt = chat_swarm.summary_prompt(
                         _mission["records"], edition=_swarm_edition, mission_id=_mission["mission_id"],
                         finished=_mission["finished"], goal=_goal, dataset_label=_swarm_label)
@@ -6728,6 +6731,7 @@ async def send_message(
             selected_sample_name=primary_sess.get("selected_sample_name"),
             execution_context=_build_execution_context(_current_fidelity, primary_sess.get("selected_sample_name")),
             assistant_prompts=assistant_prompts if assistant_prompts else None,
+            output_json=_swarm_output_json,
         )
 
     # Ask once before triggering heavy cluster work for large datasets.

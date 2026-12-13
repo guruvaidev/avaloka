@@ -234,6 +234,8 @@ MERGED_MIGRATIONS = (
     "20261121090000_api_roles_no_truncate.sql",
     "20261121100000_chat_credentials_redacted.sql",
     "20261121110000_background_jobs.sql",
+    "20261208172400_email_subscriptions.sql",
+    "20261210130800_blogs.sql",
 )
 
 _KNOWN_PAIR = {name for names in KNOWN_DUPLICATES.values() for name in names}

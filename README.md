@@ -1,8 +1,3 @@
-> [!NOTE]
-> **Avaloka 2.0.0 is in development. This branch is not a release.** It is
-> published to show progress: things here may change or break, and there is no
-> 2.0.0 tag or image to install yet.
-
 <!-- LOGO SLOT: docs/images/avaloka-logo.svg is a placeholder, not the Avaloka logo.
      Replace that one file (same name) with the real logo, then update the alt text. -->
 <p align="center">
@@ -174,6 +169,18 @@ try each. This measures the data agent component (`avaloka/data_agent`), which
 is not yet what the app's chat uses. We measured it with our own harness and the benchmark's checkers,
 not its five-try protocol, so it is not a leaderboard result. Run records and
 how each result was produced are in the [pinned run report](docs/benchmarks/2.0.0-pinned-run.md).
+
+**Note on these DataAgentBench figures:** part of the data agent's answer checking and
+prompting was written from failures on specific benchmark questions. The figures were measured
+before those parts were replaced with general rules, and the effect on them was not measured.
+They are kept as published.
+
+<!-- eff2d8db:start -->
+**Later code (`eff2d8db`, one run each):** 34 of 54 with Sonnet 5.5, 33 of 54 with GPT-5.6 Terra, 22
+of 54 with `gpt-oss-120b`, 2 of 54 with `granite4:3b`. The agent's benchmark-shaped rules were
+replaced before these runs, and the runner changed too, so they are not a before-and-after of one
+change. Details, including timeouts caused by our own runner, are in [section 9 of the report](docs/benchmarks/2.0.0-pinned-run.md).
+<!-- eff2d8db:end -->
 
 ## Bring your own model
 

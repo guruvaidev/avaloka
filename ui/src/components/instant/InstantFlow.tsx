@@ -122,43 +122,54 @@ export function InstantFlow({
   const issues = [...(upload?.preview.issues ?? []), ...profileIssues];
 
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-8 sm:px-6">
-      <header className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold text-primary">{INSTANT_TAGLINE}</h1>
-        <p className="text-sm text-tertiary">
-          Drop a file or pick a sample, see its profile, then ask.
-        </p>
-      </header>
+    <div className="relative my-3 mr-3 ml-3 flex min-h-full min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border-secondary bg-primary dark:border-white/10 dark:bg-[#1A1A1E]">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-full bg-[radial-gradient(150%_100%_at_42.83%_20.65%,#4680e400_43.87%,#1565EF_150%,#fff)] dark:bg-[radial-gradient(100%_80%_at_50%_100%,#1565EF66_0%,transparent_80%)]" />
+      <div className="flex flex-1 z-1 flex-col items-center justify-center px-8 py-10">
+        {/* scrollbar-hide relative flex flex-1 flex-col overflow-y-auto"> */}
+        <main className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 py-8 sm:px-6">
+          <header className="flex flex-col gap-1">
+            <h1 className="text-2xl font-semibold text-primary">{INSTANT_TAGLINE}</h1>
+            <p className="text-sm text-tertiary">
+              Drop a file or pick a sample, see its profile, then ask.
+            </p>
+          </header>
 
-      {!upload ? (
-        <DropFirst
-          accept={INSTANT_ACCEPT}
-          limits={limits}
-          samples={SAMPLE_DATASETS}
-          busy={busy}
-          error={error}
-          onFile={start}
-          onSample={startSample}
-        />
-      ) : (
-        <>
-          <ProfilePreview
-            fileName={upload.fileName}
-            preview={upload.preview}
-            profileStatus={profileStatus}
-            profileError={profileError}
-            issues={issues}
-          />
-          <AskBox examples={EXAMPLE_QUESTIONS} busy={asking} error={askError} onAsk={ask} />
-          <button
-            type="button"
-            onClick={reset}
-            className="self-start text-sm text-tertiary underline-offset-2 hover:underline"
-          >
-            Start over with another file
-          </button>
-        </>
-      )}
-    </main>
+          {!upload ? (
+            <DropFirst
+              accept={INSTANT_ACCEPT}
+              limits={limits}
+              samples={SAMPLE_DATASETS}
+              busy={busy}
+              error={error}
+              onFile={start}
+              onSample={startSample}
+            />
+          ) : (
+            <>
+              <ProfilePreview
+                fileName={upload.fileName}
+                preview={upload.preview}
+                profileStatus={profileStatus}
+                profileError={profileError}
+                issues={issues}
+              />
+              <AskBox
+                examples={EXAMPLE_QUESTIONS}
+                busy={asking}
+                error={askError}
+                onAsk={ask}
+              />
+              <button
+                type="button"
+                onClick={reset}
+                className="self-start text-sm text-tertiary underline-offset-2 hover:underline"
+              >
+                Start over with another file
+              </button>
+            </>
+          )}
+        </main>
+      </div>
+    </div>
   );
 }

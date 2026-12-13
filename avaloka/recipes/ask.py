@@ -15,20 +15,24 @@ from __future__ import annotations
 import dataclasses
 import logging
 import os
+import re
 import threading
 from pathlib import Path
 from typing import Mapping
 
+from avaloka.domains import normalise
 from avaloka.outcomes import semantics as _sem
+from avaloka.outcomes import spec
 
 from . import library as _library  # noqa: F401  (importing registers the recipes)
 from .base import Intent, Refusal, RunResult, Verdict
 from .budget import Budget, from_env
 from .engine import (RecipesDependencyError, SourceTooLarge, connect, interrupted, out_of_memory, query,
                      readable, register, timed)
-from .intent import cue_scores, heuristic_intent
+from .intent import cue_scores, heuristic_intent, mentioned_columns
 from .intent_model import IntentClient, model_intent
 from .registry import get
+from .report import SLOT_LIMITS
 from .run import _refused, build_profile, run
 from .specs import SPECS
 
@@ -112,6 +116,54 @@ def choose_intent(question: str, sem: Mapping[str, _sem.ColumnSemantics], profil
     return dataclasses.replace(modelled, flags=flags)
 
 
+#: "which team has ...": a noun asked about. The verb that must follow keeps "which sells most" out.
+_WHICH = re.compile(r"^\W*which\s+([a-z]{3,30})\s+(?:has|have|had|is|are|was|were|sells?|sold|makes?|made|"
+                    r"earns?|earned|gets?|got|brings?|generate[sd]?|contribute[sd]?|spends?|spent|scores?|scored|"
+                    r"wins?|won|performs?|performed)\b", re.I)
+#: Words that mean "whichever grouping", not a thing a column should be named for.
+_ANY_GROUP = frozenset({"group", "groups", "category", "categories", "segment", "segments", "one", "ones", "value",
+                        "values", "kind", "type", "item", "items"})
+
+
+def unnamed_subject(question: str, params: Mapping[str, object],
+                    sem: Mapping[str, _sem.ColumnSemantics]) -> tuple[str, str] | None:
+    """``(subject, column)`` when "which <subject> ..." names a thing no column matches and the rows
+    would be grouped by a column the question never mentions; None for every other question."""
+    m = _WHICH.match(question)
+    if not m or m.group(1).lower() in _ANY_GROUP:
+        return None
+    dimension = params.get("dimension")
+    if not isinstance(dimension, str):
+        only = [n for n, c in sem.items() if c.role in ("dimension", "high_card_dimension")]
+        dimension = only[0] if len(only) == 1 else None
+    subject = m.group(1).lower()
+    singular = subject[:-3] + "y" if subject.endswith("ies") else subject.removesuffix("s")
+    # a word of a grouping column's name counts: "region" is "sales_region"
+    words = {w for n, c in sem.items() if c.role in ("dimension", "high_card_dimension")
+             for w in re.split(r"[^a-z]+", n.lower())}
+    if dimension is None or words & {subject, singular} or mentioned_columns(f"{subject} {singular}", sem):
+        return None
+    if any(name == dimension for name, _ in mentioned_columns(question, sem)):
+        return None
+    return subject, dimension
+
+
+def _say_grouping(result: RunResult, subject: str, dimension: str) -> RunResult:
+    """The report, saying first that it is not about ``subject`` and what it is about."""
+    said = f"No column is named “{subject}”, so this compares groups of “{normalise(dimension) or dimension}”."
+    report = dict(result.report or {})
+    headline = dict(report["headline"])
+    # the headline slot is short: keep its first clause when both do not fit
+    for text in (f"{said} {headline['text']}", f"{said} {headline['text'].split(';')[0]}."):
+        if len(text) <= SLOT_LIMITS["headline"]:
+            headline["text"] = text
+            break
+    report["headline"] = headline
+    report["caveats"] = [{"kind": "data_quality", "text": said}, *report.get("caveats", [])][:12]
+    spec.assert_valid(report)
+    return dataclasses.replace(result, verdict=Verdict.QUALIFIED, report=report)
+
+
 def answer(source: str | Path, question: str, *, clarify: Mapping[str, str] | None = None,
            client: IntentClient | None = None, budget: Budget | None = None,
            intent_timeout: float | None = None) -> tuple[RunResult, Intent | None]:
@@ -165,4 +217,8 @@ def _answer(data: str | Path, source: str | Path, question: str, *, clarify: Map
         except Exception as exc:  # a clarify answer that names a column the file lacks, say
             log.warning("recipe %s did not run: %s", intent.recipe, exc, exc_info=True)
             return _refused(recipe, "internal"), intent
+        if intent.recipe == "segment" and result.report is not None:
+            other = unnamed_subject(question, intent.params, sem)
+            if other and not (clarify and clarify.get("parameter") == "dimension"):
+                result = _say_grouping(result, *other)
         return result, intent

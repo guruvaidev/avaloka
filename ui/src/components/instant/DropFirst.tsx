@@ -3,6 +3,7 @@
 import { useRef, useState, type DragEvent, type ChangeEvent } from "react";
 import type { InstantLimits, SampleDataset } from "@/lib/api/instant";
 import { cx } from "@/lib/utils/cx";
+const illustration = { url: "/assets/dashboard/Upload_Illustration.png" };
 
 export function DropFirst({
   accept,
@@ -66,13 +67,19 @@ export function DropFirst({
         onDragLeave={() => setOver(false)}
         onDrop={onDrop}
         className={cx(
-          "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-10 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand",
+          "flex cursor-pointer transition-colors flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-10 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand bg-primary/60",
           over
             ? "border-brand bg-brand-primary_alt"
-            : "border-secondary bg-secondary hover:bg-primary_hover",
+            : "hover:border-brand hover:bg-brand-primary_alt focus-within:border-brand",
           disabled && "cursor-wait opacity-60",
         )}
       >
+        <img
+            src={illustration.url}
+            alt=""
+            aria-hidden
+            className="h-auto w-auto max-w-[120px] select-none object-contain"
+          />
         <input
           ref={inputRef}
           type="file"
@@ -97,8 +104,13 @@ export function DropFirst({
         </p>
       ) : null}
 
-      <div className="flex flex-col gap-2">
-        <p className="text-sm text-secondary">Or try sample data</p>
+     <div className="my-4 flex items-center gap-4">
+        <div className="h-px flex-1 bg-border-secondary" />
+        <span className="text-sm text-tertiary font-medium">Or try sample data</span>
+        <div className="h-px flex-1 bg-border-secondary" />
+      </div>
+
+      <div className="flex flex-col">
         <div className="flex flex-wrap gap-2">
           {samples.map((s) => (
             <button
@@ -107,7 +119,7 @@ export function DropFirst({
               disabled={disabled}
               data-testid={`instant-sample-${s.id}`}
               onClick={() => onSample(s)}
-              className="rounded-full border border-secondary bg-primary px-4 py-2 text-sm font-medium text-secondary transition-colors hover:bg-primary_hover disabled:cursor-wait disabled:opacity-60"
+              className="rounded-full border border-secondary bg-primary px-4 py-2 text-sm font-medium text-secondary transition-colors hover:bg-[#2e79fa] hover:text-white disabled:cursor-wait disabled:opacity-60"
             >
               {s.label}
             </button>

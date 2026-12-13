@@ -63,64 +63,46 @@ _STATISTICAL_TEST = re.compile(
     re.IGNORECASE,
 )
 _EXPERIMENT = re.compile(r"\b(a/?b test|experiment|randomi[sz]ed|treatment|control group|minimum detectable effect|power analysis)\b", re.IGNORECASE)
-_DESCRIPTIVE = re.compile(r"\b(average|mean|median|fraction|proportion|percentage|percent|rate|volatility|return|correlation|quantile|moving average|ema|standard deviation)\b", re.IGNORECASE)
-# "return" is the financial noun; the imperative "Return only the ..." that
-# DAB puts on nearly every question is not a request for a number.
-_NUMERIC_QUESTION = re.compile(r"\b(how many|how much|count|average|mean|fraction|proportion|percentage|percent|statistic|revenue|volatility|returns?(?!\s+(?:only|just|exactly|the|a|an|all|one|each|every|its|their|them|it|as|in)\b))\b", re.IGNORECASE)
-# The answer is a label -- a name, category, code, state, month -- not a number.
-# A numeric word in such a question qualifies the label ("which state has the
-# highest average revenue"); it is not the answer. On DataAgentBench rc7 the
-# numeric gate fired on a stage label, BANT factors, a month and a state code
-# (crmarenapro:1, :3, :4, :9) and discarded two of those answers.
-_LABEL_NOUNS = (
-    r"(?:names?|titles?|labels?|categor(?:y|ies)|types?|kinds?|genres?|stages?|"
-    r"months?|days?|states?|countr(?:y|ies)|cit(?:y|ies)|regions?|"
-    r"compan(?:y|ies)|products?|platforms?|stores?|abbreviations?|codes?|"
-    r"ids?|identifiers?|factors?|reasons?)"
-)
-_LABEL_QUESTION = re.compile(
-    r"\b(?:which|who|whom|whose)\b"
-    r"|\bwhat\s+" + _LABEL_NOUNS + r"\b"
-    r"|\bwhat\s+(?:should|would|is|are|was|were)\s+(?:the\s+)?(?:[\w-]+\s+){0,2}?" + _LABEL_NOUNS + r"\b"
-    r"|\breturn\s+(?:only\s+)?(?:one or several of\s+)?(?:the\s+)?(?:[\w-]+\s+){0,3}?" + _LABEL_NOUNS + r"\b",
-    re.IGNORECASE,
-)
-# An explicit request for a number keeps the requirement even in a label
-# question ("which store ..., and how many units did it sell").
-# "calculate"/"compute" are left out: DAB's appended policy text uses them to
-# define a ranking metric ("compute handle time as ...") in label questions.
-_NUMERIC_ASK = re.compile(
-    r"\b(?:how many|how much"
-    r"|what (?:is|was|are|were) (?:the|its|their) (?:[\w-]+\s+){0,2}?(?:number|count|average|mean|median|total|sum|fraction|proportion|percentage|percent|ratio|rate|share|statistic|revenue|volatility|ratings?)"
-    r"|(?:include|report|and) (?:the|its|their) (?:[\w-]+\s+){0,2}?(?:number|count|average|total|sum|percentage|revenue|ratings?) of"
-    r"|what (?:fraction|proportion|percentage|percent|share|ratio))\b",
+_DESCRIPTIVE = re.compile(r"\b(how many|how much|count|number of|total|sum|average|mean|median|fraction|proportion|percentage|percent|rate|statistic|revenue|volatility|returns?(?!\s+(?:only|just|the|a|an|all|each)\b)|correlation|quantile|moving average|ema|standard deviation)\b", re.IGNORECASE)
+# The answer must contain a number only when the question asks for a quantity.
+# A quantity word that merely picks the answer ("the row with the highest
+# average yield") does not. When in doubt, do not require one: a wrong
+# requirement discards a correct answer, and the evidence checks still apply.
+_QUANTITY = (r"(?:number|count|average|mean|median|total|sum|fraction|proportion|percentage|percent|"
+             r"ratio|share|rate|statistic|revenue|volatility|(?:overall|annual|cumulative|period)\s+return)s?")
+# Words allowed between the asking words and the quantity. A connector means the
+# quantity describes something else, which is then what was asked for.
+_FILLER = r"(?:(?!(?:with|of|for|by|in|on|that|which|who|whose|where|having)\b)[\w'’-]+\s+)"
+_QUANTITY_ASK = re.compile(
+    r"\bhow\s+(?:many|much)\b"
+    r"|\bwhat(?:'s|\s+is|\s+was|\s+are|\s+were)\s+" + _FILLER + r"{0,4}?" + _QUANTITY + r"\b"
+    r"|\bwhat\s+" + _QUANTITY + r"\b"
+    r"|\b(?:calculate|compute|give|report|show|find|include|provide|state|tell)\s+(?:me\s+)?"
+    + _FILLER + r"{0,4}?" + _QUANTITY + r"\b"
+    r"|\b(?:and|plus|along\s+with)\s+(?:the|its|their)\s+(?:total\s+|average\s+)?" + _QUANTITY + r"\b"
+    r"|^\W*(?:the\s+)?(?:overall\s+)?(?:count|average|mean|median|total|sum|number|percentage|proportion|revenue)\b",
     re.IGNORECASE,
 )
 _TEMPORAL = re.compile(r"\b(since|between|during|before|after|latest|earliest|year|month|quarter|date|daily|weekly|annual|20\d{2}|19\d{2})\b", re.IGNORECASE)
-_UNSTRUCTURED = re.compile(r"\b(free[- ]?text|unstructured|transcript|description|readme|document|article text|semantic|knowledge article)\b", re.IGNORECASE)
-_LIST_OUTPUT = re.compile(r"\b(list|top\s+\d+|which\s+\d+|return all|what are|which states|which books|which packages|which companies)\b", re.IGNORECASE)
+_UNSTRUCTURED = re.compile(r"\b(free[- ]?text|unstructured|transcripts?|descriptions?|documents?|comments?|e-?mails?|notes|semantic)\b", re.IGNORECASE)
+# "which" followed by a plural noun asks for several things.
+_LIST_OUTPUT = re.compile(r"\b(list|top\s+\d+|which\s+\d+|return all|what are|which\s+(?!(?:has|was|is|does|this|its)\b)[a-z]+(?<![siu])s)\b", re.IGNORECASE)
+# Several facts about each thing found.
+_TABLE_OUTPUT = re.compile(r"\b(as a table|for each|along with|and (?:its|their)|include (?:its|their))\b", re.IGNORECASE)
+_BARE_ANSWER = re.compile(r"\b(?:return|reply|answer|respond)(?:\s+with)?\s+(?:only|just)\b|\bonly\s+return\b", re.IGNORECASE)
 
 
 def numeric_result_required(text: str) -> bool:
-    """Whether the answer itself must contain a number.
-
-    A numeric word is not enough when the question asks which/what/who for a
-    label; then only an explicit numeric ask (how many, calculate, what is the
-    average ...) keeps the requirement.
-    """
-    if not _NUMERIC_QUESTION.search(text):
-        return False
-    if _LABEL_QUESTION.search(text) and not _NUMERIC_ASK.search(text):
-        return False
-    return True
+    """Whether the answer itself must contain a number."""
+    return bool(_QUANTITY_ASK.search(text))
 
 
 def build_question_plan(question: Any, database_description: str = "") -> QuestionPlan:
     text = question if isinstance(question, str) else json.dumps(question, sort_keys=True, default=str)
     lower = text.casefold()
-    return_only = "return only" in lower
+    return_only = bool(_BARE_ANSWER.search(text))
     output_shape = "list" if _LIST_OUTPUT.search(text) else "scalar"
-    if any(marker in lower for marker in ("include their", "report the", "provide the name of each")):
+    if _TABLE_OUTPUT.search(text):
         output_shape = "table"
     if not return_only and any(marker in lower for marker in ("explain", "why", "recommend", "summary")):
         output_shape = "narrative"
@@ -129,7 +111,7 @@ def build_question_plan(question: Any, database_description: str = "") -> Questi
         statistical_intent = "experimental"
     elif _STATISTICAL_TEST.search(text):
         statistical_intent = "inferential"
-    elif _DESCRIPTIVE.search(text) or _NUMERIC_QUESTION.search(text):
+    elif _DESCRIPTIVE.search(text) or numeric_result_required(text):
         statistical_intent = "descriptive"
     else:
         statistical_intent = "none"
@@ -144,8 +126,8 @@ def build_question_plan(question: Any, database_description: str = "") -> Questi
     for name, pattern in (
         ("log10", r"\blog10|log[- ]?transform"),
         ("ema", r"\bexponential moving average|\bema\b"),
-        ("volatility", r"\bvolatility|intraday range"),
-        ("period_return", r"\boverall returns?|period returns?"),
+        ("volatility", r"\bvolatility"),
+        ("period_return", r"\b(?:overall|total|period|cumulative|annual) returns?"),
         ("ratio", r"\bfraction|proportion|percentage|percent|rate\b"),
         ("temporal", _TEMPORAL.pattern),
     ):

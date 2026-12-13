@@ -104,34 +104,32 @@ def _kinds(result, kind):
 # --- (a) a label answer is valid when the question asks for a label ---------
 
 LABEL_QUESTIONS = {
-    # Synthetic questions of the shapes the numeric finding fired on: a closed
-    # set of labels, a month name, a two-letter code. Written for this test.
+    # Made-up questions, one per shape the rule handles: a closed set of labels,
+    # a replacement label, a month name, a short code, and which/what/who with a
+    # numeric word that only qualifies the label.
     "label-set": (
-        "Judging from the recent call notes, can this account be renewed? When it "
-        "cannot, name the blockers among 'Price', 'Timing', 'Fit' and 'Support'. "
-        "Reply with just the blockers the account runs into (i.e. 'Price', "
-        "'Timing', 'Fit', 'Support')."
+        "Which of 'Battery', 'Wiring' and 'Firmware' explain the greenhouse "
+        "sensor's rising error count?"
     ),
-    "status-label": (
-        "Does the status label accurately describe the work on this ticket? "
-        "If it does not, what should the appropriate status be? Return only the "
-        "correct status among ('New', 'Triage', 'Fix', 'Review', 'Done')."
+    "replacement-label": (
+        "A seed tray is tagged with the wrong growth phase. What should the right "
+        "phase label be? Return only one of ('Sown', 'Sprouted', 'Hardened')."
     ),
     "month-name": (
-        "Did one month of the last ten stand out, with clearly more Pro-plan "
-        "refund tickets than the rest? Return only the month name."
+        "Which month had the highest average loan count at the town library? "
+        "Return only the month name."
     ),
-    "region-code": (
-        "Over the last six quarters, which region closed tickets fastest? "
-        "Return only its two-letter region code (eg. CA)."
+    "short-code": (
+        "Which ferry pier has the lowest mean waiting time? Return only its "
+        "three-letter pier code."
     ),
     "which-with-numeric-qualifier": (
-        "Across all markets, which shop took the highest revenue in USD for the album?"
+        "Which bike-rental dock took the highest revenue last summer?"
     ),
     "what-category": (
-        "What genre has the highest average rating among films in 2016?"
+        "What kind of bread has the highest average proofing time?"
     ),
-    "who": "Who had the shortest average turnaround among staff in April 2023?",
+    "who": "Who has the shortest average lap among the club's swimmers?",
 }
 
 
@@ -146,29 +144,28 @@ def test_a_label_question_does_not_require_a_numeric_answer(name):
 
 
 @pytest.mark.parametrize("question", [
-    "How many log lines are found in services that use Rust?",
-    "What is the average score of all shops located in Springfield, Ohio?",
-    "What fraction of all posts written by Sam Lee belong to Sports?",
+    "How many beehives were inspected in the orchard last spring?",
+    "What is the average depth of all wells drilled in the north field?",
+    "What fraction of the choir's rehearsals were held on a Sunday?",
     # A label question that also asks for a number keeps the requirement.
-    "Which U.S. state is home to the most shops with delivery, and what is the "
-    "average score of those shops?",
-    "Name the bakery shops rated 4.0 or higher on average, and give each one's "
-    "average score.",
-    "Calculate the chi-square statistic for tumour grades and TP53 mutations.",
-    "What is the overall return of the fund since 2005?",
+    "Which vineyard row yields the most fruit, and what is the average sugar "
+    "rating of that row?",
+    "Name the climbing routes graded easy, and give each one's average ascent time.",
+    "Is germination independent of soil type? Give the chi-square statistic.",
+    "What is the overall return of the savings pot since opening day?",
 ])
 def test_an_explicit_numeric_question_still_requires_a_number(question):
     plan = build_question_plan(question)
 
     assert plan.numeric_result_required is True
-    verdict = review_answer(plan, "Pennsylvania", evidence_refs=["q1"],
+    verdict = review_answer(plan, "Hardened", evidence_refs=["q1"],
                             successful_evidence=1)
     assert verdict.status == "repair"
 
 
 def test_the_imperative_return_is_not_the_financial_noun():
     plan = build_question_plan(
-        "Identify the clerk with the fewest handoff counts. Return only the Id."
+        "Find the gardener with the fewest missed waterings. Return only the badge tag."
     )
     assert plan.numeric_result_required is False
 
@@ -182,7 +179,7 @@ def test_a_label_answer_to_a_label_question_is_returned_not_discarded():
     ])
 
     result = DataQueryMission(provider, RegistryTools()).run(
-        _request(LABEL_QUESTIONS["status-label"]))
+        _request(LABEL_QUESTIONS["replacement-label"]))
 
     assert result.answer == "Review"
     assert result.termination_reason == "return_answer"

@@ -12,7 +12,7 @@ is cut. Nothing is waiting here at the moment.
 ## [2.0.0] — unreleased
 
 Not yet released: the date is set when 2.0.0 is tagged and published. This
-entry holds everything since the 2026-10-17 notes below, and the 2.0.0 line
+entry holds everything since the 2.0 pre-release notes below, and the 2.0.0 line
 carries those notes too.
 
 ### Added
@@ -90,9 +90,40 @@ carries those notes too.
   digit-free answer still fail review, and a request without a schema behaves as
   before. The harness that builds the request must pass the schema for the new path
   to apply.
+- **Ask page and Instant Analysis.** A CSV that is not UTF-8 is analysed instead of
+  failing with a server error, and the text `nan` in a CSV is read as a missing value.
+  A headline that asks which group is highest or lowest now names it when there is a
+  single plain-text answer. Two requests joined by "and" are treated as two questions.
+  A refusal made before any analysis was chosen is titled "Your question", a run that
+  cannot be read says so, a server error shows its status, and "Try Deep
+  Investigation" carries the question into the chat box without sending it. The sample
+  that was too small to answer its own suggested questions is no longer offered.
+- **Grouped results keep their group names.** An average by region now says which
+  region each figure belongs to, in the chat reply and in the saved result.
+- **Cut results say so.** A Ray job's result that keeps only the first 1,000 rows now
+  states the real count. The database query tool returns `truncated` and `total_rows`
+  (the total is unknown for a cut SQL result). A Ray script that only prints keeps its
+  printed output in the artifact and the reply.
+- **Data agent loop limits and benchmark runner.** The data agent's error and
+  repeated-call budgets now reset after progress, and a failing call repeated after it
+  has changed strategy still ends the run. In the data-agent benchmark runner, code
+  runs as the model wrote it (backslashes are no longer interpreted first), output
+  without the result marker is kept, a large result is bound as data with its size
+  stated, and a MongoDB query without a limit returns up to 10,000 documents rather
+  than five.
+- **Scheduled analysis results are shown** on the analysis page, and wide result tables
+  are no longer clipped.
+- **Web app.** No Ray dashboard button where there is no dashboard; no placeholder
+  dataset chip before anything is uploaded; the headings in Auto Insights no longer
+  wrap one letter per line on a narrow screen; and a local sign-in no longer makes
+  account calls that can only fail.
 
 ### Changed
 
+- **Sessions with only local models** and two or more datasets also give the planner
+  each file's column names, types and sample size. Nothing derived from the values is
+  added, and nothing is added when any model is hosted. `AVALOKA_SOURCE_PROFILE=0`
+  turns it off.
 - **The quickstart's local model is `granite4:3b` (2.1 GB), not `gemma4:e4b`
   (9.6 GB).** `scripts/quickstart.sh`, `docker-compose.quickstart.yml`, the
   README, the install guide and the demo guide all name it. It is Apache-2.0,
@@ -466,7 +497,7 @@ carries those notes too.
   CPU torch and `xgboost-cpu` first.** They run `pip install -r requirements.txt`
   at start-up inside `python:3.11-slim`, which on Linux resolved the same 20
   NVIDIA/CUDA packages the Dockerfiles no longer do. They do no GPU work.
-- **The swarm console is in every edition** (owner ruling 2026-11-28: "swarm
+- **The swarm console is in every edition** (owner ruling: "swarm
   console in all licenses, but swarm limits apply"). The live `/swarm` page
   and the swarm/trace API routes behind it (`/api/swarm/missions…`,
   `/api/agent-metrics`) were Professional and Enterprise; they now open to the
@@ -555,7 +586,7 @@ carries those notes too.
   Ray pin whatever its extras; it had looked for `ray[ml]==` since the extras
   became `[air,serve]`, and failed on every run.
 - **Training RayJobs on KubeRay 1.6.2 never ran** (first live run of the Ray
-  2.56 / KubeRay 1.6.2 / MLflow 3.17 upgrades, kind, 2026-11-28). Two defects,
+  2.56 / KubeRay 1.6.2 / MLflow 3.17 upgrades, kind). Two defects,
   both before any training code: the manifest paired
   `shutdownAfterJobFinishes: false` with `ttlSecondsAfterFinished`, which
   KubeRay refuses at validation (`jobDeploymentStatus: ValidationFailed`), and
@@ -650,7 +681,7 @@ carries those notes too.
   were rendered only when Milvus was enabled, so a default install ran without
   them.
 
-## 2.0 pre-release notes — 2026-10-17
+## 2.0 pre-release notes
 
 Notes written while the 2.0 line was in development, kept as written; everything
 here is part of 2.0.0. The 1.7 development line, released publicly as **2.0**.
@@ -926,13 +957,16 @@ having hit any bug:
   are cleaned up (the per-job cleanup only logs until you turn it on);
 - the Helm chart sets explicit resource requests on the bundled Supabase pods
   and lowers a few others, and sets LangSmith tracing off;
+- Milvus and `pymilvus` are removed. Layer 4 episodic memory is off by default,
+  pgvector is an opt-in backend, and **data in an existing Milvus is no longer
+  read**;
 - the `dvc` package is no longer installed, and a licence notes file,
   `THIRD_PARTY_LICENSES.md`, is added.
 
 Each is described under **Changed**, **Removed** or **Fixed** below. The Celery
 pod's memory request and limit are unchanged. Upgrade by pulling the `1.0.1`
-images or installing from the `v1.0.1` tag; no migration is needed, and no
-configuration change is required unless a note below says so.
+images or installing from the `v1.0.1` tag; no migration is needed unless you
+ran Milvus, and no configuration change is required unless a note below says so.
 
 **Intel Macs install through conda.** PyPI publishes no current ray or
 cryptography for macOS x86_64, so there they come from conda-forge, with a
@@ -1125,25 +1159,30 @@ silicon install as before.
 
 ### Changed
 
-- **The local provider's default model is gpt-oss-20b, with Granite 4.0 3B as
-  the small one.** The default was a Qwen3 4B build and the vLLM default was
+- **The local provider's default model is Granite 4.0 3B; gpt-oss-20b is the
+  quality option.** The default was a Qwen3 4B build and the vLLM default was
   Qwen2.5 14B; the install guide also listed `qwen2.5:3b-instruct`, a model under
-  a non-commercial licence. `gpt-oss:20b` (OpenAI, Apache-2.0; 13 GB on disk,
-  12 to 13 GB resident) is now the default in `app/core/inference.py`, the Helm
-  chart, the Ollama and vLLM manifests, `.env.example`, `NOTICE` and the docs.
-  `granite4:3b` (IBM, Apache-2.0; 2.1 GB) is the model to choose under about
-  16 GB of free memory and is the laptop-profile local fallback. No Qwen model
-  is a default of the local provider any more; hosted-provider routing tables
-  still name some Qwen models, and a model you set yourself is kept. **What
-  changes for you:** a local setup that relied on the default now asks the
-  server for `gpt-oss:20b`, so pull it first (the first pull is 13 GB) or set
-  the model you want; a cluster that already pulled the old tag keeps serving
-  it until its pod is re-created. The in-cluster model server is still off by
-  default (`localLLM.enabled=false`); when you turn it on, the Ollama pod now
-  requests 16 Gi (limit 24 Gi) and 2 CPU (limit 8), up from 4 Gi and 500m, and
-  sets `OLLAMA_CONTEXT_LENGTH=32768`. The speed and memory figures were
-  measured through the local provider on an Apple-silicon Mac, not on CPU-only
-  nodes or with vLLM (`deploy/inference/README.md`).
+  a non-commercial licence. `granite4:3b` (IBM, Apache-2.0; 2.1 GB on disk,
+  about 5 GB of memory at the 32k context the manifests serve) is now the default
+  in `app/core/inference.py`, the Helm chart, the Ollama manifest,
+  `.env.example`, `NOTICE` and the docs. `gpt-oss:20b` (OpenAI, Apache-2.0;
+  13 GB on disk, 12 to 13 GB resident) is the quality option: pull it separately
+  and set `INFERENCE_LOCAL_MODEL_LARGE` and `INFERENCE_LOCAL_MODEL_SMALL` to it;
+  the local provider then asks it for low reasoning effort, which answered a short
+  question in 1.5 s and 81 tokens where the server's default took 4.3 s and 247.
+  The GPU (vLLM) manifest serves gpt-oss-20b, labelled the quality option. No Qwen
+  model is a default of the local provider any more; hosted-provider routing
+  tables still name some Qwen models, and a model you set yourself is kept.
+  **What changes for you:** a local setup that relied on the old default now
+  asks the server for `granite4:3b`, so pull it first (2.1 GB) or set the model
+  you want; a cluster that already pulled the old tag keeps serving it until its
+  pod is re-created. The in-cluster model server is still off by default
+  (`localLLM.enabled=false`); when you turn it on, the Ollama pod now requests
+  8 Gi (limit 12 Gi) and 2 CPU (limit 8), up from 4 Gi and 500m, and sets
+  `OLLAMA_CONTEXT_LENGTH=32768`; for gpt-oss:20b raise the memory to 16 Gi
+  (limit 24 Gi). The speed and memory figures were measured through the local
+  provider on an Apple-silicon Mac, not on CPU-only nodes or with vLLM
+  (`deploy/inference/README.md`).
 - **Ray clusters are capped, and unready ones are cleaned up.** Per-job Ray
   clusters (the opt-in `AVALOKA_ALLOW_LEGACY_RAY_CLUSTER=1` path) and per-user
   clusters (`RAY_PER_USER_CLUSTERS=1`) had no limits: one whose image tag no
@@ -1207,6 +1246,15 @@ silicon install as before.
 
 ### Removed
 
+- **Milvus and `pymilvus`.** Neither is installed or deployed any more: the
+  client, the chart's Milvus and etcd, the `milvus:` values and the root
+  `docker-compose.yml` are gone. Layer 4 episodic memory is **off by default**
+  (`MEMORY_L4_BACKEND=none`, chart `memory.l4Backend`). To keep it, opt in to
+  `pgvector`; with the chart, `--set memory.l4Backend=pgvector` runs a separate
+  Postgres for it. **Data in an existing Milvus is no longer read**, and nothing
+  migrates it automatically; `docs/upgrade-l4-pgvector.md` has an export and
+  re-embed recipe, which has not been run against a live Milvus. The renamed
+  settings are listed under the 2.0.0 entries above.
 - **`dvc` is no longer installed.** Nothing in `app/`, `avaloka/` or the images
   imports or runs it. It was the only parent of `pygit2` (GPL-2.0 with a linking
   exception), `grandalf` (GPL-2.0 or EPL-1.0), `asyncssh` (EPL-2.0 or GPL),
@@ -1263,7 +1311,7 @@ reported their version as `1.6.0`.
 - **Security.** 1.0.0 includes the fix for the MCP server advisory in
   [SECURITY.md](SECURITY.md): the onboarding and admin routes require the
   customer's API key or the API's `MCP_SERVICE_TOKEN`. **Upgrading from a build
-  of `main` from before 2026-10-29:** set `MCP_SERVICE_TOKEN` to the same value
+  of `main` from before this change:** set `MCP_SERVICE_TOKEN` to the same value
   on the API and the MCP server, and rotate the database credentials stored in
   the MCP server.
 - **Security: generated code no longer runs with the server's secrets.** The
@@ -1308,7 +1356,7 @@ reported their version as `1.6.0`.
   cluster through one Helm chart, with the model provider of your choice.
 - **Known issues** are listed in the 2.0.0 entries above.
 
-## [1.6.0] — 2026-09-16
+## [1.6.0]
 
 The 1.6 development line. Numbered to match `VERSION`, the Helm chart and the
 version `GET /version` serves — those had drifted to five different answers

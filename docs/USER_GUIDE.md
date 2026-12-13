@@ -555,7 +555,7 @@ The header shows wall time, steps, model calls (and how many failed), tokens in
 and out, and cost. A model with no price on file is counted as *unpriced*
 rather than shown as free.
 
-**What leaves your machine.** The full trace can contain your column names and
+**Where the trace goes.** The full trace can contain your column names and
 values, so it stays in your own deployment. What would be sent as telemetry is
 metadata only, and the telemetry tab of a mission shows you exactly that.
 
@@ -748,7 +748,13 @@ look up older insights. (Milvus, used by earlier builds, is gone.)
   chart's analysis path. It does **not** yet cover jobs sent to the Ray
   cluster, the data-transfer runner, or the SSH execution path, so on a
   deployment that uses those, generated code has the reach it had in 1.x.
-- **Telemetry is metadata only.** Full outputs stay on your machine.
+- **Telemetry is metadata only.** It carries no column names, values or outputs.
+- **A hosted model does receive some of your data.** With the default provider,
+  or any other hosted one, the model provider is sent your question and the
+  context needed to answer it: file names, column names, sample rows, and output
+  from your runs (error text and result tables, which stay in the conversation
+  history). A result table can hold many of your rows. With a local model, no
+  model request leaves your environment.
 
 ### Local models
 

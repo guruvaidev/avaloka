@@ -52,6 +52,7 @@ def recorded_mission():
         "voice-user", dataset_path=str(swarm_service.sample_path("churn")),
         goal="what drives churn", edition="free", timeout_s=180))
     assert mission["finished"] and mission["status"] == "done", mission["status"]
+    assert mission["output_json"] == chat_swarm.output_rows(mission["records"])
     swarm_store.registry.clear()
     return mission
 

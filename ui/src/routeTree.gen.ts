@@ -39,13 +39,17 @@ import { Route as AuthenticatedReportsIndexRouteImport } from './routes/_authent
 import { Route as AuthenticatedReportsReportIdRouteImport } from './routes/_authenticated/reports.$reportId'
 import { Route as AuthenticatedReportsGeneratedRouteImport } from './routes/_authenticated/reports.generated'
 import { Route as ApiPublicBackendProxyRouteImport } from './routes/api/public/backend-proxy'
+import { Route as ApiPublicBlogsRouteImport } from './routes/api/public/blogs'
 import { Route as ApiPublicCancelPaypalSubscriptionsRouteImport } from './routes/api/public/cancel-paypal-subscriptions'
+import { Route as ApiPublicEmailSubscribeRouteImport } from './routes/api/public/email-subscribe'
 import { Route as ApiPublicPaypalWebhookRouteImport } from './routes/api/public/paypal-webhook'
 import { Route as ApiPublicSendAnalysisEmailRouteImport } from './routes/api/public/send-analysis-email'
 import { Route as ApiPublicSendReportEmailRouteImport } from './routes/api/public/send-report-email'
 import { Route as ApiPublicStripeWebhookRouteImport } from './routes/api/public/stripe-webhook'
+import { Route as ApiPublicUploadImageRouteImport } from './routes/api/public/upload-image'
 import { Route as ApiSharedTokenRouteImport } from './routes/api/shared.$token'
 import { Route as ApiAnalysisAnalysisIdShareLinkRouteImport } from './routes/api/analysis.$analysisId.share-link'
+import { Route as ApiPublicImgNameRouteImport } from './routes/api/public/img.$name'
 import { Route as ApiPublicLocalAuthSplatRouteImport } from './routes/api/public/local-auth.$'
 import { Route as ApiPublicSharedReportTokenRouteImport } from './routes/api/public/shared-report.$token'
 import { Route as ApiAnalysisAnalysisIdShareLinkTokenRouteImport } from './routes/api/analysis.$analysisId.share-link.$token'
@@ -206,12 +210,22 @@ const ApiPublicBackendProxyRoute = ApiPublicBackendProxyRouteImport.update({
   path: '/api/public/backend-proxy',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicBlogsRoute = ApiPublicBlogsRouteImport.update({
+  id: '/api/public/blogs',
+  path: '/api/public/blogs',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicCancelPaypalSubscriptionsRoute =
   ApiPublicCancelPaypalSubscriptionsRouteImport.update({
     id: '/api/public/cancel-paypal-subscriptions',
     path: '/api/public/cancel-paypal-subscriptions',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicEmailSubscribeRoute = ApiPublicEmailSubscribeRouteImport.update({
+  id: '/api/public/email-subscribe',
+  path: '/api/public/email-subscribe',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicPaypalWebhookRoute = ApiPublicPaypalWebhookRouteImport.update({
   id: '/api/public/paypal-webhook',
   path: '/api/public/paypal-webhook',
@@ -234,6 +248,11 @@ const ApiPublicStripeWebhookRoute = ApiPublicStripeWebhookRouteImport.update({
   path: '/api/public/stripe-webhook',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicUploadImageRoute = ApiPublicUploadImageRouteImport.update({
+  id: '/api/public/upload-image',
+  path: '/api/public/upload-image',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiSharedTokenRoute = ApiSharedTokenRouteImport.update({
   id: '/api/shared/$token',
   path: '/api/shared/$token',
@@ -245,6 +264,11 @@ const ApiAnalysisAnalysisIdShareLinkRoute =
     path: '/api/analysis/$analysisId/share-link',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicImgNameRoute = ApiPublicImgNameRouteImport.update({
+  id: '/api/public/img/$name',
+  path: '/api/public/img/$name',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicLocalAuthSplatRoute = ApiPublicLocalAuthSplatRouteImport.update({
   id: '/api/public/local-auth/$',
   path: '/api/public/local-auth/$',
@@ -292,14 +316,18 @@ export interface FileRoutesByFullPath {
   '/reports/$reportId': typeof AuthenticatedReportsReportIdRoute
   '/reports/generated': typeof AuthenticatedReportsGeneratedRoute
   '/api/public/backend-proxy': typeof ApiPublicBackendProxyRoute
+  '/api/public/blogs': typeof ApiPublicBlogsRoute
   '/api/public/cancel-paypal-subscriptions': typeof ApiPublicCancelPaypalSubscriptionsRoute
+  '/api/public/email-subscribe': typeof ApiPublicEmailSubscribeRoute
   '/api/public/paypal-webhook': typeof ApiPublicPaypalWebhookRoute
   '/api/public/send-analysis-email': typeof ApiPublicSendAnalysisEmailRoute
   '/api/public/send-report-email': typeof ApiPublicSendReportEmailRoute
   '/api/public/stripe-webhook': typeof ApiPublicStripeWebhookRoute
+  '/api/public/upload-image': typeof ApiPublicUploadImageRoute
   '/api/shared/$token': typeof ApiSharedTokenRoute
   '/reports/': typeof AuthenticatedReportsIndexRoute
   '/api/analysis/$analysisId/share-link': typeof ApiAnalysisAnalysisIdShareLinkRouteWithChildren
+  '/api/public/img/$name': typeof ApiPublicImgNameRoute
   '/api/public/local-auth/$': typeof ApiPublicLocalAuthSplatRoute
   '/api/public/shared-report/$token': typeof ApiPublicSharedReportTokenRoute
   '/api/analysis/$analysisId/share-link/$token': typeof ApiAnalysisAnalysisIdShareLinkTokenRoute
@@ -331,14 +359,18 @@ export interface FileRoutesByTo {
   '/reports/$reportId': typeof AuthenticatedReportsReportIdRoute
   '/reports/generated': typeof AuthenticatedReportsGeneratedRoute
   '/api/public/backend-proxy': typeof ApiPublicBackendProxyRoute
+  '/api/public/blogs': typeof ApiPublicBlogsRoute
   '/api/public/cancel-paypal-subscriptions': typeof ApiPublicCancelPaypalSubscriptionsRoute
+  '/api/public/email-subscribe': typeof ApiPublicEmailSubscribeRoute
   '/api/public/paypal-webhook': typeof ApiPublicPaypalWebhookRoute
   '/api/public/send-analysis-email': typeof ApiPublicSendAnalysisEmailRoute
   '/api/public/send-report-email': typeof ApiPublicSendReportEmailRoute
   '/api/public/stripe-webhook': typeof ApiPublicStripeWebhookRoute
+  '/api/public/upload-image': typeof ApiPublicUploadImageRoute
   '/api/shared/$token': typeof ApiSharedTokenRoute
   '/reports': typeof AuthenticatedReportsIndexRoute
   '/api/analysis/$analysisId/share-link': typeof ApiAnalysisAnalysisIdShareLinkRouteWithChildren
+  '/api/public/img/$name': typeof ApiPublicImgNameRoute
   '/api/public/local-auth/$': typeof ApiPublicLocalAuthSplatRoute
   '/api/public/shared-report/$token': typeof ApiPublicSharedReportTokenRoute
   '/api/analysis/$analysisId/share-link/$token': typeof ApiAnalysisAnalysisIdShareLinkTokenRoute
@@ -374,14 +406,18 @@ export interface FileRoutesById {
   '/_authenticated/reports/$reportId': typeof AuthenticatedReportsReportIdRoute
   '/_authenticated/reports/generated': typeof AuthenticatedReportsGeneratedRoute
   '/api/public/backend-proxy': typeof ApiPublicBackendProxyRoute
+  '/api/public/blogs': typeof ApiPublicBlogsRoute
   '/api/public/cancel-paypal-subscriptions': typeof ApiPublicCancelPaypalSubscriptionsRoute
+  '/api/public/email-subscribe': typeof ApiPublicEmailSubscribeRoute
   '/api/public/paypal-webhook': typeof ApiPublicPaypalWebhookRoute
   '/api/public/send-analysis-email': typeof ApiPublicSendAnalysisEmailRoute
   '/api/public/send-report-email': typeof ApiPublicSendReportEmailRoute
   '/api/public/stripe-webhook': typeof ApiPublicStripeWebhookRoute
+  '/api/public/upload-image': typeof ApiPublicUploadImageRoute
   '/api/shared/$token': typeof ApiSharedTokenRoute
   '/_authenticated/reports/': typeof AuthenticatedReportsIndexRoute
   '/api/analysis/$analysisId/share-link': typeof ApiAnalysisAnalysisIdShareLinkRouteWithChildren
+  '/api/public/img/$name': typeof ApiPublicImgNameRoute
   '/api/public/local-auth/$': typeof ApiPublicLocalAuthSplatRoute
   '/api/public/shared-report/$token': typeof ApiPublicSharedReportTokenRoute
   '/api/analysis/$analysisId/share-link/$token': typeof ApiAnalysisAnalysisIdShareLinkTokenRoute
@@ -417,14 +453,18 @@ export interface FileRouteTypes {
     | '/reports/$reportId'
     | '/reports/generated'
     | '/api/public/backend-proxy'
+    | '/api/public/blogs'
     | '/api/public/cancel-paypal-subscriptions'
+    | '/api/public/email-subscribe'
     | '/api/public/paypal-webhook'
     | '/api/public/send-analysis-email'
     | '/api/public/send-report-email'
     | '/api/public/stripe-webhook'
+    | '/api/public/upload-image'
     | '/api/shared/$token'
     | '/reports/'
     | '/api/analysis/$analysisId/share-link'
+    | '/api/public/img/$name'
     | '/api/public/local-auth/$'
     | '/api/public/shared-report/$token'
     | '/api/analysis/$analysisId/share-link/$token'
@@ -456,14 +496,18 @@ export interface FileRouteTypes {
     | '/reports/$reportId'
     | '/reports/generated'
     | '/api/public/backend-proxy'
+    | '/api/public/blogs'
     | '/api/public/cancel-paypal-subscriptions'
+    | '/api/public/email-subscribe'
     | '/api/public/paypal-webhook'
     | '/api/public/send-analysis-email'
     | '/api/public/send-report-email'
     | '/api/public/stripe-webhook'
+    | '/api/public/upload-image'
     | '/api/shared/$token'
     | '/reports'
     | '/api/analysis/$analysisId/share-link'
+    | '/api/public/img/$name'
     | '/api/public/local-auth/$'
     | '/api/public/shared-report/$token'
     | '/api/analysis/$analysisId/share-link/$token'
@@ -498,14 +542,18 @@ export interface FileRouteTypes {
     | '/_authenticated/reports/$reportId'
     | '/_authenticated/reports/generated'
     | '/api/public/backend-proxy'
+    | '/api/public/blogs'
     | '/api/public/cancel-paypal-subscriptions'
+    | '/api/public/email-subscribe'
     | '/api/public/paypal-webhook'
     | '/api/public/send-analysis-email'
     | '/api/public/send-report-email'
     | '/api/public/stripe-webhook'
+    | '/api/public/upload-image'
     | '/api/shared/$token'
     | '/_authenticated/reports/'
     | '/api/analysis/$analysisId/share-link'
+    | '/api/public/img/$name'
     | '/api/public/local-auth/$'
     | '/api/public/shared-report/$token'
     | '/api/analysis/$analysisId/share-link/$token'
@@ -524,13 +572,17 @@ export interface RootRouteChildren {
   SharedReportTokenRoute: typeof SharedReportTokenRoute
   SharedTokenRoute: typeof SharedTokenRoute
   ApiPublicBackendProxyRoute: typeof ApiPublicBackendProxyRoute
+  ApiPublicBlogsRoute: typeof ApiPublicBlogsRoute
   ApiPublicCancelPaypalSubscriptionsRoute: typeof ApiPublicCancelPaypalSubscriptionsRoute
+  ApiPublicEmailSubscribeRoute: typeof ApiPublicEmailSubscribeRoute
   ApiPublicPaypalWebhookRoute: typeof ApiPublicPaypalWebhookRoute
   ApiPublicSendAnalysisEmailRoute: typeof ApiPublicSendAnalysisEmailRoute
   ApiPublicSendReportEmailRoute: typeof ApiPublicSendReportEmailRoute
   ApiPublicStripeWebhookRoute: typeof ApiPublicStripeWebhookRoute
+  ApiPublicUploadImageRoute: typeof ApiPublicUploadImageRoute
   ApiSharedTokenRoute: typeof ApiSharedTokenRoute
   ApiAnalysisAnalysisIdShareLinkRoute: typeof ApiAnalysisAnalysisIdShareLinkRouteWithChildren
+  ApiPublicImgNameRoute: typeof ApiPublicImgNameRoute
   ApiPublicLocalAuthSplatRoute: typeof ApiPublicLocalAuthSplatRoute
   ApiPublicSharedReportTokenRoute: typeof ApiPublicSharedReportTokenRoute
 }
@@ -747,11 +799,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicBackendProxyRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/blogs': {
+      id: '/api/public/blogs'
+      path: '/api/public/blogs'
+      fullPath: '/api/public/blogs'
+      preLoaderRoute: typeof ApiPublicBlogsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/cancel-paypal-subscriptions': {
       id: '/api/public/cancel-paypal-subscriptions'
       path: '/api/public/cancel-paypal-subscriptions'
       fullPath: '/api/public/cancel-paypal-subscriptions'
       preLoaderRoute: typeof ApiPublicCancelPaypalSubscriptionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/email-subscribe': {
+      id: '/api/public/email-subscribe'
+      path: '/api/public/email-subscribe'
+      fullPath: '/api/public/email-subscribe'
+      preLoaderRoute: typeof ApiPublicEmailSubscribeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/paypal-webhook': {
@@ -782,6 +848,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicStripeWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/upload-image': {
+      id: '/api/public/upload-image'
+      path: '/api/public/upload-image'
+      fullPath: '/api/public/upload-image'
+      preLoaderRoute: typeof ApiPublicUploadImageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/shared/$token': {
       id: '/api/shared/$token'
       path: '/api/shared/$token'
@@ -794,6 +867,13 @@ declare module '@tanstack/react-router' {
       path: '/api/analysis/$analysisId/share-link'
       fullPath: '/api/analysis/$analysisId/share-link'
       preLoaderRoute: typeof ApiAnalysisAnalysisIdShareLinkRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/img/$name': {
+      id: '/api/public/img/$name'
+      path: '/api/public/img/$name'
+      fullPath: '/api/public/img/$name'
+      preLoaderRoute: typeof ApiPublicImgNameRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/local-auth/$': {
@@ -912,15 +992,19 @@ const rootRouteChildren: RootRouteChildren = {
   SharedReportTokenRoute: SharedReportTokenRoute,
   SharedTokenRoute: SharedTokenRoute,
   ApiPublicBackendProxyRoute: ApiPublicBackendProxyRoute,
+  ApiPublicBlogsRoute: ApiPublicBlogsRoute,
   ApiPublicCancelPaypalSubscriptionsRoute:
     ApiPublicCancelPaypalSubscriptionsRoute,
+  ApiPublicEmailSubscribeRoute: ApiPublicEmailSubscribeRoute,
   ApiPublicPaypalWebhookRoute: ApiPublicPaypalWebhookRoute,
   ApiPublicSendAnalysisEmailRoute: ApiPublicSendAnalysisEmailRoute,
   ApiPublicSendReportEmailRoute: ApiPublicSendReportEmailRoute,
   ApiPublicStripeWebhookRoute: ApiPublicStripeWebhookRoute,
+  ApiPublicUploadImageRoute: ApiPublicUploadImageRoute,
   ApiSharedTokenRoute: ApiSharedTokenRoute,
   ApiAnalysisAnalysisIdShareLinkRoute:
     ApiAnalysisAnalysisIdShareLinkRouteWithChildren,
+  ApiPublicImgNameRoute: ApiPublicImgNameRoute,
   ApiPublicLocalAuthSplatRoute: ApiPublicLocalAuthSplatRoute,
   ApiPublicSharedReportTokenRoute: ApiPublicSharedReportTokenRoute,
 }

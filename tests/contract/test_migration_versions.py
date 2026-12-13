@@ -189,6 +189,8 @@ MERGED_MIGRATIONS = (
     "20261121090000_api_roles_no_truncate",
     "20261121100000_chat_credentials_redacted",
     "20261121110000_background_jobs",
+    "20261208172400_email_subscriptions",
+    "20261210130800_blogs",
 )
 
 #: Migrations carried from develop-1.6 byte for byte, under their 1.6 names: every
@@ -197,7 +199,7 @@ MERGED_MIGRATIONS = (
 #: target-branch order check (a pull request onto a 2.x branch adds them older than
 #: that branch's newest file). MERGED_MIGRATIONS above is in version order anyway;
 #: tests/test_migration_versions_unique.py checks that over the whole list.
-NATIVE_2X = {"20261116120000_dataset_catalog"}
+NATIVE_2X = {"20261116120000_dataset_catalog", "20261208172400_email_subscriptions", "20261210130800_blogs"}
 # Everything carried from develop-1.6: the tracked list's 1.6 entries, plus the 1.6
 # migrations the list does not track (tests/test_migration_versions_unique.py names them).
 from tests.test_migration_versions_unique import CARRIED_FROM_1_6  # noqa: E402

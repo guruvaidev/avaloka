@@ -50,7 +50,7 @@ export function AskBox({
             type="button"
             disabled={busy}
             onClick={() => setQuestion(q)}
-            className="rounded-full border border-secondary bg-secondary px-3 py-1 text-xs text-secondary transition-colors hover:bg-primary_hover disabled:opacity-60"
+            className="rounded-full border border-secondary bg-secondary px-3 py-1 text-xs text-secondary transition-colors hover:bg-[#2e79fa] hover:text-white disabled:opacity-60"
           >
             {q}
           </button>

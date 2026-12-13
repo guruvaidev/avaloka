@@ -551,7 +551,7 @@ function SettingsPage() {
     <ProfileContext.Provider value={ctx}>
       <div className="flex min-h-0 min-w-0 flex-1 bg-[#f4f6fb] text-foreground dark:bg-[#0b0d10]">
         <main className="flex flex-1 flex-col overflow-y-auto">
-          <div className="m-4 flex flex-1 flex-col rounded-2xl border border-border bg-white shadow-sm dark:bg-[#111418] sm:m-6">
+          <div className="flex flex-1 flex-col rounded-2xl border border-border bg-white shadow-sm dark:bg-[#111418]">
             {/* Header */}
             <header className="flex items-center justify-between gap-4 border-b border-border px-6 py-4">
               <div className="flex items-center gap-2.5">

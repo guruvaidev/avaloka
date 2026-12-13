@@ -56,12 +56,9 @@ RETURN_ANSWER_SPEC = {
 #: are answer-shaped (a non-empty string "answer", optionally "evidence_refs",
 #: nothing else). "final_answer", "submit", "submit_answer" and "answer" are
 #: the finish tools models are trained on elsewhere. "commentary" and "json"
-#: are gpt-oss's Harmony channel / constraint names leaking into the tool name:
-#: on DataAgentBench rc7 they were 10 of Groq's 11 tool_use_failed rejections,
-#: every one carrying {"answer": ..., "evidence_refs": [...]}, and two of those
-#: answers were the ground truth. Any other name (the eleventh was
-#: "repo_browser.search"), or any of these with other arguments, is not an
-#: answer and keeps the existing handling.
+#: are gpt-oss's Harmony channel / constraint names leaking into the tool name.
+#: Any other name, or any of these with other arguments, is not an answer and
+#: keeps the existing handling.
 ANSWER_TOOL_ALIASES = frozenset({
     "final_answer", "submit", "submit_answer", "answer", "commentary", "json",
 })
@@ -130,8 +127,8 @@ Work evidence-first:
   and source description, retrieve bounded batches, keep an auditable running
   tally, and review ambiguous cases. Do not repeatedly search for a nonexistent
   label, install packages, or use the internet when the supplied text is enough.
-- Assign each record by its primary subject using mutually exclusive categories;
-  a keyword mention or secondary subject is not enough. Use batches of roughly
+- Take categories and their overlap from the question and the source; judge what
+  a record says, not whether a keyword appears. Use batches of roughly
   10-15 typical text records, make sure every record is fully visible, and never
   extrapolate an exact count from a preview or truncated batch.
 - If a result is file-backed or truncated, use the available read-only code
@@ -306,8 +303,7 @@ class DataQueryMission:
                     if recovered is None:
                         # The provider's parser failed on the model's tool call (Groq
                         # 400 tool_use_failed: a phantom tool, malformed arguments).
-                        # DataAgentBench on the 2.0 line lost 17 of 54 queries to
-                        # this with no retry. The request was fine, so retrying it
+                        # The request was fine, so retrying it
                         # unchanged repeats the failure; tell the model what went
                         # wrong and let it try again, a bounded number of times.
                         tool_call_rejections += 1
@@ -569,7 +565,7 @@ class DataQueryMission:
                         valid_ids = {item.tool_call_id for item in evidence}
                         # A model shown "result_key=var_fc_..." cites that key;
                         # it names the same successful observation as its call
-                        # id. Every rc7 phantom-tool answer cited keys this way.
+                        # id.
                         by_key = {item.result_key: item.tool_call_id
                                   for item in evidence if item.result_key}
                         refs = [by_key.get(ref, ref) if isinstance(ref, str) else str(ref)

@@ -88,8 +88,9 @@ async def run_mission(
     """Start the mission on ``dataset_path`` and wait for the clones.
 
     Returns the start document plus ``records`` (whatever the trace holds when
-    the wait ends) and ``finished``. The mission keeps running past a timeout;
-    the story is told from the records so far and says the team is still out.
+    the wait ends), ``finished``, and ``output_json`` when the merged result
+    contains tabular data or findings. The mission keeps running past a
+    timeout; the story and output use the records available when the wait ends.
     """
     from app.trace import swarm_service, swarm_store
 
@@ -107,6 +108,7 @@ async def run_mission(
     started["records"] = records
     started["finished"] = bool(entry is not None and entry.finished)
     started["status"] = entry.status if entry is not None else started.get("status")
+    started["output_json"] = output_rows(records)
     return started
 
 
@@ -186,6 +188,27 @@ def findings_text(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     if isinstance(findings, list):
         message = "Here are my findings: " + "; ".join(f.strip() for f in findings if isinstance(f, str) and f.strip())
     return assistant_prompt("swarm", message)
+
+
+def output_rows(records: List[Dict[str, Any]]) -> Optional[List[Dict[str, Any]]]:
+    """Return the merged result as rows in the chat execution-result shape."""
+    merged = _merged(records)
+    answer = merged.get("answer") or {}
+    table = answer.get("table") if isinstance(answer, dict) else None
+    if isinstance(table, list):
+        rows = [row for row in table if isinstance(row, dict)]
+        if rows:
+            return rows
+
+    findings = merged.get("findings")
+    if isinstance(findings, list):
+        rows = [
+            {"finding": finding.strip()}
+            for finding in findings
+            if isinstance(finding, str) and finding.strip()
+        ]
+        return rows or None
+    return None
 
 
 def _mission_failed(records: List[Dict[str, Any]]) -> bool:

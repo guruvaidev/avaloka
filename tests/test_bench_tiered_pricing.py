@@ -195,7 +195,18 @@ def test_the_run_ceiling_trips_on_the_tiered_cost(monkeypatch):
 
 # --- regression: the rc7 Haiku cell, re-priced from its own logged usage ------
 
+def _require_record(record):
+    """Skip where the manifest withholds the record; anywhere else a missing one fails."""
+    if not record.is_file():
+        from tests.contract.test_c3_release_coherence import _withheld_from_public_tree
+
+        directory = record.parent.relative_to(ROOT).as_posix() + "/"
+        if _withheld_from_public_tree(directory):
+            pytest.skip(f"{directory} is withheld from the public tree by oss/manifest.yaml")
+
+
 def _trials(record):
+    _require_record(record)
     results = json.loads(record.read_text())
     for config in results["results"].values():
         for task_id, task in config["tasks"].items():

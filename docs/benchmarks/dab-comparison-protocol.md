@@ -20,7 +20,13 @@ with the abandoned cells listed.
 
 ## What is run
 
-* DataAgentBench, 54 queries, hints off, prompt not tuned, isolation required, evaluate-only.
+* DataAgentBench, 54 queries, hints off, isolation required, evaluate-only.
+* Prompt label `--tuned no` only if the pinned commit has general question rules in place of the
+  ones written from benchmark failures. The earlier published cells carry that label and should not
+  have.
+* The DAB runner shows the model sample values from the data (`share_values=True`; the data is
+  public benchmark data). The product default is names, types and counts. Every results page says
+  so.
 * 3 trials per query for every arm. If the budget does not cover 3, every arm gets 1; arms never get different counts.
 * The upstream protocol is 5 runs per query, so these are not official DAB results and are labelled so.
 
@@ -42,7 +48,7 @@ Two fixed queries (`dab:googlelocal:2`, `dab:music_brainz_20k:1`, the cheapest i
 arms A and B, at most $0.20 per arm, ledgered under cell ids ending `-probe`. It checks only that tool calls work at the chosen effort and that billed cost and cache fields are logged.
 Probe passes and failures are never counted. If a setting has to change, the change is written here before the cells.
 
-**Probe outcome (2026-12-09, code `127b75b6`, $0.08 billed).** Both arms called tools and returned answers at
+**Probe outcome (code `127b75b6`, $0.08 billed).** Both arms called tools and returned answers at
 `medium` effort; `usage.cost`, cache reads and cache writes were logged for every call; after a task's first call most
 of each prompt was a cache read. Output per call was 109 to 252 tokens for Sonnet 5.5 (no reasoning tokens reported)
 and 66 to 309 for gpt-5.6-terra (0 to 108 of them reasoning), so the lower figures of the estimate below are the
@@ -91,8 +97,8 @@ AVALOKA_DAB_REASONING_EFFORT=medium AVALOKA_DAB_PROMPT_CACHE=1 $P run-cell \
 
 ## Estimated cost, 54 queries
 
-Replayed from the recorded per-call token counts of the earlier gpt-oss-120b and Haiku cells, at list prices read
-2026-12-09 (Sonnet 5.5 $2 / $10 per million tokens, cache read $0.10, write $2.50; gpt-5.6-terra $2 / $12, read
+Replayed from the recorded per-call token counts of the earlier gpt-oss-120b and Haiku cells, at list prices as read from the providers' lists
+(Sonnet 5.5 $2 / $10 per million tokens, cache read $0.10, write $2.50; gpt-5.6-terra $2 / $12, read
 $0.20, write $2.50; gpt-oss-120b on Groq $0.33 / $0.71). These are other models' trajectories, so treat them as a
 planning range. The upper figure of the "with caching" range has three times the recorded output tokens.
 

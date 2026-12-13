@@ -20,11 +20,9 @@ class MissionPolicy:
     tool_timeout_s: int = 120
     max_output_tokens: int = 8_192
     max_prompt_tool_result_bytes: int = 100_000
-    # Bound on all tool results in the prompt together. The per-result cap
-    # alone did not hold: on DataAgentBench rc7, gpt-oss-120b hit Groq's
-    # 131k-token context_length_exceeded twice (DEPS_DEV_V1:2, PATENTS:3)
-    # with every oversized result already cut to 100 KB -- three of them is
-    # ~110k tokens. Past this total the oldest results are compacted to
+    # Bound on all tool results in the prompt together. The per-result cap alone
+    # does not hold: a few results at that cap exceed a provider's context
+    # window. Past this total the oldest results are compacted to
     # ``compacted_tool_result_bytes`` (head/tail plus a note of what was cut).
     # 0 or less disables the bound.
     max_prompt_tool_results_total_bytes: int = 240_000

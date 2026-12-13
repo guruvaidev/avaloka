@@ -526,7 +526,7 @@ function ConfigurationsPage() {
         {section === "models" && selectedModelId ? (
           <ModelDetailView runId={selectedModelId} onBack={() => setSelectedModelId(null)} />
         ) : (
-        <div className="m-4 flex w-auto flex-1 flex-col rounded-2xl border border-border bg-white shadow-sm dark:bg-[#111418] sm:m-6">
+        <div className="flex w-auto flex-1 flex-col rounded-2xl border border-border rounded-l-none bg-white shadow-sm dark:bg-[#111418]">
 
           {/* Header */}
           <header className="flex items-center justify-between border-b border-border px-6 py-4">

@@ -508,6 +508,11 @@ than it is has been misled by this page.
 
 ### The model-card comparison, as run
 
+**Note on these DataAgentBench figures:** part of the data agent's answer checking and
+prompting was written from failures on specific benchmark questions. The figures were measured
+before those parts were replaced with general rules, and the effect on them was not measured.
+They are kept as published.
+
 DataAgentBench is evaluated, not redistributed: the checkout stays outside this
 repository and nothing here quotes its query text or anyone else's scores. The
 checkout we ran has 54 queries over 12 datasets, one trial per query, hints off,
