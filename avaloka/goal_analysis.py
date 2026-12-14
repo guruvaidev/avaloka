@@ -107,6 +107,26 @@ def _requested_numeric_metrics(goal: str) -> list[str]:
     return requested
 
 
+def _unsupported_grouping(goal: str, by_text: str, mentioned: list[str], frame: pd.DataFrame) -> str | None:
+    """Why a grouped goal cannot be answered as asked, or None if it can."""
+    group_cols = [
+        col for col in mentioned
+        if not pd.api.types.is_numeric_dtype(frame[col])
+        and re.search(rf"(?<!\w){re.escape(col)}(?!\w)", by_text, re.IGNORECASE)
+    ]
+    if len(group_cols) > 1:
+        return (f"The goal groups by more than one column ({', '.join(group_cols)}); only one "
+                "group column is supported, so no comparison was calculated. "
+                "Name a single group column in the goal.")
+    numeric = [col for col in mentioned if pd.api.types.is_numeric_dtype(frame[col])]
+    per = re.search(r"\bper\s+(\w+)", goal, re.IGNORECASE)
+    per_is_column = bool(per) and per.group(1).lower() in {c.lower() for c in numeric}
+    if len(numeric) > 1 and (per_is_column or re.search(r"\bratio\b", goal, re.IGNORECASE)):
+        return (f"The goal asks for a ratio of numeric columns ({', '.join(numeric)}), which is "
+                "not supported, so no comparison was calculated. Name one numeric column in the goal.")
+    return None
+
+
 def analyze_goal(
     frame: pd.DataFrame, goal: str, profile: dict[str, Any], *, sampled: bool = False,
 ) -> dict[str, Any]:
@@ -282,6 +302,14 @@ def analyze_goal(
             result.update(kind="group_comparison", findings=[
                 "A grouped comparison needs a group column named in the goal."
             ])
+            return result
+        reason = _unsupported_grouping(
+            goal, by_match.group(1) if by_match else "", mentioned, frame)
+        if reason:
+            result.update(kind="group_comparison", status="limited", metrics={
+                "group_column": group_col, "value_column": None,
+                "aggregation": None, "unsupported": reason,
+            }, findings=[reason])
             return result
         metric = next((
             col for col in mentioned

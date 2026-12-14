@@ -276,3 +276,31 @@ def test_a_real_missing_category_is_not_merged_with_absent_values():
     assert sizes["(missing: no value)"] == 1
     assert any("1 rows have no category value" in f and "(missing: no value)" in f
                for f in result["findings"])
+
+
+def _diamonds_frame():
+    return pd.DataFrame({
+        "carat": [0.5, 1.0, 1.5, 2.0],
+        "price": [1000.0, 5000.0, 9000.0, 16000.0],
+        "cut": ["Good", "Good", "Ideal", "Ideal"],
+        "clarity": ["IF", "SI1", "IF", "SI1"],
+    })
+
+
+def test_two_group_columns_are_disclosed_not_silently_dropped():
+    result = analyze_goal(_diamonds_frame(), "average price by cut and clarity", {})
+    assert result["status"] == "limited"
+    assert "groups" not in result["metrics"]
+    assert "cut" in result["findings"][0] and "clarity" in result["findings"][0]
+
+
+def test_ratio_goal_is_disclosed_not_answered_with_one_column():
+    result = analyze_goal(_diamonds_frame(), "average price per carat by cut", {})
+    assert result["status"] == "limited"
+    assert "ratio" in result["findings"][0]
+
+
+def test_single_group_column_still_answered():
+    result = analyze_goal(_diamonds_frame(), "average price by cut", {})
+    assert result["status"] == "answered"
+    assert result["metrics"]["group_column"] == "cut"
