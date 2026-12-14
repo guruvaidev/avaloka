@@ -100,7 +100,7 @@ pyiceberg>=0.5.1         # used by Iceberg connector
 # a pre-buffered IPC file); ray 2.56 needs >=17 and mlflow 3.17 caps at <26, so
 # Dependabot's 26.0.0 does not resolve here. Not the cause of requires-python
 # <3.13 any more (23.0.1 ships cp313 wheels); that cap is now the CI matrix.
-pyarrow==23.0.1
+pyarrow==26.0.1
 kaggle
 
 
