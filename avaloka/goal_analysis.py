@@ -297,7 +297,10 @@ def analyze_goal(
                 return result
         grouped = frame.groupby(group_col, dropna=False)
         if metric:
-            aggregation = "sum" if re.search(r"\b(total|sum|revenue|sales)\b", lower) else "mean"
+            if re.search(r"\bmedian\b", lower):
+                aggregation = "median"
+            else:
+                aggregation = "sum" if re.search(r"\b(total|sum|revenue|sales)\b", lower) else "mean"
             values = getattr(grouped[metric], aggregation)().sort_values(ascending=False).head(10)
         else:
             aggregation = "count"

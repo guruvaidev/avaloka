@@ -276,3 +276,16 @@ def test_a_real_missing_category_is_not_merged_with_absent_values():
     assert sizes["(missing: no value)"] == 1
     assert any("1 rows have no category value" in f and "(missing: no value)" in f
                for f in result["findings"])
+
+
+def test_grouped_goal_honours_median():
+    frame = pd.DataFrame({
+        "cut": ["A", "A", "A", "B"],
+        "price": [1.0, 2.0, 30.0, 5.0],
+    })
+    result = analyze_goal(frame, "median price by cut", {})
+    assert result["metrics"]["aggregation"] == "median"
+    assert result["metrics"]["groups"] == [
+        {"group": "B", "value": 5.0},
+        {"group": "A", "value": 2.0},
+    ]
