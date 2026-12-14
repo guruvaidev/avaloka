@@ -75,12 +75,22 @@ def test_ready_skill_matches_its_golden(skill):
 TOLERATED = [p for p in sorted(GOLDEN.glob("*/*/expected.json")) if "tolerances" in json.loads(p.read_text())]
 
 
+#: The one field allowed a tolerance above 1e-4: a random forest's cross-validated score,
+#: whose recorded spread between macOS and Linux is 5e-4 (mean) and 2.1e-3 (std).
+LOOSE = {("ml", "model-family-comparison"): {"cv_auc.random_forest": 3e-3}}
+
+
 def test_tolerances_are_few_tight_and_on_floats_only():
-    """The four goldens with a tolerance: fields of iterative fits, rtol <= 1e-4, nothing else."""
-    assert len(TOLERATED) == 4, [str(p) for p in TOLERATED]
+    """Five goldens with a tolerance: the iterative fits at rtol <= 1e-4, and the one random
+    forest field named in LOOSE at its measured spread, nothing else."""
+    assert len(TOLERATED) == 5, [str(p) for p in TOLERATED]
     for p in TOLERATED:
         g = catalog.load_golden(p)
-        assert all(0 < r <= 1e-4 for r in g["tolerances"].values()), (p, g["tolerances"])
+        loose = LOOSE.get((p.parent.parent.name, p.parent.name))
+        if loose is None:
+            assert all(0 < r <= 1e-4 for r in g["tolerances"].values()), (p, g["tolerances"])
+        else:
+            assert g["tolerances"] == loose, (p, g["tolerances"])
         assert g["tolerance_reason"]
 
 
@@ -104,6 +114,7 @@ def test_tolerated_golden_still_bites_at_one_percent(path):
     {"winner": 1e-5},                        # str
     {"nowhere": 1e-5},                       # unknown field
     {"median_mase.ets": 1e-2},               # too loose
+    {"median_mase.ets": 6e-3},               # still too loose
 ])
 def test_golden_loader_refuses_tolerance_off_floats(tmp_path, bad):
     src = catalog.load_golden(GOLDEN / "time_series" / "forecast-backtest" / "expected.json")
@@ -246,6 +257,82 @@ def test_forecast_interval_uses_the_size_of_a_residual_not_its_sign():
     mirrored = mod.reference(frame.assign(signups=2000.0 - frame["signups"]))
     for key in ("interval_width", "calibration_mae"):
         assert mirrored[key] == pytest.approx(base[key], rel=1e-9), key
+
+
+FAMILY = GOLDEN / "ml" / "model-family-comparison" / "expected.json"
+EXPLAIN = GOLDEN / "ml" / "model-explainability" / "expected.json"
+
+
+def _forest(**changes):
+    from sklearn.ensemble import RandomForestClassifier
+
+    from avaloka.skills.datasets import model_family_comparison as mod
+
+    def families():
+        kwargs = {"n_estimators": 60, "random_state": mod.SEED, "n_jobs": 1, **changes}
+        return {**real_families(), "random_forest": RandomForestClassifier(**kwargs)}
+
+    real_families = mod.families
+    return families
+
+
+@pytest.mark.parametrize("changes", [
+    {"n_estimators": 61}, {"n_estimators": 100}, {"n_estimators": 40}, {"random_state": 1},
+    {"max_features": None}, {"min_samples_leaf": 2}, {"max_depth": 8}, {"criterion": "entropy"},
+], ids=["61-trees", "100-trees", "40-trees", "other-seed", "all-features", "leaf-2", "depth-8", "entropy"])
+def test_family_golden_rejects_a_changed_forest(monkeypatch, changes):
+    """The random forest's scores carry a tolerance sized to the platform spread; any change
+    to the forest itself must still land outside it."""
+    from avaloka.skills.datasets import model_family_comparison as mod
+
+    golden = catalog.load_golden(FAMILY)
+    monkeypatch.setattr(mod, "families", _forest(**changes))
+    got = catalog.jsonable(mod.reference(mod.generate(mod.SEED)))
+    assert _mismatches(golden, got), f"{changes} passed the golden: {got['cv_auc']}"
+
+
+def test_family_golden_rejects_a_changed_comparison(monkeypatch):
+    """Not only the forest: a different fold count or a dropped feature moves the exact fields."""
+    from avaloka.skills.datasets import model_family_comparison as mod
+
+    golden = catalog.load_golden(FAMILY)
+    frame = mod.generate(mod.SEED)
+    got = catalog.jsonable(mod.reference(frame.drop(columns=["discount_z"])))
+    assert _mismatches(golden, got)
+
+
+@pytest.mark.parametrize("name,value", [("PD_PERCENTILES", (10, 90)), ("PD_PERCENTILES", (1, 99)), ("PD_POINTS", 10)],
+                         ids=["percentiles-10-90", "percentiles-1-99", "10-points"])
+def test_explainability_golden_rejects_a_changed_partial_dependence(monkeypatch, name, value):
+    from avaloka.skills.datasets import model_explainability as mod
+
+    golden = catalog.load_golden(EXPLAIN)
+    monkeypatch.setattr(mod, name, value)
+    got = catalog.jsonable(mod.reference(mod.generate(mod.SEED)))
+    assert _mismatches(golden, got), f"{name}={value} passed the golden: {got['x1_pd_slope']}"
+
+
+def test_explainability_partial_dependence_is_the_documented_definition():
+    """The mean prediction over the holdout with x1 set to each of 20 values between its 5th
+    and 95th percentile, written out so the recorded slope does not depend on which
+    scikit-learn release was installed (its own grid rule changed between 1.9 and 1.10)."""
+    import numpy as np
+    from sklearn.ensemble import HistGradientBoostingRegressor
+    from sklearn.inspection import partial_dependence
+
+    from avaloka.skills.datasets import model_explainability as mod
+
+    frame = mod.generate(mod.SEED)
+    model = HistGradientBoostingRegressor(max_iter=20, random_state=0).fit(frame[["x1", "x2", "x3"]], frame["y"])
+    X = frame[["x1", "x2", "x3"]].iloc[:500]
+    grid, avg = mod._partial_dependence(model, X, "x1")
+    assert len(grid) == 20 and grid[0] == pytest.approx(np.percentile(X["x1"], 5)) and grid[-1] == pytest.approx(np.percentile(X["x1"], 95))
+    # the averaging is scikit-learn's brute-force one, whatever grid this release builds
+    brute = partial_dependence(model, X, ["x1"], method="brute", grid_resolution=20)
+    theirs = brute["grid_values"][0]
+    by_hand = [model.predict(X.assign(x1=v)).mean() for v in theirs]
+    np.testing.assert_allclose(by_hand, brute["average"][0], rtol=1e-9)
+    assert avg.shape == (20,) and np.isfinite(avg).all() and np.ptp(avg) > 0
 
 
 def test_statsmodels_pin_is_the_same_in_both_places():

@@ -1,0 +1,43 @@
+# Layered over values-eks.yaml for the live cloud test. It removes what a test cluster
+# without a domain cannot have (the ALB Gateway, an ACM certificate, public hosts),
+# points the images at the public registry, and sizes the stack for two 16 GiB nodes.
+# The role ARN, bucket and region are written per run by run.sh (dynamic-values.json);
+# secrets by secret-values.yaml. Nothing here is a credential.
+image:
+  repository: ghcr.io/guruvaidev/avaloka-api
+  pullPolicy: IfNotPresent
+
+storage:
+  className: gp3
+
+gateway:
+  enabled: false
+
+config:
+  deployment: self_hosted
+  rayDashboardUrl: http://avaloka-raycluster-head-svc:8265
+  rayDashboardUrlInCluster: http://avaloka-raycluster-head-svc:8265
+  rayApiServerAddress: http://avaloka-raycluster-head-svc:8265
+  mtaRayDashboardUrl: http://avaloka-raycluster-head-svc:8265
+  mtaRayNamespace: avaloka
+
+webui:
+  enabled: false
+chroma:
+  enabled: false
+mcp:
+  enabled: false
+executor:
+  enabled: false
+supabase:
+  enabled: false
+modelServer:
+  enabled: false
+langgraph:
+  enabled: true
+celery:
+  enabled: true
+mlflow:
+  enabled: true
+ray:
+  connectExisting: false

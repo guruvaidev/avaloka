@@ -38,6 +38,7 @@ def build_execution_context(
     *,
     rows_analyzed: int | None = None,
     total_rows: int | None = None,
+    sampled: bool | None = None,
     swarm: list[dict[str, Any]] | None = None,
     swarm_message: str | None = None,
 ) -> dict[str, Any]:
@@ -55,9 +56,12 @@ def build_execution_context(
         # Frontend badge: "Analyzed 91,713 of 91,713 rows" / "Sample: 7,013 of 91,713"
         "rows_analyzed": rows_analyzed,
         "total_rows": total_rows,
+        # ``sampled`` is the caller's word where the total is unknown (only a
+        # head of a large file was measured): then the counts cannot say.
         "is_sampled": (
-            rows_analyzed is not None and total_rows is not None
-            and rows_analyzed < total_rows
+            bool(sampled) if sampled is not None and total_rows is None
+            else (rows_analyzed is not None and total_rows is not None
+                  and rows_analyzed < total_rows)
         ),
     }
     # Avaloka's clone plan for this turn (narration only, never routing).

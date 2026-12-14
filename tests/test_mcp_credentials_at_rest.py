@@ -231,7 +231,7 @@ def test_a_record_sealed_under_another_key_is_skipped_not_leaked(mcp, registry_p
 # ---------------------------------------------------------------------------
 
 def test_credentials_route_answers_only_a_service_class_caller(mcp, encryption_key):
-    """Decision 1 of the 1.7/2.0 merge: the owner's assertion, never a customer's api_key."""
+    """The owner's assertion, never a customer's api_key."""
     from app.mcp_server.client import user_headers
     _, _, client = mcp
     assert _register(client).status_code == 200

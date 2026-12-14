@@ -21,6 +21,7 @@ to start: **[README.md](../README.md)** for what Avaloka is,
 | Document | For | What it is |
 | --- | --- | --- |
 | [deployment.md](deployment.md) | operators | Helm chart, kind quick start, images and tags, Ray/KubeRay, storage, upgrades, verification |
+| [deploy/eks-aks-live-test.md](deploy/eks-aks-live-test.md) | operators | A cost-capped, fully reversible live test of the chart on EKS and AKS: prerequisites, test principal, cost, teardown proof |
 | [operations.md](operations.md) | operators | Day-two concerns: artefact persistence, MLflow, retries, inference-service lifecycle |
 | [versions.md](versions.md) | operators, auditors | The single source of truth for pinned versions — Python, the dependency set, Kubernetes, and which container tags exist on the registry |
 | [EDITIONS.md](EDITIONS.md) | evaluators, operators | What the open-source edition includes, what is withheld, and which gates are enforced in code rather than by absence |

@@ -22,7 +22,7 @@
   "max_feature_corr": 0.025746,
   "n_repeats": 10,
   "x1_pd_sign": "positive",
-  "x1_pd_slope": 2.991223
+  "x1_pd_slope": 2.9775
  },
  "seed": 20261129,
  "skill": "ml/model-explainability",

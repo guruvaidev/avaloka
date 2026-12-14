@@ -746,6 +746,12 @@ webui:
   # Supabase, otherwise the same external project as supabaseUrl.
   supabaseInclusterUrl: ""
   supabaseAnonKey: ""
+  # Token the UI server requires for blog and image writes (BLOG_API_KEY). Name
+  # a Kubernetes Secret you created yourself; the chart never holds the value.
+  # Empty (default) => the variable is not set and every write is refused.
+  blogApiKey:
+    existingSecret: ""
+    secretKey: BLOG_API_KEY
   # MCP addresses for the UI *server*; they are never published into the page.
   mcp:
     apiBase: ""

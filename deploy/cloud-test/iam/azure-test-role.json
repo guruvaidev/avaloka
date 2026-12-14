@@ -1,0 +1,33 @@
+{
+  "Name": "Avaloka Cloud Test Operator",
+  "IsCustom": true,
+  "Description": "Create and delete the resource groups, AKS cluster, network, storage and identity of an Avaloka live-test run, and nothing else. Assign at subscription scope to the dedicated test principal.",
+  "Actions": [
+    "Microsoft.Resources/subscriptions/resourceGroups/read",
+    "Microsoft.Resources/subscriptions/resourceGroups/write",
+    "Microsoft.Resources/subscriptions/resourceGroups/delete",
+    "Microsoft.Resources/subscriptions/resources/read",
+    "Microsoft.Resources/deployments/*",
+    "Microsoft.Resources/tags/*",
+    "Microsoft.ContainerService/managedClusters/*",
+    "Microsoft.ContainerService/locations/*/read",
+    "Microsoft.Network/virtualNetworks/*",
+    "Microsoft.Network/networkSecurityGroups/*",
+    "Microsoft.Network/publicIPAddresses/*",
+    "Microsoft.Network/loadBalancers/*",
+    "Microsoft.Network/locations/*/read",
+    "Microsoft.Compute/disks/*",
+    "Microsoft.Compute/virtualMachineScaleSets/read",
+    "Microsoft.Compute/skus/read",
+    "Microsoft.Storage/storageAccounts/*",
+    "Microsoft.ManagedIdentity/userAssignedIdentities/*",
+    "Microsoft.Authorization/roleAssignments/read",
+    "Microsoft.Authorization/roleAssignments/write",
+    "Microsoft.Authorization/roleAssignments/delete",
+    "Microsoft.Consumption/budgets/*",
+    "Microsoft.Insights/diagnosticSettings/read",
+    "*/register/action"
+  ],
+  "NotActions": [],
+  "AssignableScopes": ["/subscriptions/SUBSCRIPTION"]
+}

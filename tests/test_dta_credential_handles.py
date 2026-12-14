@@ -111,8 +111,8 @@ def _creds_payload(customer_id: str) -> Dict[str, Any]:
 class _Network:
     """The onboarding API: /credentials answers only the owner's assertion, like the real route.
 
-    (Since the 2.0 line's merge, decision 1, the planner asks as the
-    signed-in user, never with a database's api_key; ownership decides.)
+    (The planner asks as the signed-in user, never with a database's
+    api_key; ownership decides.)
     """
 
     def __init__(self, customers):

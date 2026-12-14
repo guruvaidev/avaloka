@@ -212,7 +212,7 @@ def test_8_planner_auto_fetch_source_api_success(mock_pipeline, mock_session, mo
     assert entry["conn_id"] == "new_api_db" and "password" not in entry
     assert password not in repr(mock_state["dta_database_registry"])
     assert mock_pipeline.call_args.kwargs["source_credentials"]["password"] == password
-    # Asked as the signed-in user (1.7 merge, decision 1); the api_key is never sent.
+    # Asked as the signed-in user (ownership decides); the api_key is never sent.
     cred_calls = [c for c in inst.get.call_args_list if "/new_api_db/credentials" in c.args[0]]
     assert cred_calls and all(assertion_user(c.kwargs["headers"]) == "user-1" for c in cred_calls)
     assert api_key not in repr(inst.get.call_args_list)
@@ -239,7 +239,7 @@ def test_9_planner_auto_fetch_dest_api_success(mock_pipeline, mock_session, mock
     assert entry["conn_id"] == "new_api_db" and "password" not in entry
     assert password not in repr(mock_state["dta_database_registry"])
     assert mock_pipeline.call_args.kwargs["destination_credentials"]["password"] == password
-    # Asked as the signed-in user (1.7 merge, decision 1); the api_key is never sent.
+    # Asked as the signed-in user (ownership decides); the api_key is never sent.
     cred_calls = [c for c in inst.get.call_args_list if "/new_api_db/credentials" in c.args[0]]
     assert cred_calls and all(assertion_user(c.kwargs["headers"]) == "user-1" for c in cred_calls)
     assert api_key not in repr(inst.get.call_args_list)

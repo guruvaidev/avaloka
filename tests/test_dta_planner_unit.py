@@ -228,7 +228,7 @@ def test_source_autofetched_from_ui_then_proceeds(mock_state, transfer_params, e
     The endpoint carries no password: it carries a handle (the connection string
     sealed under DB_ENCRYPTION_KEY) that the planner opens in process, and it
     answers only a service-class caller: the planner asks as the signed-in user
-    (an avu1 assertion; 1.7 merge, decision 1), never with the api_key.
+    (an avu1 assertion), never with the api_key.
     """
     from app.api.cloud_connections import encrypt_secret
     from app.mcp_server.credentials import credential_handle

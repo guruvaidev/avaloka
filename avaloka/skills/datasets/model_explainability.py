@@ -9,13 +9,14 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor
-from sklearn.inspection import partial_dependence, permutation_importance
+from sklearn.inspection import permutation_importance
 from sklearn.model_selection import train_test_split
 
 from ._common import as_dataset, rng
 
 SEED = 20261129
 N = 2000
+PD_POINTS, PD_PERCENTILES = 20, (5, 95)
 TRUTH = {"importance_order": ["x1", "x2", "x3"], "x1_pd_sign": "positive"}
 
 
@@ -28,14 +29,30 @@ def generate(seed: int = SEED) -> pd.DataFrame:
     return df
 
 
+def _partial_dependence(model, X: pd.DataFrame, column: str) -> tuple[np.ndarray, np.ndarray]:
+    """Partial dependence of ``column``: the mean prediction over ``X`` with the column held
+    at each of ``PD_POINTS`` evenly spaced values between its 5th and 95th percentile.
+
+    Written out rather than taken from ``sklearn.inspection.partial_dependence`` because
+    that function's answer is not the same across scikit-learn versions: the grid's
+    percentile rule changed between 1.9 and 1.10, and for a gradient-boosting model the
+    default ``method="recursion"`` averages over the *training* nodes, not over ``X``. A
+    reference whose recorded slope depends on which release pip resolved is not a reference.
+    """
+    grid = np.linspace(*np.percentile(X[column], PD_PERCENTILES), PD_POINTS)
+    avg = np.empty(PD_POINTS)
+    for i, value in enumerate(grid):
+        avg[i] = model.predict(X.assign(**{column: value})).mean()
+    return grid, avg
+
+
 def reference(df: pd.DataFrame) -> dict:
     X, y = df[["x1", "x2", "x3"]], df["y"]
     X_tr, X_te, y_tr, y_te = train_test_split(X, y, test_size=0.3, random_state=SEED)
     model = HistGradientBoostingRegressor(max_iter=100, random_state=SEED).fit(X_tr, y_tr)
     imp = permutation_importance(model, X_te, y_te, n_repeats=10, random_state=SEED)
     order = [X.columns[i] for i in np.argsort(-imp.importances_mean)]
-    pd_x1 = partial_dependence(model, X_te, ["x1"], grid_resolution=20)
-    grid, avg = pd_x1["grid_values"][0], pd_x1["average"][0]
+    grid, avg = _partial_dependence(model, X_te, "x1")
     slope = float(np.polyfit(grid, avg, 1)[0])
     corr = X_tr.corr().abs().values
     np.fill_diagonal(corr, 0)

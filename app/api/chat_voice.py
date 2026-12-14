@@ -734,6 +734,13 @@ def prompts_after_turn(
                 msg += f" The code also read {_source_list(read_from[1:])}, combined with it."
             q = "Want me to rerun on the entire dataset for the final number?"
             replies = ["Use the entire dataset", "Keep the sample"]
+        elif ctx.get("is_sampled"):
+            # Only a head of the file was measured: its size is not known, so
+            # the line says what was read and that the file is bigger.
+            msg = (f"I worked on {_n(rows_analyzed)} rows ({mode}), a part of a larger file, "
+                   "so you'd have an answer quickly.")
+            q = "Want me to rerun on the entire dataset for the final number?"
+            replies = ["Use the entire dataset", "Keep the sample"]
         elif len(read_from) > 1:
             # #551's basis rule: "all N rows" names what N is made of. The
             # code combined datasets (a workbook's sheets), so the count is

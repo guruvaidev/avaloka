@@ -32,12 +32,12 @@ tool-capable), the product's default local model, chosen for a light
 quickstart. Heavier work needs a larger local model (`gpt-oss:20b`, 13 GB) or a
 hosted one. Set `INFERENCE_LOCAL_MODEL` in `.env.quickstart` to change it.
 
-> **Try your demo questions first.** `granite4:3b` can send analysis questions
-> to the training route. Avaloka overrides this for common English analysis
-> requests that name a column; other phrasings can still be misrouted. Before
-> that override existed, a measurement saw about 30% of short
-> statistics questions such as `what is the mean of age` go to training. The
-> questions these docs suggest have not been run on `granite4:3b` since.
+> **Try your demo questions first.** `granite4:3b` can send an analysis question
+> to the training route. Avaloka overrides this for common English requests that
+> name a column, but other phrasings can still be misrouted. Before that override
+> existed, about 30% of short statistics questions such as `what is the mean of
+> age` went to training. The questions these docs suggest have not been run on
+> `granite4:3b` since.
 
 ```bash
 ollama pull granite4:3b           # the quickstart's model (2.1 GB)

@@ -25,6 +25,7 @@ TRUTH = {"strong_features": ["debt_to_income", "utilisation", "credit_history_mo
 CANDIDATES = ["debt_to_income", "utilisation", "credit_history_months", "age_of_phone", "postcode_digit"]
 MAX_BINS, MIN_BIN_SHARE, MIN_BADS = 8, 0.05, 30
 IV_MIN, IV_SUSPECT, LEAK_AUC = 0.1, 0.5, 0.95
+SCORE_DECIMALS = 9
 
 
 def generate(seed: int = SEED) -> pd.DataFrame:
@@ -102,7 +103,13 @@ def reference(df: pd.DataFrame) -> dict:
         return pd.DataFrame(out, index=part.index)
 
     fit = sm.Logit(train["defaulted"], sm.add_constant(woe_frame(train))).fit(disp=0)
-    score = fit.predict(sm.add_constant(woe_frame(valid)))
+    # The score takes one value per combination of bins, and applicants in the same
+    # combination must tie. The matrix product that makes it does not add in the same
+    # order on every CPU and BLAS build, so equal scores can differ in the last bit and
+    # the rank statistics below would split ties differently from one machine to the next.
+    # Rounding far below the gap between distinct scores (about 4e-3) and far above that
+    # noise (about 1e-15) makes the ties exact everywhere.
+    score = fit.predict(sm.add_constant(woe_frame(valid))).round(SCORE_DECIMALS)
     auc = roc_auc_score(valid["defaulted"], score)
     ks = stats.ks_2samp(score[valid["defaulted"] == 1], score[valid["defaulted"] == 0]).statistic
     return {"excluded_as_leak": sorted(leaks), "iv": iv, "selected": selected, "suspect": suspect,

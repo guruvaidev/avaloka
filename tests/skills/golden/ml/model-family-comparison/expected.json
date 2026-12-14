@@ -21,6 +21,10 @@
  },
  "seed": 20261129,
  "skill": "ml/model-family-comparison",
+ "tolerance_reason": "random forest, 60 trees: in a few small nodes (17 to 61 samples) two different splits have exactly the same Gini gain, and which one is taken differs between macOS and Linux builds of scikit-learn (same version, same data, same seed: 14 of 300 trees differ, and in each the first differing split is such a tie). The fold means move by 5e-4 (0.736892 on macOS, 0.737262 on Linux) and their standard deviation by 2.1e-3 relative (0.020985, 0.020940), so the tolerance on this field is 3e-3. Linear and gradient boosting are exact, and so are the winner and the rule.",
+ "tolerances": {
+  "cv_auc.random_forest": 0.003
+ },
  "truth": {
   "rule": "within_one_std_simplest",
   "winner": "linear"

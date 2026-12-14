@@ -177,6 +177,7 @@ def _json_safe_payload(value: Any) -> Any:
 from app.core.settings import Settings
 from app.core.storage import ResourceNotFoundError, IBlobStore, GCSBlobStore, S3BlobStore
 from app.agents.sampling_agent import sample_data_from_source, DEFAULT_SAMPLE_MAX_ROWS
+from app.api import analysis_lane
 from app.agents.sampling_agent_daft import COMPLEX_SOURCE_TYPES, sample_with_profiling
 from file_handler.excel_connector import describe_sheet_choice, export_workbook_sheets_to_csv
 from app.agents.sampling_async import sample_quick
@@ -5095,6 +5096,13 @@ def _session_total_rows(sess: Dict[str, Any]) -> Optional[int]:
     return None
 
 
+def _session_bytes_per_row(sess: Dict[str, Any]) -> Optional[float]:
+    """The sampler's measured bytes per row for this dataset, if it recorded one."""
+    stats = _maybe_json_load(sess.get("sample_statistics")) or sess.get("sample_statistics")
+    bpr = stats.get("bytes_per_row") if isinstance(stats, dict) else None
+    return float(bpr) if isinstance(bpr, (int, float)) and not isinstance(bpr, bool) else None
+
+
 def _analysis_ran_on_partial_sample(
     *,
     effective_fidelity: Optional[str],
@@ -5135,9 +5143,21 @@ def _sample_fidelity_note(
     sample_name: Optional[str],
     total_rows: Optional[int] = None,
     db_sample: Optional[DbSample] = None,
+    *,
+    sample_n: Optional[int] = None,
+    file_bytes: int = 0,
+    estimated_total_rows: Optional[int] = None,
+    background_job: bool = False,
 ) -> str:
-    """One-line disclosure appended to numeric answers computed on a partial sample."""
-    n = len(sample_rows) if isinstance(sample_rows, list) else 0
+    """Disclosure appended to numeric answers computed on a partial sample.
+
+    ``sample_n`` is the rows the run read. Without it the length of
+    ``sample_rows`` stands in, which is the UI preview and capped at
+    PREVIEW_RESPONSE_ROWS, not what a run read. ``background_job`` says the
+    exact answer is a scheduled job that reports back here, so the user is told
+    that instead of being left to wait on the page.
+    """
+    n = sample_n if sample_n is not None else (len(sample_rows) if isinstance(sample_rows, list) else 0)
     if db_sample is not None:
         return (
             f"\n\n> Note: these figures were computed from {sample_scope(db_sample)}, not the "
@@ -5149,12 +5169,22 @@ def _sample_fidelity_note(
         scope = f"a portfolio sample ({sample_name})" if sample_name else "a portfolio sample"
     elif n and total_rows and total_rows > n:
         scope = f"a {n:,}-row sample of the {total_rows:,}-row file"
+    elif n and estimated_total_rows and estimated_total_rows > n:
+        scope = (f"a {n:,}-row sample of a {_human_size(file_bytes)} file of at least about "
+                 f"{estimated_total_rows:,} rows (estimated from its size)")
+    elif n and file_bytes:
+        scope = (f"a {n:,}-row sample (the first rows) of a {_human_size(file_bytes)} file "
+                 f"whose row count is not measured")
     else:
         scope = f"a {n:,}-row sample (the first rows of the file)" if n else "a partial sample of the file"
+    ask = 'Reply "run this on the entire dataset" for exact numbers.'
+    if background_job:
+        ask = ('Reply "run this on the entire dataset" for exact numbers: a file this size runs as a '
+               "background job, and I will notify you here with the output when it finishes, so you "
+               "do not have to wait on this page.")
     return (
         f"\n\n> Note: these figures were computed on {scope}, not the entire dataset, so "
-        f"counts, rates, distinct values and min/max may differ from the full file. "
-        f'Reply "run this on the entire dataset" for exact numbers.'
+        f"counts, rates, distinct values and min/max may differ from the full file. {ask}"
     )
 DEFAULT_SAMPLE_NAME = "random_baseline"
 LARGE_DATASET_THRESHOLD_BYTES = 1 * 1024 * 1024 * 1024  # 1 GB
@@ -7666,6 +7696,26 @@ async def send_message(
     _is_folder_dataset = bool(primary_sess.get("folder_read_path"))
     _folder_read_path = primary_sess.get("folder_read_path")
 
+    # ── Lane: a dataset that fits the live budget is read whole. A stored
+    #    Quick Sample label (the upload's fallback, or an earlier turn) must not
+    #    cut a 50,000-row file to a stand-in; only a request in this very turn
+    #    for the quick sample does. Bigger datasets keep the ladder below.
+    _lane_total = _session_total_rows(primary_sess)
+    if (
+        _effective_fidelity == FIDELITY_QUICK
+        and _requested_fidelity != FIDELITY_QUICK
+        and not _is_large_dataset
+        and not _is_folder_dataset
+        and not _mode_switch_message
+        and not primary_sess.get("db_sample")
+        and str(primary_sess.get("input_data_type") or "csv").lower() not in ("db", "database")
+        and _file_size_bytes > 0
+        and analysis_lane.lane_for_session(primary_sess, _lane_total) is analysis_lane.Lane.ONLINE
+    ):
+        logger.info("[lane] online: running the whole file instead of the stored quick sample")
+        _effective_fidelity = FIDELITY_ENTIRE
+        state_in["analysis_fidelity"] = FIDELITY_ENTIRE
+
     # ── Byte routing: two paths only (flag on, non-folder). Below cap: whole
     #    dataset, answer normally. At/above cap: defer as a scheduled job —
     #    never execute, never return a partial result. The legacy quick/
@@ -8581,6 +8631,13 @@ Ready to proceed with model training!"""
         # 20) Build ChatResponse (multi-dataset aware)
         # ----------------------------------------------------
         _sample_n = len(_resolved_rows) if isinstance(_resolved_rows, list) else 0
+        # The rows a run read are the rows of the file it was pointed at.
+        # _resolved_rows is the UI preview, capped at PREVIEW_RESPONSE_ROWS, and
+        # was reported as the sample size of a run that read many more.
+        _ran_input = None if execution_mode == "k8s-ray" else state_in.get("data_source_location")
+        _ran_on_stand_in = analysis_lane.is_stand_in(_ran_input, primary_sess.get("sample_local_input"))
+        if _ran_on_stand_in:
+            _sample_n = analysis_lane.rows_in_local_csv(_ran_input) or _sample_n
         _cloud_origin_session = str(
             primary_sess.get("data_source_location") or ""
         ).startswith(("gs://", "gcs://", "s3://", "az://", "abfs://"))
@@ -8588,6 +8645,10 @@ Ready to proceed with model training!"""
             _cloud_origin_session
             and _effective_fidelity == FIDELITY_ENTIRE
             and str(primary_sess.get("work_local_input") or "").endswith("streamed_head.csv")
+        ) or (
+            # An "entire" run whose input is a head or sample file (the full
+            # object could not be brought back) is partial, whatever it is called.
+            _effective_fidelity == FIDELITY_ENTIRE and _ran_on_stand_in
         )
         _total_rows = _session_total_rows(primary_sess)
         _ran_on_partial_sample = produced_fresh_output and _analysis_ran_on_partial_sample(
@@ -8653,6 +8714,14 @@ Ready to proceed with model training!"""
                 reply_segments.plain(_sample_fidelity_note(
                     _effective_fidelity, _resolved_rows, primary_sess.get("selected_sample_name"),
                     total_rows=_total_rows, db_sample=_db_sample,
+                    sample_n=_sample_n or None, file_bytes=_file_size_bytes,
+                    estimated_total_rows=(
+                        None if _total_rows is not None else analysis_lane.estimated_total_rows(
+                            _file_size_bytes, _session_bytes_per_row(primary_sess))),
+                    # Offered only where the scheduled run exists: a big file with a cloud copy.
+                    background_job=bool(
+                        analysis_lane.is_big(_total_rows, _file_size_bytes) or _is_large_dataset
+                    ) and bool(_full_cloud_uri(primary_sess) and primary_sess.get("connection_id")),
                 )))
             _assistant_text = reply_segments.render(_assistant_segments)
 
@@ -8706,6 +8775,7 @@ Ready to proceed with model training!"""
                     if produced_fresh_output else None
                 ),
                 total_rows=_total_rows,
+                sampled=(bool(_ran_on_partial_sample) if produced_fresh_output else None),
                 swarm=final.get("avaloka_swarm"),
                 swarm_message=final.get("avaloka_swarm_message"),
             ),

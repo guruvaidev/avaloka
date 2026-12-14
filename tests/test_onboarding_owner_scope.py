@@ -213,7 +213,7 @@ def test_cross_user_is_404_like_a_missing_customer(two_users, method, route, who
     headers = _as("user-b") if who == "user-b" else _key(keys["bcorp"])
     theirs = _call(client, method, route.format(cid="acme"), headers)
     missing = _call(client, method, route.format(cid="no-such-customer"), headers)
-    # /credentials refuses every api_key before any lookup (merge decision 1): 403, for any id.
+    # /credentials refuses every api_key before any lookup (ownership decides): 403, for any id.
     expected = 403 if who == "bcorp-key" and route.endswith("/credentials") else 404
     assert theirs.status_code == expected, (method, route, theirs.status_code, theirs.text)
     assert (missing.status_code, missing.json()) == (theirs.status_code, theirs.json())
@@ -239,7 +239,7 @@ def test_b_cannot_take_over_a_registered_id(two_users):
 
 
 def test_one_users_assertion_never_gets_another_users_handle(two_users):
-    """Ownership is at least as strict as possession (merge decision 1, requirement 1).
+    """Ownership is at least as strict as possession (requirement 1).
 
     User A's signed assertion on user B's record is refused, on the credentials
     route and every other per-customer route, and carries no part of B's secret.
@@ -290,7 +290,7 @@ def test_owner_flow(two_users, onboarding):
         tc = client.post("/customers/acme/test-connection", headers=headers)
         assert tc.status_code == 200 and tc.json()["customer_id"] == "acme"
     # The handle goes to the owner's assertion only; the customer's own api_key
-    # is 403 (merge decision 1). Neither ever carries the password.
+    # is 403. Neither ever carries the password.
     creds = client.get("/customers/acme/credentials", headers=_as("user-a"))
     assert creds.status_code == 200 and "password" not in creds.json()
     assert PASSWORD not in creds.text

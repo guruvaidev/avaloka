@@ -4,8 +4,7 @@ The /customers routes need an identity, and /credentials releases only a
 handle sealed under DB_ENCRYPTION_KEY, never a password, and only to a
 service-class caller: the signed-in user's avu1 assertion for a database that
 user owns, or (#618, for a legacy database bound to nobody) the service token.
-A customer's api_key is 403. (The 2.0 line's merge,
-decisions 1 and 3a.) These tests drive the planner's transfer path through the
+A customer's api_key is 403. These tests drive the planner's transfer path through the
 real onboarding router to real databases and count the rows that land:
 
   * owned source  -> owned destination    copies with no service token at all

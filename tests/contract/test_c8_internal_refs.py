@@ -79,8 +79,14 @@ def _change_number_entries() -> list:
     return [e for e in _entries() if "#" in e.get("pattern", "")]
 
 
+def _merge_decision_entries() -> list:
+    """The entries that forbid a reference to where an internal merge settled a rule."""
+    return [e for e in _entries() if e.get("pattern", "").startswith("(?i)")]
+
+
 def _branch_name_entries() -> list:
-    return [e for e in _entries() if "#" not in e.get("pattern", "")]
+    return [e for e in _entries() if "#" not in e.get("pattern", "")
+            and not e.get("pattern", "").startswith("(?i)")]
 
 
 def _br(*parts: str) -> str:
@@ -148,6 +154,28 @@ def test_c8_26_manifest_forbids_internal_branch_names_in_published_text():
                  "https://dl.k8s.io/release/stable.txt", "compare with github/main",
                  "ported from the 2.0 line", "develop-1.6-to-1.7 impact"):
         assert not _hits(text, e), f"pattern trips on {text!r}"
+
+
+def test_c8_28_manifest_forbids_internal_merge_decision_references():
+    entries = _merge_decision_entries()
+    assert entries, "assert_no_match declares no merge-decision entries"
+    globs = {e["glob"] for e in entries}
+    for needed in ("**/*.md", "**/*.py", "**/*.yaml", "**/*.yml", "**/*.sh", "**/*.ts", "**/*.tsx"):
+        assert needed in globs, f"merge-decision entries cover no {needed}"
+    for e in entries:
+        # The forms as they were written in published tests and comments, assembled
+        # from parts so that this file, which publishes, does not carry one.
+        for text in ('"""Decision 4 of' + ' the 1.7/2.0 merge: the static token',
+                     "(1.7 merge" + ", decision 1); the api_key is never sent",
+                     "# (merge" + " decision 1): 403, for any id",
+                     "line" + "'s merge" + ", decision 1), never",
+                     "Decision 1 of" + " the 1.7 merge"):
+            assert _hits(text, e), f"{e['glob']}: pattern misses {text!r}"
+        # What states the rule itself, or is ordinary prose.
+        for text in ("ownership decides", "the owner's ruling: ASK", "a decision of the user",
+                     "merge the branch", "decision tree of the model", "git merge --no-ff",
+                     "the merge, then the decision"):
+            assert not _hits(text, e), f"{e['glob']}: pattern trips on {text!r}"
 
 
 def test_c8_23_no_published_tracked_file_carries_an_internal_change_number():
@@ -241,4 +269,20 @@ def test_c8_27_the_real_section_refuses_a_branch_name_in_a_code_comment(source_r
     run = _run_generator(src, env)
     assert run.returncode != 0, run.stdout
     assert "FAIL no match for" in run.stdout and "(1: module.py:1)" in run.stdout, run.stdout
+    assert "pattern invariant(s) failed -- refusing to write" in run.stderr
+
+
+def test_c8_29_the_real_section_refuses_a_numbered_decision_reference_in_a_test(source_repo) -> None:
+    """The numbered-decision entries bite through the generator, on a test file's
+    comment: the quoting in the manifest must reach the regex engine, including
+    the inline (?i) flag."""
+    src, env = source_repo
+    _commit(src, env, "# Notes\n\nFixed in 1.0.0.\n")
+    _write(src, "test_planted.py", "# Refused (" + "Decision 1 of" + " the merge): ownership decides.\n")
+    _git(src, env, "add", "test_planted.py")
+    _git(src, env, "commit", "-q", "-m", "a comment cites a numbered decision")
+    _git(src, env, "update-ref", "refs/remotes/origin/develop-1.6", "HEAD")
+    run = _run_generator(src, env)
+    assert run.returncode != 0, run.stdout
+    assert "FAIL no match for" in run.stdout and "(1: test_planted.py:1)" in run.stdout, run.stdout
     assert "pattern invariant(s) failed -- refusing to write" in run.stderr

@@ -3,8 +3,7 @@ must work whether /customers returns a bare list or {"customers": [...]},
 and a db_type lookup failure must not discard already-fetched credentials.
 
 The customer is one the user owns but is not analysing. The planner asks the
-credentials route as the signed-in user (an avu1 assertion; the 2.0
-line's merge, decision 1), never with the database's
+credentials route as the signed-in user (an avu1 assertion), never with the database's
 api_key, and the route answers with a sealed ``credential_handle`` instead of
 a password -- to the owner only.
 """

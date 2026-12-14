@@ -559,6 +559,31 @@ assert_no_match:
   - glob: "**/*.txt"
     pattern: 'integration/\d|origin/(?!develop-1\.6\b)[\w.-]+|\bwip/|develop-1\.[789]\b|develop-2\.\d|(?<![\w/])(feat|fix|hotfix|bugfix|feature|release|design|consolidate|base)/\d\.[\dx]|(?<![\w/])(feat|fix|hotfix|bugfix|feature|consolidate)/[a-z0-9]+(-[a-z0-9]+)+\b'
 
+  # References to where an internal merge settled a rule (a numbered decision,
+  # or the merge of one development line into another): a public reader has no
+  # such record, and a test or comment should state the rule itself, not where
+  # it was decided. The phrase "owner ruling" is not matched: it names a product
+  # decision and appears in many published comments.
+  - glob: "**/*.md"
+    pattern: '(?i)\bdecisions? \d+ of the\b|\bmerge,? decisions?\b|\bline''s merge\b'
+  - glob: "**/*.py"
+    pattern: '(?i)\bdecisions? \d+ of the\b|\bmerge,? decisions?\b|\bline''s merge\b'
+  - glob: "**/*.yaml"
+    pattern: '(?i)\bdecisions? \d+ of the\b|\bmerge,? decisions?\b|\bline''s merge\b'
+  - glob: "**/*.yml"
+    pattern: '(?i)\bdecisions? \d+ of the\b|\bmerge,? decisions?\b|\bline''s merge\b'
+  - glob: "**/*.csv"
+    pattern: '(?i)\bdecisions? \d+ of the\b|\bmerge,? decisions?\b|\bline''s merge\b'
+  - glob: "**/*.sh"
+    pattern: '(?i)\bdecisions? \d+ of the\b|\bmerge,? decisions?\b|\bline''s merge\b'
+  - glob: "**/*.sql"
+    pattern: '(?i)\bdecisions? \d+ of the\b|\bmerge,? decisions?\b|\bline''s merge\b'
+  - glob: "**/*.ts"
+    pattern: '(?i)\bdecisions? \d+ of the\b|\bmerge,? decisions?\b|\bline''s merge\b'
+  - glob: "**/*.tsx"
+    pattern: '(?i)\bdecisions? \d+ of the\b|\bmerge,? decisions?\b|\bline''s merge\b'
+  - glob: "**/*.txt"
+    pattern: '(?i)\bdecisions? \d+ of the\b|\bmerge,? decisions?\b|\bline''s merge\b'
 # No publicly routable IPv4 literal in the generated tree (oss/address_scan.py;
 # tests/test_oss_no_addresses.py applies the same rule to every tracked file).
 # Loopback, 0.0.0.0, RFC 5737 documentation ranges (203.0.113.x, 198.51.100.x,

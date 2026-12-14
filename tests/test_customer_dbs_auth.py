@@ -508,7 +508,7 @@ def test_admin_customers_unauthenticated_is_401_and_dials_nothing(mcp, monkeypat
     ("GET", "/connections", b""),
 ])
 def test_admin_routes_refuse_the_static_service_token(mcp, method, path, body):
-    """Decision 4 of the 1.7/2.0 merge: the static token is a /customers identity, never an admin one."""
+    """The static token is a /customers identity, never an admin one."""
     mcp.mts.CUSTOMER_API_KEYS["cust_a"] = mcp.mts.CustomerAPI(
         customer_id="cust_a", api_key=mcp.reg.keys["cust_a"], created_at="2026-10-18T00:00:00")
     payload = {"POST": {"/admin/customers": _admin_payload(mcp.reg, "cust_new", "ak_" + secrets.token_hex(16)),
@@ -645,7 +645,7 @@ def _transfer(p, user_id, source="cust_a"):
 
 
 def test_planner_autofetch_gets_the_owners_password_through_its_assertion(planner_against_onboarding):
-    """An owned source resolves as the signed-in user (1.7 merge, decision 1): no token, no api_key."""
+    """An owned source resolves as the signed-in user (ownership decides): no token, no api_key."""
     from app.mcp_server.credentials import verify_user_assertion
 
     p = planner_against_onboarding
@@ -919,7 +919,7 @@ def test_service_reaches_an_unbound_customer_for_any_signed_in_user(reg, method,
 
 @pytest.mark.parametrize("method,path", UNBOUND_ROUTES)
 def test_the_unbound_exception_is_the_service_tokens_alone(reg, method, path):
-    """Decision 3 of the 1.7/2.0 merge: the #618 exception's exact scope.
+    """The legacy-database exception's exact scope.
 
     The service token reaches an unbound customer; a signed user assertion for
     the same user does not (2.0: unowned is nobody's), and neither does another

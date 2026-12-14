@@ -66,6 +66,11 @@ def jsonable(value: Any) -> Any:
 #: The furthest either bound of a golden range may sit from the recorded value, relative to it.
 MAX_RANGE_REACH = 1e-4
 
+#: The loosest relative tolerance a golden may declare. The iterative fits sit at 1e-4 or
+#: below; the one field above that is a random forest's cross-validated score, which moves
+#: by up to 2e-3 between macOS and Linux (see its golden's ``tolerance_reason``).
+MAX_RTOL = 5e-3
+
 
 class GoldenError(ValueError):
     """A golden whose tolerances or ranges name a field that is not a float, or are too loose."""
@@ -105,8 +110,8 @@ def load_golden(path: Path) -> dict[str, Any]:
     for field, rtol in tol.items():
         if field not in fields:
             raise GoldenError(f"{path}: tolerance on unknown field {field!r}")
-        if not isinstance(rtol, float) or not 0 < rtol <= 1e-3:
-            raise GoldenError(f"{path}: tolerance for {field!r} must be a float in (0, 1e-3], got {rtol!r}")
+        if not isinstance(rtol, float) or not 0 < rtol <= MAX_RTOL:
+            raise GoldenError(f"{path}: tolerance for {field!r} must be a float in (0, {MAX_RTOL:g}], got {rtol!r}")
         bad = [v for v in fields[field] if isinstance(v, bool) or not isinstance(v, float)]
         if bad:
             raise GoldenError(f"{path}: tolerance on {field!r} but it holds non-float values {bad[:3]}")

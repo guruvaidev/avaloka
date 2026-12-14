@@ -8,7 +8,7 @@ without opening the PDF — and know exactly which of those claims the code in
 this repository backs, because every one of them cites `file:line` here.
 
 Avaloka 2.0.0, Python 3.11–3.12 (`VERSION`, `pyproject.toml:7`,
-`pyproject.toml:16`).
+`pyproject.toml:18`).
 
 ---
 
@@ -56,23 +56,23 @@ The module states why that cannot win:
 The fix replaces the mechanism rather than adding rules. The blueprint now also
 emits a **contract** — a small closed vocabulary of postconditions on the result
 frame — and `contract_validator_node` checks the plan's own stated contract
-instead of guessing from a rulebook (`app/agents/validator.py:2267-2299`).
+instead of guessing from a rulebook (`app/agents/validator.py:2661-2677`).
 Because the contract is stated for that specific task, checking it adds no
-general rule to memorise and costs no tokens (`validator.py:2279-2280`), and it
+general rule to memorise and costs no tokens (`validator.py:2672-2673`), and it
 is silent by design when there is nothing trustworthy to check — no contract, no
 successful execution, or an empty result all leave the pipeline untouched
-(`validator.py:2282-2299`).
+(`validator.py:2675-2677`).
 
 ### 2.2 Claim verification — checking the answer, not the code
 
-`app/agents/claim_verifier.py` (444 lines) asks a question the validator never
+`app/agents/claim_verifier.py` (3,648 lines) asks a question the validator never
 asks. The split is in the module header as a table
 (`claim_verifier.py:14-17`): the Validator's subject is *the code*, and it asks
 "will this run against this schema?"; the ClaimVerifier's subject is *the
 claim*, and it asks "is this conclusion supported?"
 
-Five checks, each aimed at a distinct way an automated analysis misleads
-(`claim_verifier.py:19-32`):
+Six checks, each aimed at a distinct way an automated analysis misleads
+(`claim_verifier.py:19-38`):
 
 1. causal language asserted from correlational evidence — "drives", "causes",
    "because of";
@@ -81,13 +81,16 @@ Five checks, each aimed at a distinct way an automated analysis misleads
 3. claims contradicted by the model's own metrics — a reliable prediction
    asserted from a model that did not beat its baseline;
 4. unhedged extrapolation — "will", "guarantees", "always";
-5. significance asserted where no test was run.
+5. significance asserted where no test was run;
+6. a method the code never ran — "the gradient-boosted model achieves…" over a
+   script that fitted a linear regression, where the numbers are real and only
+   the description of how they were made is wrong.
 
 The design constraint matters more than the list: the checks are string- and
 evidence-level, so they "run without an LLM, cost nothing, and cannot themselves
-hallucinate" (`claim_verifier.py:33-34`). An LLM reviewer can be layered on
+hallucinate" (`claim_verifier.py:39-40`). An LLM reviewer can be layered on
 top — the floor must not depend on one. It runs as the terminal node before
-`END` (`app/api/workflow.py:1078`).
+`END` (`app/api/workflow.py:1352`).
 
 ### 2.3 Pre-training integrity — six checks that gate training
 
@@ -117,13 +120,13 @@ structurally cannot catch is preprocessing fitted before the split. Imputation
 values, one-hot vocabularies and scaler statistics computed on the full frame
 leak test-set information into training, and the integrity agent inspects the
 DataFrame — where "the rows are byte-identical either way; what leaks is a
-statistic computed at the wrong moment" (`docs/architecture.md:306-310`). Both
+statistic computed at the wrong moment" (`docs/architecture.md:465`). Both
 training paths therefore fit preprocessing on the training split only
 (`local_trainer.fit_feature_preprocessing`,
 `ray_job.fit_ray_feature_preprocessing`), and because `ray_job.py` ships inside
 a Docker image and cannot import `app.*`, the two are separate implementations
 whose agreement is maintained by test rather than by shared code
-(`docs/architecture.md:298-318`). Unit tests on both paths are the only defence
+(`docs/architecture.md:451-472`). Unit tests on both paths are the only defence
 available, which is why they are required rather than optional.
 
 ### 2.4 Statistics as the first input (2.0)
@@ -152,8 +155,8 @@ marked `statistics_partial`, because there is no relation to inspect.
 (`workload.py::classify`): `online` at or below 100,000 rows and 50 MB —
 analyse everything live; `sampled_online` at or below 5,000,000 rows and 1 GB —
 sampled answer now, full pass offered as `avaloka batch`; `batch` beyond. The
-lane is on the blackboard before the first firefly runs (`avaloka/cli.py:384`,
-`avaloka/chat.py:146`) and `avaloka/fireflies/sampling_specialist.py:40-45`
+lane is on the blackboard before the first firefly runs (`avaloka/cli.py:481`,
+`avaloka/chat.py:151`) and `avaloka/fireflies/sampling_specialist.py:40-45`
 obeys it rather than re-deciding: only `online` analyses the full frame; any
 other lane draws 50,000 rows, stratified by the target when it has ≤ 50
 classes, seed 42, reason recorded as an assumption. The server-side sampler is
@@ -163,11 +166,11 @@ deferred to a background job, and under byte routing a 1,000-row probe of
 in-memory bytes per row against a cap of 0.40 × the container memory limit —
 labelled in `app/core/analysis_limits.py:25-31` an **unvalidated hypothesis**.
 
-**The Workload Optimizer.** `avaloka/fireflies/workload_optimizer.py` (60
+**The Workload Optimizer.** `avaloka/fireflies/workload_optimizer.py` (83
 lines, no LLM) sits between the Sampling Specialist and the Data Engineer in
-both rosters (`avaloka/missions.py:92,97`; `tests/avaloka/test_workload_optimizer.py`
+both rosters (`avaloka/missions.py:137,142`; `tests/avaloka/test_workload_optimizer.py`
 asserts the order). From the Data Scout's profile (`n_rows`, `n_unique`,
-`top_values`, `missing_pct`, `constant_columns` — `avaloka/stats.py:99-198`) and
+`top_values`, `missing_pct`, `constant_columns` — `avaloka/stats.py:119-160`) and
 the catalogue statistics it estimates a filter factor per predicate — equality:
 top-value count / `n_rows`, else 1 / `n_unique`; `in`: list length / `n_unique`;
 null tests: `missing_pct`; range: 1/3 — orders predicates by factor with
@@ -190,29 +193,29 @@ the speedups in §5 are paired benchmarks of the *strategy* the plan recommends
 end-to-end measurements of Avaloka's generated code.
 
 **The swarm.** `avaloka/coordinator.py::MainAvaloka` loads the dataset once,
-splits it **by row position** (`np.array_split`, `:159`) into as many shards as
+splits it **by row position** (`np.array_split`, `avaloka/io/sharding.py:283`) into as many shards as
 the edition grants (`avaloka/swarm_limits.py`: oss/free 2, professional 16,
 enterprise unlimited, resolved from the installed build; a capped request is
-announced, `coordinator.py:296-304`), and runs a full sub-mission per shard in
-a `ThreadPoolExecutor` (`:371`) — each clone reloads only its own shard file.
+announced, `coordinator.py:561-562`), and runs a full sub-mission per shard in
+a `ThreadPoolExecutor` (`coordinator.py:671`) — each clone reloads only its own shard file.
 Each clone is handed a lane from its shard's row count (`online` ≤ 100,000,
-`:214-220`), so the same Sampling Specialist rule decides whether a shard is
+`coordinator.py:372-378`), so the same Sampling Specialist rule decides whether a shard is
 sampled; this is the code behind "swarm, workload routing and adaptive sampling
 go hand in hand". Convergence is exact where it can be: shard profiles merge as
 sufficient statistics (counts, missing, min, max, mean/variance via sums —
-`coordinator.py:10-25`, `:395-408`), verdicts worst-case, the training model by
+`coordinator.py:14-25`, `:720-724`), verdicts worst-case, the training model by
 best honest score. Every edition runs clones **locally**; there is no cluster
 fan-out in this build. `avaloka/swarm_trace.py` records every clone step with a
 gap-free `seq`; `reward` is null by design and no learned layer consumes it.
 
 **Statistics in the conversation.** The first thing said about a dataset is
-read off its profile (`avaloka/chat.py:122-141`): row/column counts, the lane in
-the first person with a `~` when the count was estimated
-(`workload.py:89-90`), observations each pinned to a statistic
-(`avaloka/persona.py:70-100`), and next steps that name this dataset's columns
-by profiled role (`chat.py:43`). Goal answers are deterministic and carry their
+read off its profile (`avaloka/chat.py:124-146`): row/column counts, the lane in
+the first person, with the row count phrased "about N rows (estimated)" when it
+was extrapolated (`workload.py:125-131,142-153`), observations each pinned to a statistic
+(`avaloka/persona.py:125-204`), and next steps that name this dataset's columns
+by profiled role (`chat.py:44`). Goal answers are deterministic and carry their
 scope — "Sample of N working rows" vs "All N working rows"
-(`avaloka/goal_analysis.py:119`) — and a goal naming a measure no column
+(`avaloka/goal_analysis.py:333-334`) — and a goal naming a measure no column
 supplies is marked unresolved with the candidates listed rather than answered
 with a row count (`:32-59`). On the data-agent path a question is classified
 without a model (`avaloka/data_agent/specialists.py::build_question_plan`) by
@@ -223,12 +226,12 @@ transformer → statistician → experimenter → calibrator → skeptic
 gate. The executable specialists (`avaloka/fireflies/analytical_specialists.py`)
 compute a typed, SHA-256-fingerprinted `StatisticalPlan`
 (`avaloka/statistics/core.py:16-26,98`), an A/B analysis, or a split-conformal
-interval; `missions.py:104-125` inserts them before the Validator only when a
+interval; `missions.py:40-48` inserts them before the Validator only when a
 caller has placed the typed plan on the blackboard — the CLI does not.
 
 ## 3. Where the gates actually sit
 
-The coding subgraph is wired like this (`app/api/workflow.py:483-498`):
+The coding subgraph is wired like this (`app/api/workflow.py:570-585`):
 
 ```
 coder → validator_syntax → validator_static → execute_code
@@ -239,35 +242,35 @@ Two of the four validators run **after** the code has executed. That is
 deliberate, and the reason is in the code: "The contract check runs on the
 executed result, before the LLM reviewer: a deterministic verdict is cheaper and
 more reliable than a judged one, and when it fires the reviewer has nothing to
-add" (`workflow.py:494-496`).
+add" (`workflow.py:581-583`).
 
 What makes executing-before-checking safe is that validation execution runs on a
 **100-row sample**, not the dataset — `DEFAULT_VALIDATION_SAMPLE_ROWS = 100`,
 overridable via `AVALOKA_VALIDATION_SAMPLE_ROWS`
-(`app/agents/validator.py:2107-2121`), with the frame built by
-`_build_sample_dataframe` (`validator.py:2124`).
+(`app/agents/validator.py:2561-2575`), with the frame built by
+`_build_sample_dataframe` (`validator.py:2578`).
 
 Two things that a short description usually gets wrong:
 
 * **The LLM layer is advisory by default.** `logical_semantic_validator_node`
   "in the default configuration cannot block at all: any verdict other than
   confirmed fabrication is downgraded to `logical_semantic_error: False` with
-  the rationale kept as advisory notes" (`validator.py:2270-2276`). The
+  the rationale kept as advisory notes" (`validator.py:2666-2670`). The
   deterministic contract gate exists precisely because of that.
-* **There are four validator layers, not three.** `docs/architecture.md:52` and
-  `:70-71` still describe three; the graph wires four
-  (`workflow.py:484-489`).
+* **There are four validator layers, not three.** `docs/architecture.md:34`, `:62` and
+  `:100` still describe three; the graph wires four
+  (`workflow.py:571-575`).
 
 ## 4. The system around the gates
 
 **Fidelity → substrate routing.** Three execution targets are sibling graph
 nodes — `execute_on_ray`, `execute_locally`, `execute_on_k8s`
-(`app/api/workflow.py:1073-1075`) — and local is a *routed* destination, not a
+(`app/api/workflow.py:1201-1203`) — and local is a *routed* destination, not a
 fallback: `if fidelity == "quick_sample": execution_mode = "local"`
-(`workflow.py:262-263`). Policy: `quick_sample` → local, `portfolio_samples` →
+(`workflow.py:281-282`). Policy: `quick_sample` → local, `portfolio_samples` →
 Daft/Ray, `entire_dataset` → k8s-Ray via Celery
-(`docs/architecture.md:74-76`); implementations at
-`app/agents/execution_agent.py:574` (k8s), `:708` (local), `:1021` (ssh). One
+(`docs/architecture.md:101-105`); implementations at
+`app/agents/execution_agent.py:941` (k8s), `:1153` (local), `:1862` (ssh). One
 code path from a laptop to a cluster.
 
 Ahead of execution, `app/execution/estimator.py` declares a workload model
@@ -281,27 +284,27 @@ sample sizing, `n ≈ (z/2E)²` at z=1.96, floored at 50,000
 
 **Sampling.** Size-tiered adaptive sizing — under 1k rows take all; <100k →
 1k/10k; <1M → 2k/20k; <10M → 10k/50k; else 20k/100k
-(`app/agents/sampling_agent_daft.py:49-63`) — plus K-capped stratified sampling
-with bias-correction weights (`sampling_agent_daft.py:1264`) and
-quantile-stratified sampling (`:1325`). Database sampling is a plain uniform
+(`app/agents/sampling_agent_daft.py:52-66`) — plus K-capped stratified sampling
+with bias-correction weights (`sampling_agent_daft.py:1291`) and
+quantile-stratified sampling (`:1352`). Database sampling is a plain uniform
 draw, `ORDER BY RANDOM() LIMIT n` per dialect
 (`app/agents/sampling_agent_v2.py:50-95`). There is no error-bounded or
 latency-targeted approximate-answer path, and no reservoir sampler.
 
-**Model routing as a single chokepoint.** `app/core/inference.py` (511 lines)
+**Model routing as a single chokepoint.** `app/core/inference.py` (1,087 lines)
 resolves seven providers — `groq`, `local` (vLLM/Ollama), `openai`,
-`openrouter`, `bedrock`, `vertex`, `azure` (`inference.py:67-75`) — behind a
+`openrouter`, `bedrock`, `vertex`, `azure` (`inference.py:94-101`) — behind a
 global `INFERENCE_PROVIDER` with per-role and per-agent overrides
-(`inference.py:45-55`), and lazy provider imports so a Groq-only install never
-pulls Bedrock or Vertex. One table decides *which model* for each of twelve
-agents (`app/core/model_config.py:98-134`: planner, coder, validator,
-summarizer, profiling, visualization, dta_coder, dta_validator, mta,
-mta_task_builder, memory, conversational), and `app/core/model_fallback.py`
+(`inference.py:43-53`), and lazy provider imports so a Groq-only install never
+pulls Bedrock or Vertex. One table decides *which model* for each of fifteen
+agent roles (`app/core/model_config.py:113-164`: planner, coder, validator,
+summarizer, narrator, profiling, visualization, dta_coder, dta_validator, mta,
+mta_classifier, mta_task_builder, memory, conversational, instant), and `app/core/model_fallback.py`
 decides what happens when a provider fails — OpenRouter first, then a local tier
-sized by deployment profile (`docs/architecture.md:273-280`). This was built in
+sized by deployment profile (`docs/architecture.md:268-281`). This was built in
 response to an outage: Groq removed the entire Llama line and six agents 404'd
-mid-analysis (`docs/architecture.md:279-280`; `model_config.py:70` records
-`"compound": "groq (decommissioned 2026-09-21)"`).
+mid-analysis (`docs/architecture.md:278-281`; `model_config.py:73` records the
+`compound` model as decommissioned).
 
 **MCP in both directions.** Inbound, Avaloka speaks MCP to database estates; the
 server exposes exactly three read-only tools — `query`, `list_tables`,
@@ -312,31 +315,31 @@ server exposes exactly three read-only tools — `query`, `list_tables`,
 server**: `app/interfaces/mcp/server.py` (228 lines) exposes mission-level tools
 to external agents — `plan_mission`, `estimate_cost`, `describe_environment`,
 `inspect_intent`, `visualize` (`server.py:93,107,123,136,143`, registered at
-`:197-215`, stdio transport at `:221`).
+`:198-214`, stdio transport at `:223`).
 
-**The graph.** Registered nodes (`app/api/workflow.py:1064-1094`):
+**The graph.** Registered nodes (`app/api/workflow.py:1191-1223`):
 `memory_injection`, `avaloka_agent`, `plan_etl`, `summarize_etl`,
 `generate_planner_graph`, `code_etl`, `execute_actions`, `provision_infra`,
 `schedule_task`, `execute_on_ray`, `execute_locally`, `execute_on_k8s`,
 `visualize`, `narrate_result`, `verify_claims`, plus optional `train_models`
-(`:1087`) and `profile_data` (`:1094`). Roster table at
-`docs/architecture.md:44-59`. Agents declare `stage`/`reads`/`writes` through
+(`:1216`) and `profile_data` (`:1223`). Roster table at
+`docs/architecture.md:48-73`. Agents declare `stage`/`reads`/`writes` through
 `app/agents/contract.py`; undeclared writes are dropped and a crashing agent
-becomes a structured failure (`docs/architecture.md:264-266`).
+becomes a structured failure (`docs/architecture.md:399-400`).
 
-**Scheduling** is Celery + RedBeat on Redis (`app/agents/scheduler.py:10,16,24`;
-`app/core/celery_app.py:13,44,71`), and scheduled runs replay serialized state
-through the same validation path (`scheduler.py:18`,
+**Scheduling** is Celery + RedBeat on Redis (`app/agents/scheduler.py:9,16`;
+`app/core/celery_app.py:15,37,50`), and scheduled runs replay serialized state
+through the same validation path (`scheduler.py:86`,
 `app/core/scheduled_run_context.py`).
 
 **Memory and offline operation.** An episodic memory plane with similarity
 search, per-session preference and style hints, and a circuit breaker with a
 hard retrieval timeout (`app/services/memory_plane.py`,
-`docs/architecture.md:366-380`, `docs/context-memory.md`) runs as the graph's
-*first* node (`workflow.py:1064,1097`). The embedding model is baked into the
+`docs/architecture.md:248-281`, `docs/context-memory.md`) runs as a graph node
+right after the drivers route (`workflow.py:1191-1192`). The embedding model is baked into the
 image and `memory.offlineEmbeddings` defaults to true, so with a local model
 server the full stack runs with no internet at all
-(`docs/architecture.md:382-386`).
+(`docs/architecture.md:561-565`).
 
 ---
 
@@ -393,7 +396,7 @@ a rate over N trials with zero tolerance.
 
 ### Cross-model routing accuracy
 
-Nine cases × six trials = 54 routing decisions per model, run 2026-09-20 via
+Nine cases × six trials = 54 routing decisions per model, run once via
 OpenRouter (`docs/test-reports/1.6-reliability-measurements.md:88-107`):
 
 | model | correct | wall | cost | fails |
@@ -440,7 +443,7 @@ not identify.
 | `salaries.csv`, bundled (5) | 16,666 | 700,006 → 116,672 | 83.33% | 7.1× |
 
 Sources: `docs/workload-optimizer-kaggle-results.json`,
-`docs/workload-optimizer-benchmark-results.json` (committed 2026-08-15 with the
+`docs/workload-optimizer-benchmark-results.json` (committed with the
 optimizer). Read narrowly: the baseline is the worst reasonable scan, so these
 are ceilings; `salaries`, where the predicate keeps a sixth of the rows, is
 closer to what a weakly selective filter buys. Neither benchmark runs the
@@ -543,7 +546,7 @@ contract-catch rate and data scanned are not instrumented in any run.
 ## 7. How to read the PDF against this code
 
 [`../Avaloka-Research-Paper.pdf`](../Avaloka-Research-Paper.pdf) is the ICLR
-2026 *Agents in the Wild* workshop paper, **rebuilt against the 2.0 code** (14
+2026 *Agents in the Wild* workshop paper, **rebuilt against the 2.0 code** (17
 pages; the sections marked (2.0) above are in it). The version originally
 submitted described a system that had drifted from the implementation, and this
 build corrects it rather than reprinting it.
@@ -556,12 +559,12 @@ here; rows marked **open** are still true of it.
 
 | The submitted version said | What the code does |
 | --- | --- |
-| **corrected.** "Optimizer-aware" — in the title, abstract, first contribution, and a whole section | There is no database query optimizer anywhere in Avaloka: no EXPLAIN generation, no plan parsing, no cardinality or cost estimates. The nearest thing is `validate_join_safety` (`app/agents/validator.py:148-167`), which blocks cross joins from DataFrame row-count metadata and blocks outright when counts are unknown (`:157-159`). What occupies that slot is 2,562 lines of schema-grounded Python AST static analysis over pandas/sklearn, plus the machine-checkable result contract of §2.1. |
-| **corrected.** Validation gates run before execution | Two of four validators run after `execute_code` (`workflow.py:483-498`); the contract validator reads `execution_output_data` (`validator.py:2297`); the LLM layer cannot block by default (`validator.py:2270-2276`). The accurate description is *execute on a 100-row sample, then check the contract*. |
-| **corrected.** "Spark-on-Kubernetes / Ray" | pyspark is removed — schema and DDL inference use PyArrow, no JVM (`requirements.txt:17-18`, `app/agents/sampling_agent.py:28`). Real dependencies are `ray[air,serve]==2.49.2` (`requirements.txt:99`) and Daft (`:100,141`). |
+| **corrected.** "Optimizer-aware" — in the title, abstract, first contribution, and a whole section | There is no database query optimizer anywhere in Avaloka: no EXPLAIN generation, no plan parsing, no cardinality or cost estimates. The nearest thing is `validate_join_safety` (`app/agents/validator.py:162-181`), which blocks cross joins from DataFrame row-count metadata and blocks outright when counts are unknown (`:169-174`). What occupies that slot is a 3,144-line validator module whose core is schema-grounded Python AST static analysis over pandas/sklearn (22 visitor and transformer classes), plus the machine-checkable result contract of §2.1. |
+| **corrected.** Validation gates run before execution | Two of four validators run after `execute_code` (`workflow.py:570-585`); the contract validator reads `execution_output_data` (`validator.py:2691`); the LLM layer cannot block by default (`validator.py:2666-2670`). The accurate description is *execute on a 100-row sample, then check the contract*. |
+| **corrected.** "Spark-on-Kubernetes / Ray" | pyspark is removed — schema and DDL inference use PyArrow, no JVM (`requirements.txt:44`, `app/agents/sampling_agent.py:28`). Real dependencies are `ray[air,serve]==2.56.0` (2.57.0 on Intel macOS; `requirements.txt:157-158`) and Daft (`requirements.txt:246`). |
 | **corrected.** All execution runs inside Kubernetes, "exclusively on Kubernetes" | Three execution substrates, local among them as a routed destination (§3, §4). |
-| **corrected.** Cloud-agnostic deployment | Multi-cloud in the provisioner, single-cloud in the serving path: `app/agents/mta_v2/` reads `GCP_PROJECT_ID` directly (`docs/architecture.md:336-344`). Treat AWS/Azure inference as manual configuration. |
-| **corrected.** The Scheduler deploys jobs as Kubernetes workloads | Celery + RedBeat on Redis (`app/agents/scheduler.py:10,16,24`). The state-replay claim beside it is correct. |
+| **corrected.** Cloud-agnostic deployment | Multi-cloud in the provisioner, single-cloud in the serving path: `app/agents/mta_v2/` reads `GCP_PROJECT_ID` directly (`docs/architecture.md:511-521`). Treat AWS/Azure inference as manual configuration. |
+| **corrected.** The Scheduler deploys jobs as Kubernetes workloads | Celery + RedBeat on Redis (`app/agents/scheduler.py:9,16`). The state-replay claim beside it is correct. |
 | **open.** MCP yields "schemas, statistics, provenance" and runs `EXPLAIN` | Three tools — `query`, `list_tables`, `describe_table`. Schemas yes; statistics, provenance and EXPLAIN are not exposed. And the outbound direction — Avaloka as an MCP server — is missing from the PDF entirely. |
 | **open.** Sampling chosen to satisfy a latency or error target, BlinkDB-style | No answer-level approximation and no error bounds in the sampling path (§4). |
 | **corrected.** An eight-agent roster | Seventeen registered graph nodes (§4). |
@@ -573,7 +576,10 @@ model-routing layer, no local execution path, sampling downstream of execution
 rather than grounding the planner before it, and Azure AKS as the Ray control
 plane — contradicting the GCP-bound serving path above. The current figure
 (`fig/avaloka-architecture.png`) draws the real order, with execution sitting
-*between* the validators.
+*between* the validators, and adds the 2.0 components: the dataset catalogue,
+the execution lane, the Workload Optimizer, the swarm, Instant Analysis, the
+skill catalogue and the data agent. The last two are labelled as components
+without a user path, as the paper's components section says.
 
 ---
 
@@ -590,10 +596,10 @@ plane — contradicting the GCP-bound serving path above. The current figure
    claim verifier is string- and evidence-level, so a subtler overreach passes;
    the integrity agent cannot see preprocessing-order leakage at all (§2.3).
 4. **Cloud portability is partial** — provisioner multi-cloud, serving GCP-bound
-   (`docs/architecture.md:336-344`).
+   (`docs/architecture.md:511-521`).
 5. **Serving and distributed training assume configured infrastructure**
    (Kubernetes, database credentials, a model endpoint). Offline operation is a
-   first-class mode for the analysis path (`docs/architecture.md:382-386`), but
+   first-class mode for the analysis path (`docs/architecture.md:561-565`), but
    it is not the same as a full offline cluster.
 6. **Two agent systems live in this repository.** `app/` is the LangGraph system
    the paper describes. `avaloka/` is a separate swarm — `avaloka/fireflies/`
