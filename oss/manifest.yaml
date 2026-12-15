@@ -271,7 +271,9 @@ top_level:
   - .github
   - .gitignore
   - .streamlit
+  - AGENTS.md
   - CHANGELOG.md
+  - CITATION.cff
   - CODE_OF_CONDUCT.md
   - CONTRIBUTING.md
   - LICENSE
@@ -279,6 +281,7 @@ top_level:
   - README.md
   - README_CLI.md
   - SECURITY.md
+  - SUPPORT.md
   - THIRD_PARTY_LICENSES.md
   - VERSION
   - app
@@ -291,6 +294,7 @@ top_level:
   # the web quickstart (scripts/quickstart.sh): the documented laptop trial path
   - docker-compose.quickstart.yml
   - docs
+  - examples
   - file_handler
   - langgraph.json
   - oss

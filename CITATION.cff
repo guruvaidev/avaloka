@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "If you use Avaloka in your work, please cite it using the metadata below."
+title: "Avaloka: Evidence-Gated Agentic AutoML for Fast Analytics and Efficient Model Training and Inference"
+type: software
+version: 2.0.0
+authors:
+  - name: "Avaloka.ai Authors"
+repository-code: "https://github.com/guruvaidev/avaloka"
+url: "https://github.com/guruvaidev/avaloka"
+license: Apache-2.0
+keywords:
+  - agentic AI
+  - AutoML
+  - data analysis
+  - evidence-gated validation
