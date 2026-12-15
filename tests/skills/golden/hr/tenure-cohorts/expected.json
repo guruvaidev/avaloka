@@ -1,0 +1,31 @@
+{
+ "reference": {
+  "censored_cohorts_at_12m": [
+   "2025Q4",
+   "2026Q1",
+   "2026Q2"
+  ],
+  "gap_pp": 18.214286,
+  "interval": [
+   0.544252,
+   0.730685
+  ],
+  "others_median": 0.825,
+  "output_has_ids": false,
+  "roll_forward_residual": 0,
+  "weak_cohort": "2025Q1",
+  "weak_survival": 0.642857
+ },
+ "seed": 20261129,
+ "skill": "hr/tenure-cohorts",
+ "truth": {
+  "censored_cohorts_at_12m": [
+   "2025Q4",
+   "2026Q1",
+   "2026Q2"
+  ],
+  "roll_forward_residual": 0,
+  "survival_gap_pp_min": 12,
+  "weak_cohort": "2025Q1"
+ }
+}

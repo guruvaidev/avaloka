@@ -23,10 +23,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.contract.test_chart_reuse_values import CHART, OLD_VALUES as _OLD_VALUES_FILE, _helm
-
-FIXTURES = _OLD_VALUES_FILE.parent  # 1.6.2 has the one stored-values fixture (the 1.6 kind release)
-OLD_VALUES = [_OLD_VALUES_FILE.name]
+from tests.contract.test_chart_reuse_values import CHART, FIXTURES, OLD_VALUES, _helm
 
 
 def _render(tmp_path: Path, *args: str, old_values: str = ""):

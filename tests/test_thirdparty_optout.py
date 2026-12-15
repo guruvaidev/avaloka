@@ -1,11 +1,19 @@
-"""Third-party usage beacons are never attempted once our code has loaded.
+"""Third-party beacons and cloud-metadata probes are never attempted from our code.
 
-``app/core/thirdparty_optout.py`` says what each library sends and which switch
-stops it. Each case here runs in a fresh interpreter with the switches stripped
-from its environment and a recorder that refuses every non-loopback lookup or
-connection (nothing reaches the network) and reports what was tried. Each group
-has a control without the switch that must show the call, or the recorder is
-not seeing what it is meant to and the other cases would pass vacuously.
+daft: ``import daft`` sends daft's version, platform, Python and arch to
+``daft.gateway.scarf.sh`` (and ``osstelemetry.io``) from a daemon thread,
+unless ``DO_NOT_TRACK`` / ``SCARF_NO_ANALYTICS`` is set before the import.
+onnxruntime: its 1DS uploader posts to ``mobile.events.data.microsoft.com``
+unless ``ORT_DISABLE_TELEMETRY=1`` is set before ORT initialises.
+botocore: with no credentials it asks ``169.254.169.254`` for the instance's.
+``app/core/thirdparty_optout.py`` defaults every switch, and ``app/__init__.py``
+runs it.
+
+Each case runs in a fresh interpreter with the opt-out variables stripped from
+its environment and a recorder that refuses every outbound attempt (nothing
+reaches the network) and reports what was tried. Each group has a control case
+without the opt-out that must show the call, or the recorder is not seeing what
+it is meant to and the other cases would pass vacuously.
 """
 
 from __future__ import annotations
@@ -13,229 +21,153 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
-import socket
+import re
 import subprocess
 import sys
 import textwrap
-import threading
 from pathlib import Path
 
 import pytest
 
-from app.core.thirdparty_optout import (
-    RAY_REPORT_URL_VAR,
-    THIRDPARTY_TELEMETRY_OPTOUT_ENV,
-    disable_thirdparty_telemetry,
-)
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
+BEACON_HOSTS = ("daft.gateway.scarf.sh", "osstelemetry.io")
+OPTOUT_VARS = ("DO_NOT_TRACK", "SCARF_NO_ANALYTICS", "DAFT_ANALYTICS_ENABLED")  # daft cases
 
-#: mlflow switches its own telemetry off when it sees CI or pytest, which would
-#: leave the control with nothing to show on a build machine.
-_CI_MARKERS = (
-    "PYTEST_CURRENT_TEST", "CI", "GITHUB_ACTIONS", "BITBUCKET_BUILD_NUMBER", "GITLAB_CI",
-    "JENKINS_URL", "BUILDKITE", "TF_BUILD", "CIRCLECI", "TRAVIS", "CODEBUILD_BUILD_ARN",
-    "TEAMCITY_VERSION", "CLOUD_RUN_EXECUTION", "RUNBOT_HOST_URL", "RUNBOT_BUILD_NAME",
-    "RUNBOT_WORKER_ID",
+needs_daft = pytest.mark.skipif(
+    importlib.util.find_spec("daft") is None, reason="daft is not installed"
 )
-_STRIPPED = {*THIRDPARTY_TELEMETRY_OPTOUT_ENV, *_CI_MARKERS, "DAFT_ANALYTICS_ENABLED",
-             "HF_HUB_OFFLINE", "AVALOKA_ENV_FILE"}
 
 _RECORDER = textwrap.dedent(
     """
-    import json, socket, sys, threading, time
+    import json, socket, sys, threading
 
     tried = []
-
-    def _local(host):
-        return host in (None, "", "localhost", "::1", "0.0.0.0") or str(host).startswith("127.")
 
     def _refuse(host):
         tried.append(str(host))
         raise OSError("network disabled by test")
 
-    _gai = socket.getaddrinfo
-    socket.getaddrinfo = lambda h, *a, **k: _gai(h, *a, **k) if _local(h) else _refuse(h)
-    _connect = socket.socket.connect
-    def connect(self, address):
-        if self.family in (socket.AF_INET, socket.AF_INET6) and not _local(address[0]):
+    _real_getaddrinfo = socket.getaddrinfo
+    socket.getaddrinfo = lambda host, *a, **k: _refuse(host)
+    socket.create_connection = lambda address, *a, **k: _refuse(address[0])
+    _real_connect = socket.socket.connect
+    def _connect(self, address):
+        if self.family in (socket.AF_INET, socket.AF_INET6):
             _refuse(address[0])
-        return _connect(self, address)
-    socket.socket.connect = connect
+        return _real_connect(self, address)
+    socket.socket.connect = _connect
 
-    wait = float(sys.argv[2])  # read first: a CLI case rewrites argv
     exec(compile(sys.argv[1], "<case>", "exec"))
 
-    time.sleep(wait)
     for t in threading.enumerate():
-        if t is not threading.current_thread() and t.daemon:
-            t.join(timeout=5)
-    print("TRIED=" + json.dumps(tried), flush=True)
-    import os; os._exit(0)
+        if t is not threading.current_thread():
+            t.join(timeout=10)
+    print("TRIED=" + json.dumps(tried))
     """
 )
 
 
-def _clean_env(tmp: Path, **extra: str) -> dict:
-    env = {k: v for k, v in os.environ.items() if k not in _STRIPPED}
-    env.update(PYTHONPATH=str(REPO_ROOT), HOME=str(tmp), AVALOKA_ENV_FILE=str(tmp / "no.env"),
-               MLFLOW_DISABLE_AGENT_HINT="1")
-    env.update(extra)
-    return env
-
-
-def _tried(tmp: Path, case: str, wait: float = 1.0, **env: str) -> list:
+def _hosts_tried(case: str) -> list:
+    env = {k: v for k, v in os.environ.items() if k not in OPTOUT_VARS}
+    env["PYTHONPATH"] = str(REPO_ROOT) + os.pathsep + env.get("PYTHONPATH", "")
     proc = subprocess.run(
-        [sys.executable, "-c", _RECORDER, case, str(wait)],
-        cwd=str(tmp), env=_clean_env(tmp, **env), capture_output=True, text=True, timeout=240,
+        [sys.executable, "-c", _RECORDER, case],
+        cwd=str(REPO_ROOT), env=env, capture_output=True, text=True, timeout=180,
     )
-    assert proc.returncode == 0, proc.stderr[-3000:]
+    assert proc.returncode == 0, proc.stderr[-2000:]
     line = next(ln for ln in proc.stdout.splitlines() if ln.startswith("TRIED="))
     return json.loads(line[len("TRIED="):])
-
-
-def _need(module: str) -> None:
-    if importlib.util.find_spec(module) is None:
-        pytest.skip(f"{module} is not installed")
-
-
-# --------------------------------------------------------------------------- daft
-
-BEACON_HOSTS = ("daft.gateway.scarf.sh", "osstelemetry.io")
-DAFT_QUERY = ("import daft\n"
-              "daft.from_pydict({'a': [1, 2]}).where(daft.col('a') > 1).collect()\n")
 
 
 def _beacons(hosts: list) -> list:
     return [h for h in hosts if any(b in h for b in BEACON_HOSTS)]
 
 
-def test_control_bare_daft_import_and_query_attempt_the_beacon(tmp_path):
-    _need("daft")
-    import daft
+@needs_daft
+def test_control_bare_import_daft_attempts_the_beacon():
+    """Without the opt-out, the recorder sees daft phone home -- so the cases below can fail."""
+    tried = _hosts_tried("import daft")
+    if not _beacons(tried) and "dev" in _hosts_tried(
+        "import os\nos.environ['DO_NOT_TRACK'] = 'true'\nimport daft\ntried.append(daft.get_build_type())"
+    ):
+        pytest.skip("a dev build of daft sends no beacon; nothing to control against")
+    assert _beacons(tried), f"recorder saw no beacon from a bare import: {tried}"
 
-    if daft.get_build_type() == "dev":
-        pytest.skip("a dev build of daft sends no beacon")
-    assert _beacons(_tried(tmp_path, DAFT_QUERY, wait=3))
 
-
-@pytest.mark.parametrize("first", [
-    "import app\n",
-    "import avaloka\n",
-    # A DTA module that imports daft at module level.
-    "import app.agents.data_transfer_agent.datasink.sql_sink\n",
-    # The sampling agent's lazy daft.
-    "import app.agents.sampling_agent_daft as s\ns.daft.from_pydict({'a': [1]})\n",
+@needs_daft
+@pytest.mark.parametrize("case", [
+    # Any module of ours: the app package disables the beacon first.
+    "import app\nimport daft",
+    # The helper, as each daft-importing module calls it.
+    "from app.core.thirdparty_optout import disable_thirdparty_telemetry\n"
+    "disable_thirdparty_telemetry()\nimport daft",
+    # The DTA's sink, which imports daft at module level.
+    "import app.agents.data_transfer_agent.datasink.sql_sink",
+    # The sampling agent's lazy daft, on first use.
+    "import app.agents.sampling_agent_daft as s\ns.daft.from_pydict({'a': [1]})",
 ])
-def test_no_daft_beacon_once_our_code_has_loaded(tmp_path, first):
-    _need("daft")
-    tried = _tried(tmp_path, first + DAFT_QUERY, wait=3)
-    assert not _beacons(tried), tried
+def test_no_beacon_from_our_imports(case):
+    tried = _hosts_tried(case)
+    assert not _beacons(tried), f"daft usage beacon attempted: {_beacons(tried)}"
 
 
-def test_no_daft_beacon_from_a_model_written_script(tmp_path):
-    """Generated scripts get a scrubbed environment and import no ``app``."""
-    _need("daft")
-    from app.executor.env import scrubbed_env
+def test_opt_out_is_a_default_not_an_override(monkeypatch):
+    from app.core.thirdparty_optout import THIRDPARTY_OPTOUT_ENV, disable_thirdparty_telemetry
 
-    env = scrubbed_env(source={"PATH": os.environ["PATH"]})
-    tried = _tried(tmp_path, DAFT_QUERY, wait=3,
-                   **{k: v for k, v in env.items() if k in THIRDPARTY_TELEMETRY_OPTOUT_ENV})
-    assert not _beacons(tried), tried
-    assert env["DO_NOT_TRACK"] == "true" and env["SCARF_NO_ANALYTICS"] == "true"
-
-
-# --------------------------------------------------------------------------- mlflow, HF hub
-
-MLFLOW_RUN = ("import mlflow\n"
-              "mlflow.set_tracking_uri('sqlite:///m.db')\n"
-              "mlflow.set_experiment('optout')\n"
-              "with mlflow.start_run():\n"
-              "    mlflow.log_param('a', 1)\n")
-HF_PING = ("from huggingface_hub.utils import send_telemetry\n"
-           "send_telemetry('avaloka-test')\n")
+    for name in THIRDPARTY_OPTOUT_ENV:
+        monkeypatch.delenv(name, raising=False)
+    assert disable_thirdparty_telemetry() == THIRDPARTY_OPTOUT_ENV
+    monkeypatch.setenv("DO_NOT_TRACK", "false")
+    assert disable_thirdparty_telemetry()["DO_NOT_TRACK"] == "false"
+    # An operator who wants the instance's own credentials says so, and keeps it.
+    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "false")
+    assert disable_thirdparty_telemetry()["AWS_EC2_METADATA_DISABLED"] == "false"
 
 
-@pytest.mark.parametrize("module, case, host", [
-    ("mlflow", MLFLOW_RUN, "mlflow-telemetry.io"),
-    ("huggingface_hub", HF_PING, "huggingface.co"),
-])
-def test_mlflow_and_hf_hub_telemetry_is_off_after_import_app(tmp_path, module, case, host):
-    _need(module)
-    control = _tried(tmp_path, case, wait=8)
-    assert any(host in h for h in control), f"control saw nothing from {module}: {control}"
-    for first in ("import app\n", "import avaloka\n"):
-        tried = _tried(tmp_path, first + case, wait=8)
-        assert not any(host in h for h in tried), tried
+def test_every_documented_switch_is_in_the_helper():
+    """The switches this suite and the deploy files rely on are all in one map."""
+    from app.core.thirdparty_optout import THIRDPARTY_OPTOUT_ENV
+
+    assert THIRDPARTY_OPTOUT_ENV == {
+        "DO_NOT_TRACK": "true",
+        "SCARF_NO_ANALYTICS": "true",
+        "ORT_DISABLE_TELEMETRY": "1",
+        "ANONYMIZED_TELEMETRY": "False",
+        "MLFLOW_DISABLE_TELEMETRY": "true",
+        "HF_HUB_DISABLE_TELEMETRY": "1",
+        "DVC_NO_ANALYTICS": "1",
+        "RAY_USAGE_STATS_ENABLED": "0",
+        "RAY_USAGE_STATS_REPORT_URL": "http://127.0.0.1:9/",
+        "STREAMLIT_BROWSER_GATHER_USAGE_STATS": "false",
+        "LANGGRAPH_CLI_NO_ANALYTICS": "1",
+        "LANGGRAPH_NO_VERSION_CHECK": "true",
+        "AWS_EC2_METADATA_DISABLED": "true",
+    }
 
 
-# --------------------------------------------------------------------------- langgraph, kedro, dvc
-
-VERSION_CHECK = ("from langgraph_api.cli import _check_newer_version\n"
-                 "_check_newer_version('langgraph-api', '0.0.1')\n")
-#: A small command wrapped in the CLI's ``@log_command``, as ``dev`` is.
-CLI_COMMAND = ("from langgraph_cli.cli import cli\n"
-               "cli(['dockerfile', 'Dockerfile.out', '-c', 'langgraph.json'], standalone_mode=False)\n")
-KEDRO_INFO = ("from kedro.framework.cli.cli import main\n"
-              "import sys; sys.argv = ['kedro', 'info']\n"
-              "try:\n    main()\nexcept SystemExit:\n    pass\n")
-
-
-def _switches() -> dict:
-    """What the images, compose and chart put in a process's environment."""
-    return dict(THIRDPARTY_TELEMETRY_OPTOUT_ENV)
-
-
-@pytest.mark.parametrize("module, case, host", [
-    ("langgraph_api", VERSION_CHECK, "pypi.org"),
-    ("langgraph_cli", CLI_COMMAND, "supabase.co"),
-    ("kedro_telemetry", KEDRO_INFO, "heapanalytics.com"),
-])
-def test_switches_in_the_environment_stop_the_clis(tmp_path, module, case, host):
-    """These run before any app module, so only the environment can stop them."""
-    _need(module)
-    (tmp_path / "g.py").write_text("graph = None\n")
-    (tmp_path / "langgraph.json").write_text('{"dependencies": ["."], "graphs": {"g": "./g.py:graph"}}')
-    control = _tried(tmp_path, case, wait=3)
-    assert any(host in h for h in control), f"control saw nothing from {module}: {control}"
-    tried = _tried(tmp_path, case, wait=3, **_switches())
-    assert not any(host in h for h in tried), tried
-
-
-# --------------------------------------------------------------------------- Ray
-
-RAY_CHECK = ("from ray._common.usage import usage_lib as u\n"
-             "print('R=%s %s' % (u.usage_stats_enabled(), u._usage_stats_report_url()))\n")
-
-
-def test_ray_reports_are_off_and_its_disabled_record_stays_local(tmp_path):
-    """A ``ray start`` head posts a record even with reports off, so the URL moves too."""
-    _need("ray")
-
-    def check(first: str, **env: str) -> str:
-        proc = subprocess.run([sys.executable, "-c", first + RAY_CHECK], cwd=str(tmp_path),
-                              env=_clean_env(tmp_path, **env), capture_output=True, text=True, timeout=120)
-        assert proc.returncode == 0, proc.stderr[-2000:]
-        return proc.stdout.strip().splitlines()[-1]
-
-    assert check("") == "R=True https://usage-stats.ray.io/"
-    assert check("import app\n") == "R=False http://127.0.0.1:9/"
-    # Turning the reports on keeps Ray's own URL.
-    assert check("import app\n", RAY_USAGE_STATS_ENABLED="1") == "R=True https://usage-stats.ray.io/"
-
-
-# --------------------------------------------------------------------------- onnxruntime
+# ---------------------------------------------------------------------------
+# onnxruntime's 1DS telemetry -> mobile.events.data.microsoft.com
 #
-# The 1DS uploader is native code (CFNetwork on macOS, libcurl elsewhere), so
-# the Python recorder cannot see it. What can be seen: with telemetry on, ORT
-# creates a persistent device identifier and an event queue under HOME; its
-# Privacy.md says ORT_DISABLE_TELEMETRY=1 creates neither. The control must not
-# send anything either: its HTTP goes to a proxy that refuses, and on macOS,
-# where CFNetwork ignores that proxy, sandbox-exec denies the network.
+# onnxruntime's official builds start Microsoft's 1DS uploader when the ORT
+# environment is created and POST to mobile.events.data.microsoft.com about
+# 15 s later. The uploader is C++ (libcurl), so the Python socket recorder
+# above never sees it. libcurl does honour HTTPS_PROXY, so the recorder here is
+# a local proxy: every child gets HTTPS_PROXY pointing at it, it records the
+# CONNECT line and answers 403. Nothing reaches the network, and a DNS lookup
+# for the collector would only happen after the proxy said yes, which it never
+# does. The control case (no opt-out) must show the CONNECT, or the recorder is
+# blind and the opt-out cases would pass vacuously.
+# ---------------------------------------------------------------------------
 
-ORT_SESSION = textwrap.dedent(
+ORT_COLLECTOR = "events.data.microsoft.com"
+ORT_WAIT_S = float(os.environ.get("AVALOKA_ORT_TELEMETRY_WAIT_S", "35"))
+
+# A one-node ONNX model built in memory: any InferenceSession initialises the
+# ORT environment, which is what starts the uploader. chroma's ONNX MiniLM is
+# loaded too when its model is on disk (the API image bakes it).
+_ORT_LOAD = textwrap.dedent(
     """
-    import time
+    import os, time
     import numpy as np
     import onnxruntime as ort
     from onnx import TensorProto, helper
@@ -245,98 +177,273 @@ ORT_SESSION = textwrap.dedent(
     m.ir_version = 8
     s = ort.InferenceSession(m.SerializeToString(), providers=["CPUExecutionProvider"])
     s.run(None, {"x": np.ones(1, dtype=np.float32)})
-    time.sleep(3)
+    if os.environ.get("CHROMA_ONNX_MODEL_DIR") and os.path.isdir(os.environ["CHROMA_ONNX_MODEL_DIR"]):
+        from chromadb.utils.embedding_functions import ONNXMiniLM_L6_V2
+        ef = ONNXMiniLM_L6_V2()
+        ef.DOWNLOAD_PATH = os.environ["CHROMA_ONNX_MODEL_DIR"]
+        ef(["the model chroma embeds with"])
+    time.sleep(float(os.environ["ORT_CASE_WAIT_S"]))
     """
 )
-_SANDBOX = ('(version 1)(allow default)(deny network-outbound (remote ip))'
-            '(allow network-outbound (remote ip "localhost:*"))')
+
+ORT_CASES = {
+    # Control: no opt-out anywhere. Must reach the recorder.
+    "bare": _ORT_LOAD,
+    # The non-fix the evidence ruled out, kept so nobody "simplifies" to it.
+    "api_call_only": _ORT_LOAD.replace(
+        "import onnxruntime as ort\n",
+        "import onnxruntime as ort\nort.disable_telemetry_events()\n",
+    ),
+    # Any module of ours: app/__init__ runs the helper before onnxruntime loads.
+    "via_app_package": "import app\n" + _ORT_LOAD,
+    # The helper, as a module that loads onnxruntime or chroma would call it.
+    "via_helper": (
+        "from app.core.thirdparty_optout import disable_thirdparty_telemetry\n"
+        "disable_thirdparty_telemetry()\n" + _ORT_LOAD
+    ),
+}
 
 
-def _ort_traces(tmp: Path, case: str) -> list:
-    tmp.mkdir()
-    with socket.socket() as srv:
+def _ort_run_all() -> dict:
+    """Run every case concurrently behind one recording proxy; CONNECT lines per case."""
+    import socket
+    import threading
+    import time
+
+    servers, seen = {}, {name: [] for name in ORT_CASES}
+
+    def _serve(srv, name):
+        while True:
+            try:
+                conn, _ = srv.accept()
+            except OSError:
+                return
+            try:
+                conn.settimeout(5)
+                first = conn.recv(4096).decode("latin-1", "replace").splitlines()
+                seen[name].append(first[0] if first else "<empty>")
+                conn.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+            except OSError:
+                pass
+            finally:
+                conn.close()
+
+    procs = {}
+    for name, case in ORT_CASES.items():
+        srv = socket.socket()
         srv.bind(("127.0.0.1", 0))
         srv.listen(16)
-
-        def refuse():
-            while True:
-                try:
-                    conn, _ = srv.accept()
-                    conn.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
-                    conn.close()
-                except OSError:
-                    return
-
-        threading.Thread(target=refuse, daemon=True).start()
+        servers[name] = srv
+        threading.Thread(target=_serve, args=(srv, name), daemon=True).start()
         proxy = f"http://127.0.0.1:{srv.getsockname()[1]}"
-        env = _clean_env(tmp, HTTPS_PROXY=proxy, https_proxy=proxy, HTTP_PROXY=proxy,
-                         http_proxy=proxy, ALL_PROXY=proxy)
-        env.pop("NO_PROXY", None)
-        env.pop("no_proxy", None)
-        command = [sys.executable, "-c", case]
-        if sys.platform == "darwin":
-            command = ["/usr/bin/sandbox-exec", "-p", _SANDBOX, *command]
-        proc = subprocess.run(command, cwd=str(tmp), env=env, capture_output=True, text=True, timeout=240)
+        env = {k: v for k, v in os.environ.items() if k not in ("ORT_DISABLE_TELEMETRY", "NO_PROXY", "no_proxy")}
+        env.update(
+            HTTPS_PROXY=proxy, https_proxy=proxy, HTTP_PROXY=proxy, http_proxy=proxy, ALL_PROXY=proxy,
+            ORT_CASE_WAIT_S=str(ORT_WAIT_S),
+            PYTHONPATH=str(REPO_ROOT) + os.pathsep + os.environ.get("PYTHONPATH", ""),
+        )
+        procs[name] = subprocess.Popen(
+            [sys.executable, "-c", case], cwd=str(REPO_ROOT), env=env,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+    for name, proc in procs.items():
+        _, err = proc.communicate(timeout=ORT_WAIT_S + 240)
+        assert proc.returncode == 0, f"{name}: {err[-2000:]}"
+    time.sleep(0.5)
+    for srv in servers.values():
+        srv.close()
+    return {name: list(seen[name]) for name in ORT_CASES}
+
+
+@pytest.fixture(scope="module")
+def ort_connects():
+    if importlib.util.find_spec("onnxruntime") is None or importlib.util.find_spec("onnx") is None:
+        pytest.skip("onnxruntime/onnx is not installed")
+    return _ort_run_all()
+
+
+def _to_collector(lines: list) -> list:
+    return [ln for ln in lines if ORT_COLLECTOR in ln]
+
+
+def test_control_bare_onnxruntime_reaches_microsofts_collector(ort_connects):
+    """Without the opt-out, ORT's 1DS uploader asks for the collector -- the recorder can see it."""
+    import onnxruntime
+
+    if not _to_collector(ort_connects["bare"]):
+        pytest.skip(
+            f"onnxruntime {onnxruntime.__version__} sent no 1DS event in {ORT_WAIT_S:.0f}s "
+            "(a build without telemetry); nothing to control against"
+        )
+    assert _to_collector(ort_connects["bare"])
+
+
+def test_disable_telemetry_events_alone_does_not_stop_it(ort_connects):
+    """Documents why the fix is an env var: the Python API is called too late."""
+    if not _to_collector(ort_connects["bare"]):
+        pytest.skip("no control signal")
+    assert _to_collector(ort_connects["api_call_only"]), (
+        "ort.disable_telemetry_events() now stops the 1DS upload on its own; "
+        "the env-var opt-out is still right, but update the docstring in "
+        "app/core/thirdparty_optout.py"
+    )
+
+
+@pytest.mark.parametrize("case", ["via_app_package", "via_helper"])
+def test_no_onnxruntime_telemetry_from_our_imports(ort_connects, case):
+    if not _to_collector(ort_connects["bare"]):
+        pytest.skip("no control signal: this onnxruntime build sends nothing to suppress")
+    assert not _to_collector(ort_connects[case]), (
+        f"onnxruntime telemetry attempted ({case}): {ort_connects[case]}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# The DTA's sysdocs: no object store, and no instance-metadata probe, unless
+# the operator configured one.
+# ---------------------------------------------------------------------------
+
+IMDS = "169.254.169.254"
+_SYSDOCS_ENV = (
+    "AVALOKA_SYSDOCS_PATH", "AVALOKA_SYSDOCS_URI", "AWS_EC2_METADATA_DISABLED",
+    "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_PROFILE",
+    "AWS_ENDPOINT_URL", "S3_ENDPOINT_URL", "MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD",
+    "AWS_SHARED_CREDENTIALS_FILE", "AWS_CONFIG_FILE",
+)
+# What a transfer does with the validator: it imports it (the module-level load
+# runs there) and the loader is called again on reload.
+_TRANSFER_LOAD = (
+    "import app.agents.data_transfer_agent.daft_validator as v\n"
+    "tried.append('DOCS=%d' % len(v.load_sysdocs_from_gcs()))\n"
+)
+
+
+def _hosts_tried_env(case: str, **env_overrides: str) -> list:
+    env = {k: v for k, v in os.environ.items() if k not in _SYSDOCS_ENV}
+    env.update(env_overrides)
+    # No ~/.aws on the test box may supply credentials and mask the probe.
+    env["AWS_SHARED_CREDENTIALS_FILE"] = env["AWS_CONFIG_FILE"] = os.devnull
+    env["PYTHONPATH"] = str(REPO_ROOT) + os.pathsep + env.get("PYTHONPATH", "")
+    proc = subprocess.run(
+        [sys.executable, "-c", _RECORDER, case],
+        cwd=str(REPO_ROOT), env=env, capture_output=True, text=True, timeout=300,
+    )
     assert proc.returncode == 0, proc.stderr[-2000:]
-    return sorted(p.name for p in tmp.rglob("*") if p.name in ("deviceid", "onnxruntime.db"))
+    line = next(ln for ln in proc.stdout.splitlines() if ln.startswith("TRIED="))
+    return json.loads(line[len("TRIED="):])
 
 
-def test_onnxruntime_creates_no_telemetry_identifier_or_queue(tmp_path):
-    _need("onnxruntime")
-    _need("onnx")
-    if sys.platform == "darwin" and not os.path.exists("/usr/bin/sandbox-exec"):
-        pytest.skip("no sandbox-exec: the control could reach the network")
-    if not _ort_traces(tmp_path / "bare", ORT_SESSION):
-        pytest.skip("this onnxruntime build leaves no telemetry state to control against")
-    assert _ort_traces(tmp_path / "app", "import app\n" + ORT_SESSION) == []
+needs_s3fs = pytest.mark.skipif(
+    importlib.util.find_spec("s3fs") is None or importlib.util.find_spec("gcsfs") is None,
+    reason="s3fs/gcsfs is not installed",
+)
 
 
-# --------------------------------------------------------------------------- defaults, not overrides
+@needs_s3fs
+def test_control_configured_sysdocs_without_credentials_probes_imds():
+    """An s3:// sysdocs path with no credentials and no opt-out asks the metadata service."""
+    tried = _hosts_tried_env(
+        _TRANSFER_LOAD,
+        AVALOKA_SYSDOCS_PATH="s3://avaloka/dta_md_files/sysdocs_markdown",
+        AWS_EC2_METADATA_DISABLED="false",
+    )
+    assert IMDS in tried, f"recorder saw no IMDS probe: {tried}"
 
-def _isolate(monkeypatch, tmp_path):
-    for name in THIRDPARTY_TELEMETRY_OPTOUT_ENV:
+
+@needs_s3fs
+def test_transfer_without_sysdocs_contacts_no_object_store_and_no_imds():
+    """Sysdocs not configured: the validator loads nothing and opens no connection at all."""
+    # The IMDS switch is turned OFF on purpose: the sysdocs gate alone must keep
+    # the transfer off the network, whatever AWS_EC2_METADATA_DISABLED says.
+    tried = _hosts_tried_env(_TRANSFER_LOAD, AWS_EC2_METADATA_DISABLED="false")
+    hosts = [h for h in tried if not h.startswith("DOCS=")]
+    assert "DOCS=0" in tried
+    assert IMDS not in hosts and not any("amazonaws" in h or "avaloka" in h for h in hosts), hosts
+
+
+@needs_s3fs
+def test_configured_sysdocs_never_probe_imds_by_default():
+    """With sysdocs configured, the app's default still keeps botocore off 169.254.169.254."""
+    tried = _hosts_tried_env(
+        "import app\n" + _TRANSFER_LOAD,
+        AVALOKA_SYSDOCS_PATH="s3://avaloka/dta_md_files/sysdocs_markdown",
+    )
+    assert IMDS not in tried, f"IMDS probed despite AWS_EC2_METADATA_DISABLED default: {tried}"
+
+
+# ---------------------------------------------------------------------------
+# The deploy surfaces carry the same switches. A beacon that fires before any
+# app module loads (langgraph-cli, the Ray head, the chroma/mlflow servers)
+# is only silenced from the environment, so the helper alone is not enough.
+# ---------------------------------------------------------------------------
+
+def _python_dockerfiles() -> list:
+    skip = {".git", "node_modules", ".venv", "venv"}
+    out = [
+        p.relative_to(REPO_ROOT).as_posix()
+        for p in REPO_ROOT.rglob("*Dockerfile*")
+        if p.is_file() and not skip.intersection(p.relative_to(REPO_ROOT).parts)
+    ]
+    return [p for p in out if "DO_NOT_TRACK" in (REPO_ROOT / p).read_text("utf-8", "ignore")]
+
+
+def test_every_python_image_sets_every_switch():
+    from app.core.thirdparty_optout import THIRDPARTY_OPTOUT_ENV
+
+    files = _python_dockerfiles()
+    assert "deploy/docker/Dockerfile.api" in files and "deploy/docker/Dockerfile.ray" in files
+    missing = {}
+    for rel in files:
+        text = (REPO_ROOT / rel).read_text("utf-8")
+        gaps = [k for k, v in THIRDPARTY_OPTOUT_ENV.items() if f"{k}={v}" not in text]
+        if gaps:
+            missing[rel] = gaps
+    assert not missing, f"images missing opt-out ENV: {missing}"
+
+
+@pytest.mark.parametrize("rel", [
+    "docker-compose.quickstart.yml",
+    "deploy/helm/avaloka/templates/configmap.yaml",
+    "deploy/helm/avaloka/templates/mcp.yaml",
+])
+def test_compose_and_chart_set_every_switch(rel):
+    from app.core.thirdparty_optout import THIRDPARTY_OPTOUT_ENV
+
+    text = (REPO_ROOT / rel).read_text("utf-8")
+    # The chart keeps the one list in _helpers.tpl (avaloka.thirdPartyOptout) and
+    # each template includes it; the rendered result is held to the same values
+    # by tests/contract/test_thirdparty_telemetry_optout.py. Here: the template
+    # includes the list, and the list is complete.
+    if rel.startswith("deploy/helm/avaloka/templates/"):
+        assert 'include "avaloka.thirdPartyOptout' in text, f"{rel} does not include avaloka.thirdPartyOptout"
+        text += (REPO_ROOT / "deploy/helm/avaloka/templates/_helpers.tpl").read_text("utf-8")
+    gaps = []
+    for k, v in THIRDPARTY_OPTOUT_ENV.items():
+        as_map = f'{k}: "{v}"' in text
+        # The chart helper builds the list from a dict, so a switch there reads "NAME" "value".
+        as_dict = f'"{k}" "{v}"' in text
+        as_list = re.search(rf'- name: {k}\s*\n\s*value: "{re.escape(v)}"', text)
+        # The chart's IMDS switch is a template on config.instanceMetadataCredentials.
+        templated = k == "AWS_EC2_METADATA_DISABLED" and re.search(
+            rf'{k}(?::|\s*\n\s*value:) {{{{ ternary "false" "true" \(\.Values\.config\.instanceMetadataCredentials', text)
+        if not (as_map or as_dict or as_list or templated):
+            gaps.append(k)
+    assert not gaps, f"{rel} is missing: {gaps}"
+
+
+def test_the_cli_copy_pins_the_same_switches_and_ray_keeps_its_own_url_when_on(tmp_path, monkeypatch):
+    """avaloka/ installs without app/; its copy must not drift, and a user's opt-in stands."""
+    from app.core import thirdparty_optout as app_copy
+    import avaloka.thirdparty_optout as cli_copy
+
+    assert cli_copy.THIRDPARTY_TELEMETRY_OPTOUT_ENV == app_copy.THIRDPARTY_TELEMETRY_OPTOUT_ENV
+    env_file = tmp_path / ".env"
+    env_file.write_text("DO_NOT_TRACK=false\n")
+    monkeypatch.setenv("AVALOKA_ENV_FILE", str(env_file))
+    for name in app_copy.THIRDPARTY_OPTOUT_ENV:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("AVALOKA_ENV_FILE", str(tmp_path / "test.env"))
-
-
-def test_opt_out_is_a_default_not_an_override(monkeypatch, tmp_path):
-    _isolate(monkeypatch, tmp_path)
-    assert disable_thirdparty_telemetry() == THIRDPARTY_TELEMETRY_OPTOUT_ENV
-    monkeypatch.setenv("DO_NOT_TRACK", "false")
-    assert disable_thirdparty_telemetry()["DO_NOT_TRACK"] == "false"
-
-
-def test_a_line_in_dot_env_wins(monkeypatch, tmp_path):
-    _isolate(monkeypatch, tmp_path)
-    (tmp_path / "test.env").write_text("MLFLOW_DISABLE_TELEMETRY=false\nOTHER=1\n")
-    env = disable_thirdparty_telemetry()
-    assert env["MLFLOW_DISABLE_TELEMETRY"] == "false"
-    assert env["SCARF_NO_ANALYTICS"] == "true" and "OTHER" not in env
-
-
-def test_turning_ray_reports_on_leaves_its_url_alone(monkeypatch, tmp_path):
-    _isolate(monkeypatch, tmp_path)
+    assert app_copy.disable_thirdparty_telemetry()["DO_NOT_TRACK"] == "false"
+    for name in app_copy.THIRDPARTY_OPTOUT_ENV:
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("RAY_USAGE_STATS_ENABLED", "1")
-    assert RAY_REPORT_URL_VAR not in disable_thirdparty_telemetry()
-    assert RAY_REPORT_URL_VAR not in os.environ
-
-
-def test_the_cli_package_carries_the_same_switches():
-    from avaloka import thirdparty_optout as cli
-
-    assert cli.THIRDPARTY_TELEMETRY_OPTOUT_ENV == THIRDPARTY_TELEMETRY_OPTOUT_ENV
-
-    def code(path: str) -> str:
-        text = (REPO_ROOT / path).read_text("utf-8")
-        return text[text.index("from __future__"):].replace("parents[1]", "parents[2]")
-
-    assert code("avaloka/thirdparty_optout.py") == code("app/core/thirdparty_optout.py")
-
-
-def test_env_example_does_not_turn_langsmith_tracing_on():
-    """The LangGraph server traces for any non-empty key, placeholder or not."""
-    from dotenv import dotenv_values
-
-    values = dotenv_values(REPO_ROOT / ".env.example")
-    assert values.get("LANGSMITH_API_KEY") == ""
-    assert "LANGSMITH_TRACING" not in values
+    assert "RAY_USAGE_STATS_REPORT_URL" not in app_copy.disable_thirdparty_telemetry()

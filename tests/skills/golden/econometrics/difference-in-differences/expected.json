@@ -1,0 +1,21 @@
+{
+ "reference": {
+  "clusters": 40,
+  "effect": 12.830208,
+  "interval": [
+   11.697249,
+   13.963168
+  ],
+  "parallel_trends": true,
+  "pre_trend_p": 0.604078,
+  "pre_trend_slope": 0.037524,
+  "switchers": false,
+  "wording": "causal"
+ },
+ "seed": 20261129,
+ "skill": "econometrics/difference-in-differences",
+ "truth": {
+  "effect": 12.0,
+  "parallel_trends": true
+ }
+}

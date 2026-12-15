@@ -1,0 +1,29 @@
+{
+ "reference": {
+  "double_counted": 31352.5,
+  "duplicated_key_list": [
+   100,
+   101,
+   102,
+   103,
+   104
+  ],
+  "duplicated_keys": 5,
+  "fanout_factor": 1.4,
+  "inflation_factor": 1.2562,
+  "max_multiplicity": 3,
+  "revenue_after": 153721.7,
+  "revenue_before": 122369.2,
+  "sums_refused": true,
+  "unmatched_fact_rows": 0
+ },
+ "seed": 20261129,
+ "skill": "data_engineering/fanout-join-audit",
+ "truth": {
+  "duplicated_keys": 5,
+  "fanout_factor_max": 1.45,
+  "fanout_factor_min": 1.35,
+  "max_multiplicity": 3,
+  "unmatched_fact_rows": 0
+ }
+}

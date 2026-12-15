@@ -1,0 +1,29 @@
+{
+ "reference": {
+  "as_of": "2026-06-30",
+  "highest_monetary_segment": "champions",
+  "mean_monetary": {
+   "at_risk": 523.18,
+   "champions": 1510.52,
+   "lost": 30.71,
+   "loyal": 278.21
+  },
+  "segment_sizes": {
+   "at_risk": 160,
+   "champions": 160,
+   "lost": 160,
+   "loyal": 320
+  }
+ },
+ "seed": 20261129,
+ "skill": "customer/rfm-segmentation",
+ "truth": {
+  "highest_monetary_segment": "champions",
+  "segment_sizes": {
+   "at_risk": 160,
+   "champions": 160,
+   "lost": 160,
+   "loyal": 320
+  }
+ }
+}

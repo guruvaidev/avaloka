@@ -2,21 +2,23 @@
 
 ## Supported Versions
 
-Avaloka is under active development. Security fixes are applied to the latest
-release line and published on `main`. Older versions are not maintained.
+Avaloka is under active development. Security fixes are applied to the current
+release line and published on `main`; the previous public line, 1.0.x, also
+receives security fixes. Nothing older is maintained.
 
 | Version | Supported |
 | ------- | --------- |
-| 1.0.x (`main`) | ✅ |
+| 2.0.x (`main`, current) | ✅ |
+| 1.0.x | ✅ security fixes only |
 | < 1.0 (untagged builds of `main`) | ❌ |
 
 ## Advisories
 
 ### ChromaDB: no fixed release
 
-**Open.** Applies to every release and every platform. ChromaDB 1.5.9 is the
-latest release, and the advisories below list it as affected with no fixed
-version.
+**Open.** ChromaDB 1.5.9 is the latest release, and the advisories below list it
+as affected with no fixed version. Avaloka does not pin ChromaDB
+(`requirements.txt`), so an install takes 1.5.9 today.
 
 | Advisory | Severity | What it allows |
 | -------- | -------- | -------------- |
@@ -55,10 +57,9 @@ image fixes any of them; they only limit who can reach the server.
   ChromaDB pod widens access.
 - `kubectl port-forward` and processes on the node are not blocked by it.
 
-**Without a server** (`CHROMA_HOST` unset, as in a local install) ChromaDB runs
-inside the Avaloka process; in our check, that opened no listening network port.
-The advisories describe the server API. We have not audited the embedded library
-beyond that.
+**Without a server** (`CHROMA_HOST` unset, as in a local install or the web
+quickstart) ChromaDB runs inside the Avaloka process. The advisories describe
+the server API. We have not audited the embedded library beyond that.
 
 **To reduce the risk:**
 
@@ -153,7 +154,7 @@ immediately.
 
 **What you need to do:**
 
-1. Upgrade to 1.0.0 or later.
+1. Upgrade to the current `main`.
 2. Set `MCP_SERVICE_TOKEN` to the same random value on the API and on the MCP
    server (`openssl rand -hex 32`; the Helm value is `secrets.mcpServiceToken`).
    If it is unset, no credentials are released and database-to-database

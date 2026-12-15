@@ -3,7 +3,7 @@
 Ray Train writes every checkpoint to ``RunConfig(storage_path)`` from EVERY
 worker, so on a cluster of more than one pod the path has to be an object store
 or a shared filesystem; a local directory fails at the first ``train.report`` with
-"Unable to set up cluster storage" (seen live on KubeRay, kind, 2026-11-28, with
+"Unable to set up cluster storage" (seen live on KubeRay 1.6.2, 2026-11-28, with
 the chart's SeaweedFS store: the job had only a GCS branch and fell back to
 /tmp/ray-results).
 

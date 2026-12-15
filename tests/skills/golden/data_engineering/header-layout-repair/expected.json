@@ -1,0 +1,34 @@
+{
+ "reference": {
+  "columns": [
+   "Department",
+   "Cost centre",
+   "Budget",
+   "Actual",
+   "Variance"
+  ],
+  "data_rows": 12,
+  "header_row": 3,
+  "note_row": 18,
+  "subtotal_rows": [
+   10,
+   17
+  ],
+  "totals_reconcile": true,
+  "unit": "GBP thousands",
+  "unit_source_row": 1,
+  "unnamed": []
+ },
+ "seed": 20261129,
+ "skill": "data_engineering/header-layout-repair",
+ "truth": {
+  "data_rows": 12,
+  "header_row": 3,
+  "note_row": 18,
+  "subtotal_rows": [
+   10,
+   17
+  ],
+  "unit": "GBP thousands"
+ }
+}

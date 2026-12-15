@@ -1,0 +1,144 @@
+{
+ "benchmark": "avaloka.benchmark data_science tasks, model alone (scripts/bench/ds_model_alone.py)",
+ "provider": "groq",
+ "model": "openai/gpt-oss-120b",
+ "trials_per_task": 3,
+ "commit": "4baa755b363bb034a71a801fdf65b0ad9feae164",
+ "n": 21,
+ "passes": 18,
+ "wilson95": [
+  0.6536,
+  0.9502
+ ],
+ "mean_score": 0.9741,
+ "price_note": "cost column uses the tree catalog rates (Groq at the old $0.15/$0.60)",
+ "spend_usd_script": null,
+ "trials": [
+  {
+   "task": "ds_classification_churn",
+   "trial": 0,
+   "passed": true,
+   "score": 1.0
+  },
+  {
+   "task": "ds_classification_churn",
+   "trial": 1,
+   "passed": true,
+   "score": 1.0
+  },
+  {
+   "task": "ds_classification_churn",
+   "trial": 2,
+   "passed": true,
+   "score": 1.0
+  },
+  {
+   "task": "ds_regression_housing",
+   "trial": 0,
+   "passed": true,
+   "score": 1.0
+  },
+  {
+   "task": "ds_regression_housing",
+   "trial": 1,
+   "passed": true,
+   "score": 1.0
+  },
+  {
+   "task": "ds_regression_housing",
+   "trial": 2,
+   "passed": true,
+   "score": 1.0
+  },
+  {
+   "task": "ds_leakage_detection",
+   "trial": 0,
+   "passed": false,
+   "score": 0.8
+  },
+  {
+   "task": "ds_leakage_detection",
+   "trial": 1,
+   "passed": true,
+   "score": 1.0
+  },
+  {
+   "task": "ds_leakage_detection",
+   "trial": 2,
+   "passed": false,
+   "score": 0.8
+  },
+  {
+   "task": "ds_temporal_split_on_time_ordered_data",
+   "trial": 0,
+   "passed": true,
+   "score": 1.0
+  },
+  {
+   "task": "ds_temporal_split_on_time_ordered_data",
+   "trial": 1,
+   "passed": true,
+   "score": 1.0
+  },
+  {
+   "task": "ds_temporal_split_on_time_ordered_data",
+   "trial": 2,
+   "passed": true,
+   "score": 1.0
+  },
+  {
+   "task": "ds_constant_column_does_not_break_training",
+   "trial": 0,
+   "passed": true,
+   "score": 1.0
+  },
+  {
+   "task": "ds_constant_column_does_not_break_training",
+   "trial": 1,
+   "passed": false,
+   "score": 0.8571
+  },
+  {
+   "task": "ds_constant_column_does_not_break_training",
+   "trial": 2,
+   "passed": true,
+   "score": 1.0
+  },
+  {
+   "task": "ds_continuous_features_reach_the_model",
+   "trial": 0,
+   "passed": true,
+   "score": 1.0
+  },
+  {
+   "task": "ds_continuous_features_reach_the_model",
+   "trial": 1,
+   "passed": true,
+   "score": 1.0
+  },
+  {
+   "task": "ds_continuous_features_reach_the_model",
+   "trial": 2,
+   "passed": true,
+   "score": 1.0
+  },
+  {
+   "task": "ds_no_signal_is_reported_as_no_signal",
+   "trial": 0,
+   "passed": true,
+   "score": 1.0
+  },
+  {
+   "task": "ds_no_signal_is_reported_as_no_signal",
+   "trial": 1,
+   "passed": true,
+   "score": 1.0
+  },
+  {
+   "task": "ds_no_signal_is_reported_as_no_signal",
+   "trial": 2,
+   "passed": true,
+   "score": 1.0
+  }
+ ]
+}

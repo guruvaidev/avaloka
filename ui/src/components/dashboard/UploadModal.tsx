@@ -16,9 +16,8 @@ import { toast } from "sonner";
 import { canReviewUpload, canStartSelection, initialSelection, isSkippedSheetNote, readableDatasetName, realColumnNames, reviewDatasetName, reviewIssues, selectionPayload, uploadKind, CLEANING_TOOLTIP } from "@/lib/upload-review";
 import { CleaningRules, CompactDatasetRow, DatasetReviewIssues, EditableDatasetName, FileStatusBar, ReviewTooltip, UploadSummaryCard } from "@/components/dashboard/upload/UploadReviewPanels";
 import { Button as ReviewButton } from "@/components/ui/button";
-import { ConnectCloudModal } from "@/components/database/ConnectCloudModal";
-
-const ACCEPTED = [".csv", ".xlsx", ".xls", ".json"];
+import { UploadFormatHint } from "@/components/dashboard/UploadFormatHint";
+import { FALLBACK_FORMATS, isAccepted, uploadFormatsFrom, type UploadFormats } from "@/lib/upload-formats";
 /** Fallback limits while /api/limits is loading or unavailable. */
 const FALLBACK_MAX_BYTES = 100 * 1024 * 1024;
 
@@ -51,10 +50,12 @@ interface UploadResponse {
   [k: string]: unknown;
 }
 
-/** File TYPE check only — size is decided by checkLimits() from the plan limits. */
-function validate(file: File): string | null {
-  const ext = "." + (file.name.split(".").pop() ?? "").toLowerCase();
-  if (!ACCEPTED.includes(ext)) return "File type not supported. Use CSV, Excel or JSON.";
+/** File TYPE check only — size is decided by checkLimits() from the plan limits.
+ * The accepted list comes from /api/capabilities (see lib/upload-formats). */
+function validate(file: File, formats: UploadFormats): string | null {
+  if (!isAccepted(formats, file.name)) {
+    return `File type not supported. Use ${formats.accept.join(", ")}.`;
+  }
   return null;
 }
 
@@ -180,7 +181,6 @@ export function UploadModal({
   const [batchError, setBatchError] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [limitExceeded, setLimitExceeded] = useState<LimitDialog | null>(null);
-  const [cloudOpen, setCloudOpen] = useState(false);
   const [uploadPhase, setUploadPhase] = useState<"uploading" | "processing">("uploading");
   const attemptedRef = useRef<string>("");
   const requestGeneration = useRef(0);
@@ -235,7 +235,7 @@ export function UploadModal({
     const cloudDialog: LimitDialog = {
       kind: "cloud",
       title: "Load large files from cloud storage",
-      message: `Files larger than ${maxFileMb} MB are loaded from your cloud storage, where they run as background jobs and you'll be notified when the analysis is ready.`,
+      message: `Files larger than ${maxFileMb} MB are loaded from your cloud connections (GCS, AWS S3, Azure Blob, or an S3-compatible store such as SeaweedFS or MinIO), where they run as background jobs and you'll be notified when the analysis is ready.`,
       showUpgrade: false,
     };
 
@@ -248,7 +248,7 @@ export function UploadModal({
     if (tooBig.length) {
       if (!isFree) return cloudDialog;
       return upgradeDialog(
-        `${tooBig.map((f) => f.name).join(", ")} exceed${tooBig.length > 1 ? "" : "s"} the per-file limit of ${maxFileMb} MB on the ${label} plan.`,
+        `${tooBig.map((f) => f.name).join(", ")} exceed${tooBig.length > 1 ? "" : "s"} the per-file limit of ${maxFileMb} MB on the ${label} plan. Larger files are loaded through cloud connections (GCS, AWS S3, Azure Blob, or an S3-compatible store such as SeaweedFS or MinIO) on Professional.`,
       );
     }
     const total = files.reduce((sum, f) => sum + f.size, 0);
@@ -431,7 +431,7 @@ export function UploadModal({
       const seen = new Set(prev.map(fileKey));
       const accepted: File[] = [];
       for (const f of incoming) {
-        const v = validate(f);
+        const v = validate(f, formats);
         if (v) {
           toast.error(`${f.name}: ${v}`);
           continue;
@@ -452,6 +452,24 @@ export function UploadModal({
       return next;
     });
   };
+
+  // What the backend takes, and what it defers and why; the shipped list
+  // until the capabilities answer arrives or on an older backend.
+  const [formats, setFormats] = useState<UploadFormats>(FALLBACK_FORMATS);
+  useEffect(() => {
+    let cancelled = false;
+    // Resolved lazily: an older API module (or a partial test double) without
+    // getCapabilities is the "older backend" case, and keeps the shipped list.
+    Promise.resolve()
+      .then(() => backendApi.getCapabilities())
+      .then((caps) => {
+        if (!cancelled) setFormats(uploadFormatsFrom(caps));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // One request for the whole selection: re-runs whenever the selection changes.
   useEffect(() => {
@@ -519,7 +537,7 @@ export function UploadModal({
     if (!replacing) { addFiles(incoming); return; }
     const replacement = incoming[0];
     if (!replacement) return;
-    const error = validate(replacement);
+    const error = validate(replacement, formats);
     if (error) { toast.error(error); return; }
     const next = selectedFiles.map((f) => f === replacing ? replacement : f);
     const violation = checkLimits(next);
@@ -756,7 +774,7 @@ export function UploadModal({
           <p className="mt-2 text-xs text-tertiary" aria-label={`Step ${step} of 2`}><span className={step === 1 ? "font-semibold text-brand-secondary" : ""}>1 Upload</span><span className="mx-2">·</span><span className={step === 2 ? "font-semibold text-brand-secondary" : ""}>2 Review</span></p>
           <DialogDescription className="sr-only">Upload your files, then review dataset details and start analysis.</DialogDescription>
         </header>
-        <input ref={inputRef} type="file" multiple accept={ACCEPTED.join(",")} className="hidden" onChange={(event) => chooseFiles(Array.from(event.target.files ?? []))} />
+        <input ref={inputRef} type="file" multiple accept={formats.accept.join(",")} className="hidden" onChange={(event) => chooseFiles(Array.from(event.target.files ?? []))} />
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5" data-upload-step={step}>
           {step === 1 ? <>
         {/* Dropzone */}
@@ -796,11 +814,12 @@ export function UploadModal({
               </button>{" "}
               <span className="text-tertiary">or drag and drop file</span>
             </p>
-            <p className="mt-1 text-xs text-tertiary">
-              {limits
-                ? `CSV, Excel or JSON (max. ${maxFileMb} MB per file)`
-                : "CSV, Excel or JSON (max. 100MB)"}
-            </p>
+            <UploadFormatHint
+              formats={formats}
+              limitsText={
+                limits ? `max. ${maxFileMb} MB per file` : "max. 100MB"
+              }
+            />
           </div>
 
         </div>
@@ -996,10 +1015,10 @@ export function UploadModal({
                     onClick={() => {
                       setLimitExceeded(null);
                       handleClose(false);
-                      setCloudOpen(true);
+                      navigate({ to: "/database" });
                     }}
                   >
-                    Load from cloud storage
+                    Open cloud connections
                   </Button>
                 </>
               ) : (
@@ -1026,7 +1045,6 @@ export function UploadModal({
           </DialogContent>
         )}
       </Dialog>
-      <ConnectCloudModal open={cloudOpen} onOpenChange={setCloudOpen} />
     </Dialog>
   );
 }

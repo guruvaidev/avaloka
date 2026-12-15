@@ -1,24 +1,27 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { BACKEND_API_BASE } from "@/lib/api/backend-config";
-import { MCP_API_TARGET, MCP_CALLS, MCP_TOOL_TARGET } from "@/lib/api/mcp-config";
+import { MCP_TOOL_TARGET } from "@/lib/api/mcp-config";
 
 const DEFAULT_API_BASE = BACKEND_API_BASE;
 
 const normBase = (u?: string | null) => (u ?? "").trim().replace(/\/+$/, "");
 
 /**
- * Besides the main backend, the proxy reaches the two MCP services, which a
- * request names as a logical target in X-Backend-Base (lib/api/mcp-config.ts).
- * The address is this server's own setting; a URL sent by the caller is never
- * an upstream, so the proxy cannot be pointed at an arbitrary host, and only the
- * calls in MCP_CALLS are forwarded.
+ * Besides the main backend, the proxy reaches one upstream: the MCP query
+ * service, which a request names as a logical target in X-Backend-Base (see
+ * mcpProxyFetch in backendApi.ts). The address is this server's MCP_TOOL_BASE;
+ * a URL sent by the caller is never an upstream, so the proxy cannot be pointed
+ * at an arbitrary host. Only the call the app makes is forwarded: the MCP
+ * server's other routes are not reachable through the browser's origin.
  */
-const TARGET_BASE: Record<string, () => string | undefined> = {
-  [MCP_API_TARGET]: () => process.env.MCP_API_BASE,
+const TARGETS: Record<string, { base: () => string | undefined; calls: string[] }> = {
   // The chart passes its default in a second variable: a UI image from before
   // this one does not read it, so it cannot publish or open up that address.
-  [MCP_TOOL_TARGET]: () => process.env.MCP_TOOL_BASE || process.env.MCP_TOOL_BASE_DEFAULT,
+  [MCP_TOOL_TARGET]: {
+    base: () => process.env.MCP_TOOL_BASE || process.env.MCP_TOOL_BASE_DEFAULT,
+    calls: ["GET /health"],
+  },
 };
 
 /** The upstream for this request, or why there is none. */
@@ -26,20 +29,16 @@ function resolveBase(
   target: string | null,
   method: string,
   path: string,
-): { base: string } | { error: string; detail?: string; status: number } {
+): { base: string } | { error: string; status: number } {
   const name = (target ?? "").trim();
   if (!name) return { base: normBase(DEFAULT_API_BASE) };
-  if (!Object.hasOwn(TARGET_BASE, name))
+  if (!Object.hasOwn(TARGETS, name))
     return { error: "X-Backend-Base is not a known target", status: 400 };
-  if (!MCP_CALLS[name].includes(`${method} ${path}`))
+  const { base: configured, calls } = TARGETS[name];
+  if (!calls.includes(`${method} ${path}`))
     return { error: "Call not allowed on this target", status: 403 };
-  const base = normBase(TARGET_BASE[name]());
-  if (base) return { base };
-  return {
-    error: "NOT_CONFIGURED",
-    detail: "The database service is not configured on this server.",
-    status: 503,
-  };
+  const base = normBase(configured());
+  return base ? { base } : { error: "NOT_CONFIGURED", status: 503 };
 }
 
 // Maximum time we wait on the upstream backend before returning the
@@ -54,8 +53,8 @@ const CORS: Record<string, string> = {
   "Access-Control-Max-Age": "86400",
 };
 
-function jsonError(message: string, status: number, detail?: string) {
-  return new Response(JSON.stringify({ error: message, detail }), {
+function jsonError(message: string, status: number) {
+  return new Response(JSON.stringify({ error: message }), {
     status,
     headers: { "Content-Type": "application/json", ...CORS },
   });
@@ -79,14 +78,14 @@ async function forward(request: Request, method: string) {
     const resolved = resolveBase(request.headers.get("x-backend-base"), method, path);
     if ("error" in resolved) {
       // Fail loudly rather than silently sending an MCP call to the main backend
-      // (which answered 404 and hid a missing MCP_API_BASE / MCP_TOOL_BASE).
+      // (which answered 404 and hid a missing MCP_TOOL_BASE).
       console.error({
         proxyStage: "early-return",
         method,
         requestedPath: path,
         error: resolved.error,
       });
-      return jsonError(resolved.error, resolved.status, resolved.detail);
+      return jsonError(resolved.error, resolved.status);
     }
     const { base } = resolved;
 

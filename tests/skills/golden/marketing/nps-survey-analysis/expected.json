@@ -1,0 +1,40 @@
+{
+ "reference": {
+  "low_segment": "enterprise",
+  "low_segment_nps": 10.0,
+  "n": 1200,
+  "non_response_rate": 0.069,
+  "nps": 32.0,
+  "nps_ci": [
+   27.6,
+   36.3
+  ],
+  "reason_counts": {
+   "N/A": 127,
+   "None": 369,
+   "features": 142,
+   "onboarding": 119,
+   "price": 200,
+   "support": 160
+  },
+  "segments": {
+   "enterprise": {
+    "n": 300,
+    "nps": 10.0
+   },
+   "smb": {
+    "n": 900,
+    "nps": 39.3
+   }
+  },
+  "top_reason": "None"
+ },
+ "seed": 20261129,
+ "skill": "marketing/nps-survey-analysis",
+ "truth": {
+  "low_segment": "enterprise",
+  "low_segment_nps": 10,
+  "nps": 32,
+  "top_reason": "None"
+ }
+}

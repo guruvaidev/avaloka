@@ -4,17 +4,19 @@ The app talks to the cluster over Ray Client, which refuses a version mismatch,
 and the cluster images, the KubeRay CRs and the image requirement files each
 carry their own copy of the version. tests/k8s/test_t1_deploy_logic.py checks a
 subset of them, but only where helm and kind are present; this one runs in the
-hermetic gate.
+hermetic gate. It also pins RAY_TRAIN_V2_ENABLED=0 in the images that run
+ray_job.py: Ray 2.52 enables Train V2 by default, and the training loop was
+written against V1.
 
 The runtime templates matter as much as the images: every analysis RayJob ran
 rayproject/ray:2.10.0 from app/infra/rayjob.yaml long after the app moved on,
-because nothing compared it with anything (found again on the 1.0.1 live run,
-2026-11-29). test_every_ray_reference_* walks the
+because nothing compared it with anything. test_every_ray_reference_* walks the
 source tree for every `rayproject/ray:` tag and `rayVersion` field instead of
 listing files, so a new template cannot slip past it.
 """
 from __future__ import annotations
 
+import ast
 import os
 import pathlib
 import re
@@ -34,6 +36,10 @@ RAY_BASE_IMAGES = (
     "deploy/docker/Dockerfile.ray",
     "app/agents/mta_v2/training_docker_image/Dockerfile",
     "app/data_transfer_docker/Dockerfile",
+)
+TRAIN_V1_IMAGES = (
+    "deploy/docker/Dockerfile.ray",
+    "app/agents/mta_v2/training_docker_image/Dockerfile",
 )
 
 
@@ -117,6 +123,14 @@ def test_cluster_images_and_crs_match_the_app_pin():
     assert set(tags.values()) == {want}, f"app pins ray=={want}, cluster side has {tags}"
 
 
+def test_training_images_keep_ray_train_v1():
+    for rel in TRAIN_V1_IMAGES:
+        assert re.search(r"^ENV RAY_TRAIN_V2_ENABLED=0\s*$", _read(rel), re.M), (
+            f"{rel} must set RAY_TRAIN_V2_ENABLED=0: Ray 2.52 defaults to Train V2 and "
+            "ray_job.py's TorchTrainer flow has only been run on V1"
+        )
+
+
 def test_every_ray_image_reference_names_the_app_version():
     want = _app_pin()
     refs, wrong = [], []
@@ -156,17 +170,17 @@ def test_user_ray_cluster_defaults_name_the_app_version():
     mismatch, so both must name the app's Ray (RAY_USER_CLUSTER_IMAGE overrides)."""
     want = _app_pin()
     text = (ROOT / USER_CLUSTERS).read_text()
-    image = re.search(r'^DEFAULT_IMAGE = "rayproject/ray:([^"]+)"', text, re.M)
+    image = re.search(r'^DEFAULT_IMAGE = "avaloka-ray:latest"', text, re.M)
     version = re.search(r'^DEFAULT_RAY_VERSION = "([^"]+)"', text, re.M)
     assert image and version, f"{USER_CLUSTERS} must define DEFAULT_IMAGE and DEFAULT_RAY_VERSION"
-    assert image.group(1) == want or image.group(1).startswith(want + "-"), (
-        f"{USER_CLUSTERS}: default image runs rayproject/ray:{image.group(1)}, the app pins {want}")
+    # That image's own base release is held by test_cluster_images_and_crs_match_the_app_pin.
     assert version.group(1) == want, f"{USER_CLUSTERS}: fallback rayVersion {version.group(1)}, the app pins {want}"
     assert re.search(r'or DEFAULT_IMAGE\)', text) and re.search(r'else DEFAULT_RAY_VERSION', text), (
         f"{USER_CLUSTERS}: _image()/_ray_version() must fall back to the two constants")
 
 
-RUNTIME_ENV_TEMPLATES = ("app/infra/rayjob.yaml", "app/infra/rayjob_data_transfer.yaml")
+RUNTIME_ENV_TEMPLATES = ("app/infra/rayjob_data_transfer.yaml",)
+CODE_ROOTS = ("app", "avaloka", "scripts")
 PIN_RE = re.compile(r"[A-Za-z0-9_.-]+==[0-9][0-9A-Za-z.]*")
 
 
@@ -196,3 +210,82 @@ def test_rayjob_template_runtime_env_is_pinned(rel):
     _assert_runtime_pins(rel, pip)
 
 
+def _code_runtime_pip_lists():
+    """Yield (location, [entries]) for every pip list a Python runtime_env is built from.
+
+    Two shapes occur: a dict literal {"pip": [...]} and a default in
+    <runtime_env>.get("pip", [...]). A list built at run time is reported as
+    such, so it cannot hide from the check.
+    """
+    for root in CODE_ROOTS:
+        for path in sorted((ROOT / root).rglob("*.py")):
+            try:
+                tree = ast.parse(path.read_text(errors="ignore"))
+            except SyntaxError:
+                continue
+            rel = path.relative_to(ROOT).as_posix()
+            for node in ast.walk(tree):
+                lists = []
+                if isinstance(node, ast.Dict):
+                    lists += [v for k, v in zip(node.keys, node.values)
+                              if isinstance(k, ast.Constant) and k.value == "pip"]
+                elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                      and node.func.attr == "get" and len(node.args) == 2
+                      and isinstance(node.args[0], ast.Constant) and node.args[0].value == "pip"):
+                    lists.append(node.args[1])
+                for v in lists:
+                    where = f"{rel}:{v.lineno}"
+                    if isinstance(v, (ast.List, ast.Tuple)) and all(isinstance(e, ast.Constant) for e in v.elts):
+                        yield where, [e.value for e in v.elts]
+                    elif not (isinstance(v, ast.Name)):
+                        continue
+                    else:
+                        yield where, None   # a variable: checked where it is built
+
+
+def test_runtime_envs_built_in_code_are_pinned():
+    """Python code that builds a runtime_env pip list pins every entry to the app's version.
+
+    sampling_agent_daft once connected with {"pip": ["getdaft", "ray"]}: every
+    sampling job pip-installed the newest Ray into a cluster running another
+    one, plus getdaft, a 0.5.0 shim that pulls whatever daft is newest.
+    """
+    from packaging.requirements import Requirement
+    from packaging.utils import canonicalize_name
+
+    specs = {}
+    for line in _read("requirements.txt").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line or line.startswith("-"):
+            continue
+        try:
+            req = Requirement(line)
+        except Exception:
+            continue
+        if req.marker is None or req.marker.evaluate():
+            specs[canonicalize_name(req.name)] = req.specifier
+    found = list(_code_runtime_pip_lists())
+    assert any(w.startswith("app/agents/sampling_agent_daft.py") for w, _ in found), (
+        f"the sampling runtime_env was not found; is the scan broken? {found}")
+    literal = [(w, pip) for w, pip in found if pip is not None]
+    for where, pip in literal:
+        _assert_runtime_pins(where, pip)
+        for entry in pip:
+            name, version = entry.split("==")
+            spec = specs.get(canonicalize_name(name))
+            assert spec is None or spec.contains(version, prereleases=True), (
+                f"{where}: {entry} is outside requirements.txt's {name}{spec}")
+
+
+def test_no_requirements_file_lists_getdaft():
+    """getdaft is the pre-rename name of daft; 0.5.0 is a shim that requires an unversioned daft.
+
+    Listed beside daft>=0.7.1,<0.8 it looked like a second, older daft, and
+    anywhere it is installed on its own it pulls daft past the app's cap.
+    """
+    offenders = []
+    for rel, text in _source_files():
+        if pathlib.Path(rel).name.startswith("requirements") or rel.endswith("pyproject.toml"):
+            offenders += [f"{rel}: {l.strip()}" for l in text.splitlines()
+                          if re.match(r"\s*[\"']?getdaft\b", l)]
+    assert not offenders, f"list daft, not getdaft: {offenders}"

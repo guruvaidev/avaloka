@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Scope** | `develop-1.6` as merged, plus all 14 open PRs targeting it |
+| **Scope** | the 1.6 line as merged, plus all 14 open changes targeting it |
 | **Size** | 126 cases · 83 P1 · 9 assignable sheets |
 | **Date** | 2026-08-30 |
 | **Intended use** | One sheet per team, worked independently |

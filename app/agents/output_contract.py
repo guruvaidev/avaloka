@@ -36,7 +36,7 @@ Against the result frame, using ``blueprint_contract`` for the structure:
   are compared with ``_key_text`` and a result holding keys the reference does
   not is not compared at all (``_foreign_group_keys``); code that reads its own
   data is not compared either (``code_reads_own_data``). Those three are
-  ported from integration/2.0 @ 360ba64f.
+  ported from the 2.0 line.
 
 A result that fails is refused in plain, code-written words, and its rows are
 not presented as the answer.

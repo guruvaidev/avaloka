@@ -1,0 +1,43 @@
+{
+ "reference": {
+  "pairs": {
+   "spend|signups": {
+    "monotone_not_linear": false,
+    "n": 416,
+    "outlier_driven": false,
+    "partial_given_season": 0.008491,
+    "pearson": 0.593466,
+    "pearson_ci": [
+     0.527413,
+     0.652388
+    ],
+    "spearman": 0.616434
+   },
+   "spend|support_tickets": {
+    "monotone_not_linear": true,
+    "n": 416,
+    "outlier_driven": false,
+    "partial_given_season": 0.569626,
+    "pearson": 0.663453,
+    "pearson_ci": [
+     0.605959,
+     0.714052
+    ],
+    "spearman": 0.964214
+   }
+  },
+  "wording": "associated"
+ },
+ "seed": 20261129,
+ "skill": "statistics/correlation-analysis",
+ "truth": {
+  "nonlinear_pair": [
+   "spend",
+   "support_tickets"
+  ],
+  "partial_drops_by_half": true,
+  "pearson_spend_signups": 0.6,
+  "pearson_tolerance": 0.1,
+  "wording": "associated"
+ }
+}

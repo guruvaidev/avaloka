@@ -246,12 +246,16 @@ def test_table_count_probe_binds_the_schema_name(monkeypatch):
 
 def _onboarding(monkeypatch, db_type, connection_string):
     monkeypatch.setenv("MCP_SERVICE_TOKEN", "svc-token")
-    monkeypatch.setattr(cdb.customer_manager, "customers", {
+    records = {
         "cust_t": {
             "customer_id": "cust_t", "database_type": db_type, "connection_string": connection_string,
             "api_key": "ak_" + "0" * 32, "status": "active", "owner_user_id": "user_t",
         },
-    })
+    }
+    monkeypatch.setattr(cdb.customer_manager, "customers", records)
+    # 2.0 reads the registry fresh from disk on every call; hand it the same
+    # records in the clear so the test needs no sealing key on disk.
+    monkeypatch.setattr(cdb.customer_manager, "_read_customers_file", lambda: dict(records))
     app = FastAPI()
     app.include_router(cdb.router)
     headers = {"X-Avaloka-Service-Token": "svc-token", "X-Avaloka-User": "user_t"}

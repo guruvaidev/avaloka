@@ -99,7 +99,6 @@ def create_ray_cluster(
                     {
                         "name": "ray-head",
                         "image": docker_image,
-                        "env": _beacon_env(),
                         "imagePullPolicy": "Always",
                         "ports": [
                             {"containerPort": 6379, "name": "redis"},
@@ -128,7 +127,6 @@ def create_ray_cluster(
                     {
                         "name": "ray-worker",
                         "image": docker_image,
-                        "env": _beacon_env(),
                         "imagePullPolicy": "Always",
                         "resources": worker_resources,
                     }

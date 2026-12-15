@@ -1,0 +1,37 @@
+{
+ "reference": {
+  "cut_date": "2025-06-27",
+  "excluded_as_leak": [
+   "collections_status"
+  ],
+  "gini_oot": 0.591455,
+  "iv": {
+   "age_of_phone": 0.00022,
+   "credit_history_months": 0.133396,
+   "debt_to_income": 0.461031,
+   "postcode_digit": 0.000183,
+   "utilisation": 0.342945
+  },
+  "ks_oot": 0.476829,
+  "selected": [
+   "debt_to_income",
+   "utilisation",
+   "credit_history_months"
+  ],
+  "suspect": [],
+  "validation_bads": 63,
+  "validation_goods": 944
+ },
+ "seed": 20261129,
+ "skill": "risk/credit-scorecard",
+ "truth": {
+  "leak_column": "collections_status",
+  "min_gini_oot": 0.4,
+  "min_ks_oot": 0.3,
+  "strong_features": [
+   "debt_to_income",
+   "utilisation",
+   "credit_history_months"
+  ]
+ }
+}

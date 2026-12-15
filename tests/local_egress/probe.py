@@ -193,6 +193,9 @@ def factories():
          module("app.agents.avaloka_agent.intent_classifier", "_get_llm")),
         ("TABLE_INTERPRETER", "planning", module("file_handler.interpret", "_llm")),
         ("VIZ", "viz", module("app.agents.visualization_agent", "viz_llm")),
+        # Built here without the local-only gate that guards its real use, so a local provider is
+        # shown to stay local; test_instant_asks_no_hosted_provider covers the gate itself.
+        ("INSTANT", "planning", lambda: __import__("app.api.instant", fromlist=["_"]).build_intent_llm()),
     ]
 
 

@@ -31,6 +31,7 @@ from typer.testing import CliRunner
 
 from avaloka.cli import app
 from avaloka.io.loader import UnusableDataset, load_dataset, refuse_binary_text
+from avaloka.io.sharding import peek_columns, write_shards
 
 runner = CliRunner()
 
@@ -129,6 +130,16 @@ def test_a_columnar_file_named_csv_is_refused(tmp_path, fmt, rows):
 
     with pytest.raises(UnusableDataset, match="unreadable"):
         load_dataset(str(path))
+
+
+def test_the_streamed_shard_path_refuses_it_too(tmp_path):
+    """A swarm run streams a CSV into shards without loading it whole first."""
+    path = tmp_path / "junk.csv"
+    path.write_bytes(gzip.compress(ROWS, mtime=MTIMES["was-accepted"]))
+
+    assert peek_columns(path) is None
+    with pytest.raises(UnusableDataset, match="gzip"):
+        write_shards(path, [tmp_path / "a", tmp_path / "b"])
 
 
 @pytest.mark.parametrize("filename, sep, compress", [

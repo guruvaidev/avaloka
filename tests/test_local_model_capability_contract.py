@@ -1,6 +1,6 @@
 """What a self-hosted model must be able to do before it can carry agent traffic.
 
-PR #272 (feat/local-model-fallback) adds a third link to the failover chain --
+The local-model fallback adds a third link to the failover chain --
 ``AVALOKA_FALLBACK_CHAIN=openrouter,local`` -- ending at a model we run in our
 own cluster. Its tests cover the chain MECHANICS thoroughly: order, the kill
 switch, 429 vs 401, arming and skipping links. What they do not cover is whether

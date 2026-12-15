@@ -103,9 +103,9 @@ def _(): return "BLOCKED", "scale-down needs an idle observation window; not run
 def _():
     rc, out, _ = sh("test -f app/infra/memory_recovery.py && echo present", cwd=REPO)
     if "present" not in out:
-        # The OOM-diagnosis work is PR #298, which targets develop-1.7. Absent
+        # The OOM-diagnosis work targets the 2.0 line. Absent
         # from the 1.6 line is expected, not a defect: N/A, never FAIL.
-        return "N/A", "memory_recovery lands in develop-1.7 (PR #298); not part of the 1.6 scope"
+        return "N/A", "memory_recovery lands in the 2.0 line; not part of the 1.6 scope"
     return "PASS", "memory_recovery module present (OOM diagnosis path)", \
            "module exists; an actual OOM was not induced in this run"
 @check("K8-13")

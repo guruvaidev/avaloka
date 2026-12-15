@@ -1,0 +1,41 @@
+{
+ "reference": {
+  "anova_p": 0.0,
+  "excluded_groups": [],
+  "kruskal_p": 0.0,
+  "leading_test": "anova",
+  "levene_p": 0.745099,
+  "odd_group": "P3",
+  "omega_squared": 0.144596,
+  "pairs": [
+   [
+    "P1",
+    "P3",
+    2.605892
+   ],
+   [
+    "P2",
+    "P3",
+    2.9901
+   ],
+   [
+    "P3",
+    "P4",
+    -2.332542
+   ],
+   [
+    "P3",
+    "P5",
+    -2.443183
+   ]
+  ],
+  "significant_pairs": 4
+ },
+ "seed": 20261129,
+ "skill": "statistics/anova-group-differences",
+ "truth": {
+  "odd_group": "P3",
+  "shift": 3.0,
+  "significant_pairs": 4
+ }
+}

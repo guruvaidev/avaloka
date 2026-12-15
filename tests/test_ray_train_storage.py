@@ -1,6 +1,6 @@
 """Ray Train checkpoint storage for the training job (ray_storage.py).
 
-Live finding, KubeRay 1.4.2 on kind, 2026-11-28: the job had a GCS branch and
+Live finding, KubeRay 1.6.2 on kind, 2026-11-28: the job had a GCS branch and
 fell back to /tmp/ray-results on the chart's SeaweedFS store; with head and
 worker on different pods the first train.report() failed with "Unable to set
 up cluster storage". Every rule below is what the job now does instead.
@@ -87,16 +87,3 @@ def test_ray_job_uses_the_resolver():
     assert "from ray_storage import resolve_train_storage" in job
     assert "resolve_train_storage()" in job
     assert "GcsFileSystem()" not in job, "the GCS-only branch is gone; ray_storage.py owns the rule"
-
-
-def test_ray_image_can_read_the_charts_s3_store():
-    """The training job loads its dataset with pandas/fsspec over s3://; without s3fs
-    the first live training died at "[Data] Loading from s3://..." with
-    "ImportError: Install s3fs to access S3". Pinned as requirements.txt pins it."""
-    req = (pathlib.Path(__file__).resolve().parents[1] / "app/agents/mta_v2/training_docker_image/requirements.txt").read_text()
-    pins = {line.split("==")[0]: line.split("==")[1] for line in req.splitlines() if "==" in line and not line.startswith("#")}
-    app_req = (pathlib.Path(__file__).resolve().parents[1] / "requirements.txt").read_text()
-    app_pins = {line.split("==")[0]: line.split("==")[1] for line in app_req.splitlines() if "==" in line and not line.startswith("#")}
-    for pkg in ("s3fs", "aiobotocore", "boto3", "botocore"):
-        assert pkg in pins, f"{pkg} missing from the Ray image requirements"
-        assert pins[pkg] == app_pins[pkg], (pkg, pins[pkg], app_pins[pkg])

@@ -1,0 +1,27 @@
+{
+ "reference": {
+  "gap_keys": 2,
+  "keys": 120,
+  "no_current_keys": 3,
+  "open_end_marker": "NULL",
+  "overlap_keys": 4,
+  "point_in_time_max_versions": {
+   "2024-06-30": 1,
+   "2024-07-31": 2,
+   "2024-10-28": 2,
+   "2025-01-01": 2,
+   "2025-01-08": 2,
+   "2025-03-31": 1,
+   "2025-12-31": 1
+  },
+  "two_open": 0
+ },
+ "seed": 20261129,
+ "skill": "data_engineering/scd-history-tracking",
+ "truth": {
+  "gap_keys": 2,
+  "keys": 120,
+  "no_current_keys": 3,
+  "overlap_keys": 4
+ }
+}

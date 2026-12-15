@@ -3,7 +3,7 @@
 -- it; otherwise it falls back to an owned organisation, then to an Active roster
 -- row linked to the caller.
 --
--- Reconciled for develop-1.6 (bugfix/1.6-migration-fix-reconciled):
+-- Reconciled for develop-1.6 (the migration-fix reconciliation):
 --   * renumbered from 20261101110000 (after D-2, 20261103120000); both copies;
 --     inner BEGIN/COMMIT removed (see the BG-03 file);
 --   * combined with D-2 as defence in depth. D-2 stops any signed-in caller,

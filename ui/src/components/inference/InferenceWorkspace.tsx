@@ -168,7 +168,7 @@ export function InferenceWorkspace({ runId }: { runId: string }) {
   const python = `import requests\n\nresponse = requests.post(\n    ${JSON.stringify(endpoint)},\n    headers={"Authorization": "Bearer <YOUR_TOKEN>"},\n    json=${JSON.stringify(sample)},\n)\nresponse.raise_for_status()\nprint(response.json()["result"])`;
 
   return (
-    <main className="inference-page min-w-0 flex-1 overflow-y-auto bg-inf-canvas text-foreground">
+    <main className="inference-page min-w-0 flex-1 overflow-y-auto m-3 text-foreground rounded-xl rounded-l-none border border-border-secondary bg-primary dark:border-white/10 dark:bg-[#1A1A1E]">
       <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border bg-card px-5 py-5 sm:px-7">
         <div>
           <h1 className="text-xl font-semibold">Inference</h1>
@@ -180,7 +180,7 @@ export function InferenceWorkspace({ runId }: { runId: string }) {
         </div>
       </header>
 
-      <div className="grid items-start gap-5 p-5 sm:p-7 lg:grid-cols-[280px_minmax(0,1fr)]">
+      <div className="grid items-start gap-3 p-3 sm:p-3 h-[calc(100%-100px)] lg:grid-cols-[280px_minmax(0,1fr)]">
         <SectionBoundary label="Models list" resetKey={list.dataUpdatedAt}>
           <ModelsList models={models} loading={list.isPending} error={list.isError} selectedRunId={runId} onRetry={() => void list.refetch()} onSelect={selectModel} />
         </SectionBoundary>
@@ -193,12 +193,12 @@ export function InferenceWorkspace({ runId }: { runId: string }) {
             ) : runId && (detail.isPending || list.isPending) ? (
               <Skeleton className="h-48 w-full rounded-2xl" />
             ) : detail.isError ? (
-              <section className="inf-card" role="alert">
+              <section className="inf-card border border-xl" role="alert">
                 <p className="text-sm">{detail.error instanceof InferenceApiError && detail.error.status === 404 ? "This model no longer exists." : detail.error instanceof InferenceApiError && detail.error.status === 403 ? "You don't have access to this model." : "Model details couldn't load."}</p>
                 <Button variant="outline" className="mt-3 min-h-11" onClick={() => { void detail.refetch(); void list.refetch(); }}>Retry</Button>
               </section>
             ) : !list.isPending && (
-              <section className="inf-card text-sm text-muted-foreground">Select a model to run inference.</section>
+              <section className="inf-card  border border-xl text-sm text-muted-foreground">Select a model to run inference.</section>
             )}
           </SectionBoundary>
 
@@ -225,7 +225,7 @@ export function InferenceWorkspace({ runId }: { runId: string }) {
             <InferenceResults run={run} selected={selected} onSelect={setSelected} />
           </SectionBoundary>
 
-          <section className="inf-card" aria-label="Recent runs (this session)">
+          <section className="inf-card border border-xl" aria-label="Recent runs (this session)">
             <h2 className="font-semibold">Recent runs (this session)</h2>
             {!recent.length ? <p className="py-6 text-sm text-muted-foreground">No runs in this session.</p> : (
               <div className="mt-4 overflow-x-auto">

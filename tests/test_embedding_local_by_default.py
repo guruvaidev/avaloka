@@ -19,6 +19,7 @@ HF_HUB_OFFLINE=1.
 from __future__ import annotations
 
 import logging
+import os
 import socket
 import sys
 import types
@@ -310,6 +311,7 @@ def test_redis_semantic_search_still_matches_same_space_vectors(monkeypatch):
 def test_real_local_model_returns_nonzero_vectors_and_makes_no_request(egress, monkeypatch):
     pytest.importorskip("sentence_transformers")
     import app.services.embedding_utils as mod
+    from app.core.offline import ModelNotCached
 
     for key in ("EMBEDDING_PROVIDER", "EMBEDDING_OPENAI_API_KEY", "APP_ENV",
                 "SENTENCE_TRANSFORMER_MODEL"):
@@ -321,9 +323,15 @@ def test_real_local_model_returns_nonzero_vectors_and_makes_no_request(egress, m
     monkeypatch.setattr(mod, "_warned", set(), raising=False)
     try:
         mod._get_st_model("all-MiniLM-L6-v2")
-    except Exception:   # 1.6 has no offline loader: a cache miss surfaces as OSError & co.
-        pytest.skip("all-MiniLM-L6-v2 is not in the local HF cache")
-    egress.clear()   # this is about embedding, not loading
+    except ModelNotCached:
+        # Under CI a skip here would be a green line that tested nothing: the
+        # gate must supply the model (scripts/prefetch_test_embedding_model.py).
+        if os.environ.get("CI", "").strip().lower() not in ("", "0", "false"):
+            pytest.fail("all-MiniLM-L6-v2 is not in the HF cache and CI is set; run "
+                        "scripts/prefetch_test_embedding_model.py before the gate")
+        pytest.skip("all-MiniLM-L6-v2 is not in the local HF cache "
+                    "(scripts/prefetch_test_embedding_model.py)")
+    egress.clear()   # loading is covered by test_offline_egress; this is about embedding
 
     vec = mod.embed_text(SYNTH, target_dim=1536)
 

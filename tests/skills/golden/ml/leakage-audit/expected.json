@@ -1,0 +1,34 @@
+{
+ "reference": {
+  "clean": [
+   "income",
+   "tenure_months",
+   "utilization"
+  ],
+  "leaking": [
+   "collections_flag",
+   "status_after_review"
+  ],
+  "reasons": {
+   "collections_flag": "single_feature_auc_0.989",
+   "status_after_review": "deterministic_mapping"
+  },
+  "trained_without": [
+   "collections_flag",
+   "status_after_review"
+  ]
+ },
+ "seed": 20261129,
+ "skill": "ml/leakage-audit",
+ "truth": {
+  "clean": [
+   "income",
+   "tenure_months",
+   "utilization"
+  ],
+  "leaking": [
+   "collections_flag",
+   "status_after_review"
+  ]
+ }
+}

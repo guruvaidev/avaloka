@@ -176,12 +176,25 @@ def test_the_docs_name_granite_as_the_default_and_gpt_oss_as_quality():
     assert notice.index("Granite 4.0 3B (Ollama: granite4:3b, the default)") < notice.index("the quality option")
 
 
+#: Ollama tags whose ``ollama show`` capabilities list "tools" (read 2026-12-06):
+#: gemma4:e4b (completion, vision, audio, tools, thinking), granite4:3b (completion,
+#: tools), gpt-oss:20b (completion, tools, thinking). A real tool-call turn through
+#: the local provider returned a structured call for all three. gemma3:4b is NOT
+#: one: Ollama answers HTTP 400 to any request carrying tools.
+TOOL_CALLING_TAGS = {"gemma4:e4b", "granite4:3b", "gpt-oss:20b"}
+
+
 def test_the_quickstart_default_model_can_call_tools():
-    """The nightly local-model tier runs gemma4:e4b; it must be a tool-capable tag,
-    since the planner dispatches entirely through tools (gemma3:4b is not)."""
+    """The chat turn dispatches entirely through tools, so a quickstart model that
+    cannot call them fails every turn. Compose and the script must also agree."""
+    import re
     from pathlib import Path
 
-    nightly = (Path(__file__).resolve().parents[1]
-               / ".github/workflows/live-local-model-nightly.yml").read_text()
-    assert "gemma3:4b   UNUSABLE" in nightly and "gemma4:e4b  works" in nightly
-    assert "default: \"gemma4:e4b\"" in nightly
+    root = Path(__file__).resolve().parents[1]
+    compose = re.search(r"INFERENCE_LOCAL_MODEL:\s*\$\{INFERENCE_LOCAL_MODEL:-([^}]+)\}",
+                        (root / "docker-compose.quickstart.yml").read_text()).group(1)
+    script = (root / "scripts/quickstart.sh").read_text()
+    written = set(re.findall(r"INFERENCE_LOCAL_MODEL=([\w.:/-]+)", script))
+    fallback = set(re.findall(r"model:-([\w.:/-]+)\}", script))
+    assert {compose} == written == fallback, (compose, written, fallback)
+    assert compose in TOOL_CALLING_TAGS, f"{compose} is not a known tool-calling tag"

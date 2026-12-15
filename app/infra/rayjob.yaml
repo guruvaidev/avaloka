@@ -15,32 +15,47 @@ spec:
   # app/infra/ray_job_runner.py creates owned by this RayJob right after it is
   # applied and deletes when the job ends. The pods wait for it on their own.
   #
-  # Installed on top of the Ray image for every job, so every entry is pinned.
-  # The image (rayproject/ray:2.56.0-py311) ships its own fsspec and pyarrow and no
-  # s3fs/gcsfs; these bring the job to the app's own versions (pandas, numpy,
-  # pyarrow, the fsspec family, daft as resolved from requirements.txt). daft is
-  # listed without its [ray] extra so it cannot replace the image's Ray. The
-  # 2.10-era pins requests==2.26.0 and pendulum==2.1.2 are gone: nothing the job
-  # runs imports either, and pendulum 2.1.2 has no wheel for the image's Python
-  # 3.11. tests/test_ray_version_alignment.py holds these pins.
+  # Nothing is installed at job start: the image (deploy/docker/Dockerfile.ray)
+  # carries the avaloka package and what its loaders need
+  # (deploy/docker/requirements-ray-jobs.txt). The image below is replaced at
+  # render time by AVALOKA_RAY_IMAGE (chart: ray.image).
   runtimeEnvYAML: |
-    pip:
-      - pandas==2.3.3
-      - numpy==2.4.6
-      - pyarrow==23.0.1
-      - fsspec==2026.6.0
-      - s3fs==2026.6.0
-      - gcsfs==2026.6.0
-      - adlfs==2026.8.0
-      - daft==0.7.26
     env_vars:
       DATA_SOURCE_URI: "__DATA_SOURCE_URI__"
       OUTPUT_ARTIFACT_URI: "__OUTPUT_ARTIFACT_URI__"
       OUTPUT_METRICS_URI: "__OUTPUT_METRICS_URI__"
       EXPECTED_WORKERS: "2"
 
+  # KubeRay's own submitter pod runs the head's image with the default pull
+  # policy, which for a side-loaded avaloka-ray:latest is Always and never
+  # starts. Spelled out so it follows the same image and policy; labelled so the
+  # chart's Ray NetworkPolicy admits it. KubeRay adds the command and the token.
+  submitterPodTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/part-of: avaloka
+        avaloka.ai/role: rayjob-submitter
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: ray-job-submitter
+          image: avaloka-ray:latest
+          imagePullPolicy: IfNotPresent
+          resources:
+            requests: {cpu: "100m", memory: "256Mi"}
+            limits: {cpu: "1", memory: "1Gi"}
+
   rayClusterSpec:
     rayVersion: "2.56.0"
+    # ray-auth:begin  Ray enforces the token through RAY_AUTH_MODE/RAY_AUTH_TOKEN on
+    # every container; authOptions lets the KubeRay operator (1.6+) read this
+    # job's status with the same token, from the job's own Secret. Needs Ray
+    # >= 2.52 in the image. The runner removes every ray-auth block when the
+    # app runs without RAY_AUTH_MODE=token (chart ray.auth.enabled=false).
+    authOptions:
+      mode: token
+      secretName: __CLOUD_SECRET_NAME__
+    # ray-auth:end
 
     # AUTOSCALING: Ray autoscaler sidecar on head pod
     enableInTreeAutoscaling: true
@@ -57,6 +72,17 @@ spec:
       env:
         - name: AUTOSCALER_UPDATE_INTERVAL_S
           value: "5"                # check cluster state every 5s
+        # ray-auth:begin  Ray token authentication (RAY_AUTH_MODE=token). The token
+        # is this job's copy in its own Secret (key auth_token), put there by
+        # app/infra/ray_job_runner.py from the app's RAY_AUTH_TOKEN.
+        - name: RAY_AUTH_MODE
+          value: token
+        - name: RAY_AUTH_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: __CLOUD_SECRET_NAME__
+              key: auth_token
+        # ray-auth:end
 
     headGroupSpec:
       rayStartParams:
@@ -71,7 +97,7 @@ spec:
         spec:
           containers:
             - name: ray-head
-              image: rayproject/ray:2.56.0-py311
+              image: avaloka-ray:latest
               imagePullPolicy: IfNotPresent
               ports:
                 - containerPort: 6379
@@ -94,35 +120,21 @@ spec:
                     name: __CLOUD_SECRET_NAME__
                     optional: false
               env:
-                # Third-party usage beacons off (app/core/thirdparty_optout.py).
-                - name: DO_NOT_TRACK
-                  value: "true"
-                - name: SCARF_NO_ANALYTICS
-                  value: "true"
-                - name: ORT_DISABLE_TELEMETRY
-                  value: "1"
-                - name: ANONYMIZED_TELEMETRY
-                  value: "False"
-                - name: MLFLOW_DISABLE_TELEMETRY
-                  value: "true"
-                - name: HF_HUB_DISABLE_TELEMETRY
-                  value: "1"
-                - name: DVC_NO_ANALYTICS
-                  value: "1"
-                - name: RAY_USAGE_STATS_ENABLED
-                  value: "0"
-                - name: RAY_USAGE_STATS_REPORT_URL
-                  value: "http://127.0.0.1:9/"
-                - name: STREAMLIT_BROWSER_GATHER_USAGE_STATS
-                  value: "false"
-                - name: LANGGRAPH_CLI_NO_ANALYTICS
-                  value: "1"
-                - name: LANGGRAPH_NO_VERSION_CHECK
-                  value: "true"
                 - name: GOOGLE_APPLICATION_CREDENTIALS
                   value: /var/secrets/cloud/GCP_SERVICE_ACCOUNT_JSON
                 - name: RAY_SCHEDULER_EVENTS
                   value: "0"
+                # ray-auth:begin  Ray token authentication (RAY_AUTH_MODE=token). The token
+                # is this job's copy in its own Secret (key auth_token), put there by
+                # app/infra/ray_job_runner.py from the app's RAY_AUTH_TOKEN.
+                - name: RAY_AUTH_MODE
+                  value: token
+                - name: RAY_AUTH_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: __CLOUD_SECRET_NAME__
+                      key: auth_token
+                # ray-auth:end
                 - name: RAY_ACCEL_ENV_VAR_OVERRIDE_ON_ZERO
                   value: "0"
                 - name: K8S_NODE_NAME
@@ -191,7 +203,7 @@ spec:
                           ray-node-type: worker
             containers:
               - name: ray-worker
-                image: rayproject/ray:2.56.0-py311
+                image: avaloka-ray:latest
                 imagePullPolicy: IfNotPresent
                 resources:
                   limits:
@@ -205,35 +217,21 @@ spec:
                       name: __CLOUD_SECRET_NAME__
                       optional: false
                 env:
-                  # Third-party usage beacons off (app/core/thirdparty_optout.py).
-                  - name: DO_NOT_TRACK
-                    value: "true"
-                  - name: SCARF_NO_ANALYTICS
-                    value: "true"
-                  - name: ORT_DISABLE_TELEMETRY
-                    value: "1"
-                  - name: ANONYMIZED_TELEMETRY
-                    value: "False"
-                  - name: MLFLOW_DISABLE_TELEMETRY
-                    value: "true"
-                  - name: HF_HUB_DISABLE_TELEMETRY
-                    value: "1"
-                  - name: DVC_NO_ANALYTICS
-                    value: "1"
-                  - name: RAY_USAGE_STATS_ENABLED
-                    value: "0"
-                  - name: RAY_USAGE_STATS_REPORT_URL
-                    value: "http://127.0.0.1:9/"
-                  - name: STREAMLIT_BROWSER_GATHER_USAGE_STATS
-                    value: "false"
-                  - name: LANGGRAPH_CLI_NO_ANALYTICS
-                    value: "1"
-                  - name: LANGGRAPH_NO_VERSION_CHECK
-                    value: "true"
                   - name: GOOGLE_APPLICATION_CREDENTIALS
                     value: /var/secrets/cloud/GCP_SERVICE_ACCOUNT_JSON
                   - name: RAY_ACCEL_ENV_VAR_OVERRIDE_ON_ZERO
                     value: "0"
+                  # ray-auth:begin  Ray token authentication (RAY_AUTH_MODE=token). The token
+                  # is this job's copy in its own Secret (key auth_token), put there by
+                  # app/infra/ray_job_runner.py from the app's RAY_AUTH_TOKEN.
+                  - name: RAY_AUTH_MODE
+                    value: token
+                  - name: RAY_AUTH_TOKEN
+                    valueFrom:
+                      secretKeyRef:
+                        name: __CLOUD_SECRET_NAME__
+                        key: auth_token
+                  # ray-auth:end
                   - name: K8S_NODE_NAME
                     valueFrom:
                       fieldRef:

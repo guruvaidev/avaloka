@@ -1,6 +1,6 @@
-# Product Analytics — Design (develop-1.6, 1.7-compatible)
+# Product Analytics — Design (1.6 line, 1.7-compatible)
 
-**Status:** implemented and merged on `develop-1.6`; the export is not called by anything · **Schema:** 1.1
+**Status:** implemented and merged on the 1.6 line; the export is not called by anything · **Schema:** 1.1
 
 ## What it is for
 
@@ -290,7 +290,7 @@ Writing a redaction module or its tests? Read `REDACTION-FIXTURES.md` first.
 
 `export_pending()` forwards one batch past a cursor in the telemetry uploader's wire format
 (gzip NDJSON), with event types prefixed `analytics.`. It is declared in the
-egress inventory as `product_analytics_export`. Nothing on develop-1.6 calls it.
+egress inventory as `product_analytics_export`. Nothing on the 1.6 line calls it.
 
 Before it can be enabled:
 
