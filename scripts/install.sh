@@ -110,6 +110,8 @@ while [[ $# -gt 0 ]]; do
     --cpu)         ACCELERATOR=cpu; shift ;;
     --gpu)         ACCELERATOR=gpu; shift ;;
     --check)       CHECK_ONLY=1; shift ;;
+    --doctor)      DOCTOR_ONLY=1; shift ;;
+    --with-build-tools) WITH_BUILD_TOOLS=1; shift ;;
     # The whole header, up to the first line that is not a comment.
     -h|--help)     awk 'NR>1 && !/^#/{exit} NR>1' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)             die "unknown option: $1 (try --help)" ;;
@@ -357,7 +359,8 @@ fi
 # --------------------------------------------------------------------------- #
 # Generated when unset, empty or a published value, and saved to .env (mode
 # 600) so every service and every later start uses the same ones. Values are
-# never printed. See docs/INSTALL.md, Configuration.
+# never printed. See docs/INSTALL.md, Configuration. (scripts/quickstart.sh
+# does the same for .env.quickstart.)
 if [[ "$CHECK_ONLY" -eq 0 ]]; then
   say ""
   ( cd "$REPO_ROOT" && "$VENV_PY" -m app.core.provisioning --env-file "${AVALOKA_ENV_FILE:-$REPO_ROOT/.env}" ) \

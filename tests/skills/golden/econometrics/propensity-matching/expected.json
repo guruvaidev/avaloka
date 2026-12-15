@@ -1,0 +1,40 @@
+{
+ "reference": {
+  "balanced_after_matching": true,
+  "ci": [
+   4.284491,
+   5.468824
+  ],
+  "effect": 4.876657,
+  "matched_pairs": 721,
+  "naive_biased": true,
+  "naive_difference": 11.550389,
+  "overlap": [
+   -4.087118,
+   2.635266
+  ],
+  "smd_after": {
+   "age": -0.000548,
+   "income_k": 0.006025,
+   "prior_purchases": -0.004967
+  },
+  "smd_before": {
+   "age": 0.347028,
+   "income_k": 0.516957,
+   "prior_purchases": 0.541058
+  },
+  "unmatched_treated": 91,
+  "wording": "estimated effect under selection-on-observables"
+ },
+ "seed": 20261129,
+ "skill": "econometrics/propensity-matching",
+ "tolerance_reason": "iterative fit (logistic regression, lbfgs): the BLAS behind numpy (Accelerate on macOS, scipy-openblas on Linux) moves the propensity logits in the 5th significant figure, and at the caliper boundary one treated unit pairs with a different near-identical control, so the paired-difference CI moves by ~5e-5 (CI 4.28427/5.469044 vs 4.284491/5.468824); the effect, pair count and balance do not move.",
+ "tolerances": {
+  "ci": 6e-05
+ },
+ "truth": {
+  "balanced_after_matching": true,
+  "effect": 5.0,
+  "naive_biased": true
+ }
+}

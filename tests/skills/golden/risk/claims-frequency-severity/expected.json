@@ -1,0 +1,59 @@
+{
+ "reference": {
+  "cap": 10263.2405,
+  "capped_claims": 6,
+  "dispersion": 1.026392,
+  "excluded_no_exposure": 0,
+  "family": "poisson",
+  "frequency_rr": {
+   "property_type_flat": {
+    "interval": [
+     1.294432,
+     1.577814
+    ],
+    "rr": 1.429116
+   },
+   "region_East": {
+    "interval": [
+     0.878907,
+     1.190692
+    ],
+    "rr": 1.022989
+   },
+   "region_North": {
+    "interval": [
+     1.409072,
+     1.856553
+    ],
+    "rr": 1.61741
+   },
+   "region_West": {
+    "interval": [
+     0.966872,
+     1.300177
+    ],
+    "rr": 1.121207
+   }
+  },
+  "regions_with_rise": [
+   "North",
+   "West"
+  ],
+  "severity_interval": [
+   1.089888,
+   1.284277
+  ],
+  "severity_ratio_water": 1.183097
+ },
+ "seed": 20261129,
+ "skill": "risk/claims-frequency-severity",
+ "truth": {
+  "frequency_rr_flat": 1.5,
+  "frequency_rr_north": 1.5,
+  "regions_with_rise": [
+   "North",
+   "West"
+  ],
+  "severity_ratio_water": 1.2
+ }
+}

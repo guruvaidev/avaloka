@@ -152,6 +152,17 @@ def _resolve_upstream(user_id: str) -> dict:
     return {"state": "running", "upstream": DEFAULT_UPSTREAM}
 
 
+def dashboard_available(user_id: str) -> bool:
+    """Whether there is any dashboard /ray/ could show: one that is configured,
+    the chart's own inside Kubernetes, or the user's cluster. The compose
+    quickstart has none, and the UI hides its button."""
+    if any(os.getenv(name) for name in
+           ("RAY_DASHBOARD_URL", "RAY_DASHBOARD_UPSTREAM", "KUBERNETES_SERVICE_HOST")):
+        return True
+    hook = getattr(svc, "user_ray_cluster", None)
+    return callable(hook) and hook(user_id) is not None
+
+
 def _cookie_secure() -> bool:
     return os.getenv("COOKIE_SECURE", "").lower() in ("1", "true", "yes")
 
@@ -248,8 +259,9 @@ def build_router(
     # ------------------------------------- older panel endpoints (kept) --
     @router.get("/status")
     async def ray_status(request: Request):
-        await _caller(request)
-        return await _run(svc.cluster_status)
+        user_id = await _caller(request)
+        out = await _run(svc.cluster_status)
+        return {**out, "dashboard": await asyncio.to_thread(dashboard_available, user_id)}
 
     @router.get("/jobs")
     async def ray_jobs(

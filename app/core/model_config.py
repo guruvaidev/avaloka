@@ -154,6 +154,13 @@ DEFAULT_MODELS: Dict[str, str] = {
     # the agent already sends, which is the point of a conversational surface
     # that has to deliberate rather than pattern-match.
     "conversational":   "openai/gpt-oss-120b",
+
+    # Instant Analysis: breaks a tie between at most three analysis recipes by
+    # returning one id and some column names from a closed list; code runs the
+    # analysis and writes every number. Schema-constrained extraction, the same
+    # job as the summarizer, so the same 20b. Asked only when the provider runs
+    # on the deployment's own hardware (app/api/instant.py).
+    "instant":          "openai/gpt-oss-20b",
 }
 
 #: Legacy env vars that must keep working.

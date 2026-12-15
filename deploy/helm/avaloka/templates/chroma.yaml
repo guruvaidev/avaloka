@@ -39,7 +39,7 @@ spec:
           image: {{ .Values.chroma.image | quote }}
           imagePullPolicy: {{ .Values.chroma.pullPolicy }}
           env:
-            # chroma's product telemetry, off.
+            # chroma's product telemetry, off (app/core/thirdparty_optout.py).
             - name: ANONYMIZED_TELEMETRY
               value: {{ dig "ANONYMIZED_TELEMETRY" "False" (.Values.thirdPartyTelemetryEnv | default dict) | toString | quote }}
           ports:

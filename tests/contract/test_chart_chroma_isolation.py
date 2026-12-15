@@ -34,8 +34,8 @@ EVERYTHING_ON = tuple(
     arg
     for key in (
         "celery.enabled", "mcp.enabled", "executeService.enabled",
-        "modelServer.enabled", "mlflow.enabled",
-        "webui.enabled", "ui.enabled", "supabase.enabled",
+        "modelServer.enabled", "mlflow.enabled", "milvus.enabled",
+        "webui.enabled", "ui.enabled", "supabase.enabled", "langgraph.enabled",
         "ops.backfillCeleryResults.enabled",
     )
     for arg in ("--set", f"{key}=true")

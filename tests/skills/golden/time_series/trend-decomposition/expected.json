@@ -1,0 +1,20 @@
+{
+ "reference": {
+  "cycles": 3,
+  "seasonal_period": 12,
+  "seasonal_strength": 0.972066,
+  "slope_per_month": 1.519823
+ },
+ "seed": 20261129,
+ "skill": "time_series/trend-decomposition",
+ "tolerance_reason": "iterative fit (Holt-Winters / STL): the BLAS behind numpy (Accelerate on macOS, scipy-openblas on Linux) moves the optimum in the 5th significant figure; check() and the planted truth are identical on both",
+ "tolerances": {
+  "seasonal_strength": 0.0001,
+  "slope_per_month": 0.0001
+ },
+ "truth": {
+  "seasonal_period": 12,
+  "seasonal_strength_above": 0.6,
+  "slope_per_month": 1.5
+ }
+}

@@ -1,47 +1,57 @@
 ## Quickstart
 
-**Two commands. No API key, no cloud account.** You need Python 3.11 or 3.12 on
-Linux or macOS (an Intel Mac needs [one conda step first](docs/INSTALL.md#intel-macs)).
+### Command line: no API key, no cloud account
+
+You need Git, Python 3.11 or 3.12, and a [supported platform](#platform-support).
 
 ```bash
 git clone https://github.com/guruvaidev/avaloka.git && cd avaloka
-./scripts/install.sh && source .venv/bin/activate     # ~5–10 minutes; prints "Everything checks out"
+./scripts/install.sh && source .venv/bin/activate     # ends with "Install complete."
 ```
-
-Then ask about one of the sample datasets that ship with the repo:
 
 ```bash
 avaloka analyze app/sample_data/healthcare_dataset.csv \
         --goal "average billing amount by medical condition"
 ```
 
-The answer prints in the terminal, and a folder under `avaloka-analysis/` keeps
-everything behind it:
+The first install takes a few minutes. The answer prints in the terminal, and a
+folder under `avaloka-analysis/` keeps the report, the code that reproduces the
+run (`analysis.py`, `analysis.ipynb`) and where each number came from.
 
-| File | What it is |
-| --- | --- |
-| `executive_report.html` | the decision summary: open it in a browser |
-| `README.md` | findings, assumptions and limitations |
-| `analysis.py` · `analysis.ipynb` | code that reproduces the run exactly |
-| `goal_analysis.json` | the full answer as data |
-| `lineage.json` · `data_quality.json` | where every number came from |
+Also try `avaloka train`, `avaloka chat` and `avaloka coordinate` (the swarm),
+on your own CSV, Parquet, Excel, JSON, XML, ORC or Avro files. They compute on
+your machine without a model. See the [CLI guide](docs/cli-user-guide.html).
 
-More to try:
+### Web app: one machine, with Docker
+
+You need Docker with Compose v2, about 12 GB of free disk, and
+[Ollama](https://ollama.com) on the same machine. `scripts/quickstart.sh` pulls
+no model: it checks that Ollama answers, and asks for `granite4:3b` (2.1 GB,
+about 5 GB of memory at the 32k context it is served with; Apache-2.0,
+tool-capable), the product's default local model, chosen for a light
+quickstart. Heavier work needs a larger local model (`gpt-oss:20b`, 13 GB) or a
+hosted one. Set `INFERENCE_LOCAL_MODEL` in `.env.quickstart` to change it.
+
+> **Try your demo questions first.** `granite4:3b` can send an analysis question
+> to the training route. Avaloka overrides this for common English requests that
+> name a column, but other phrasings can still be misrouted. Before that override
+> existed, about 30% of short statistics questions such as `what is the mean of
+> age` went to training. The questions these docs suggest have not been run on
+> `granite4:3b` since.
 
 ```bash
-avaloka train app/sample_data/yellow_tripdata_2015-01_dataset_50k.csv --target payment_type   # ~2 min
-avaloka chat  app/sample_data/healthcare_dataset.csv     # ask follow-up questions
-avaloka coordinate app/sample_data/healthcare_dataset.csv --workers 2 \
-        --goal "average billing amount by medical condition"   # two copies of Avaloka, one answer
+ollama pull granite4:3b           # the quickstart's model (2.1 GB)
+scripts/quickstart.sh up          # builds, starts, and prints the address
+scripts/quickstart.sh password    # sign in as local@avaloka.local
+scripts/quickstart.sh down        # stop; your data is kept
 ```
 
-Your own files work the same way: CSV, TSV, Parquet, Excel, JSON, XML, ORC and
-Avro. All of this runs on your machine with no model and no key; add a model
-only when you want conversation and richer wording
-([Bring your own model](#bring-your-own-model)).
+This is a single-user setup for one machine. For a hosted model or no internet
+egress, see the [Install Guide](docs/INSTALL.md#quickstart-the-web-app-on-one-machine).
 
-Want the web app, the API, Ray or Kubernetes? See the [Install Guide](docs/INSTALL.md).
-If something does not work, run `python scripts/doctor.py` first. The full CLI
-reference is [README_CLI.md](README_CLI.md).
+### Kubernetes
 
----
+A Helm chart (`deploy/helm/avaloka`) deploys the platform. Read the
+[security notice](#security-notice), then follow the
+[Install Guide](docs/INSTALL.md) and [Deployment](docs/deployment.md). If
+something does not work, run `python scripts/doctor.py` first.

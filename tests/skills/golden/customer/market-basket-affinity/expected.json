@@ -1,0 +1,257 @@
+{
+ "reference": {
+  "baskets": 2000,
+  "rules": [
+   {
+    "confidence_x_to_y": 0.7656,
+    "confidence_y_to_x": 0.735,
+    "item_x": "razor",
+    "item_y": "shaving_foam",
+    "lift": 7.6562,
+    "support": 0.0735
+   },
+   {
+    "confidence_x_to_y": 0.7156,
+    "confidence_y_to_x": 0.7393,
+    "item_x": "chips",
+    "item_y": "salsa",
+    "lift": 6.7829,
+    "support": 0.078
+   },
+   {
+    "confidence_x_to_y": 0.7749,
+    "confidence_y_to_x": 0.7682,
+    "item_x": "pasta",
+    "item_y": "pasta_sauce",
+    "lift": 6.6514,
+    "support": 0.0895
+   },
+   {
+    "confidence_x_to_y": 0.1947,
+    "confidence_y_to_x": 0.1841,
+    "item_x": "coffee",
+    "item_y": "tomatoes",
+    "lift": 1.6292,
+    "support": 0.022
+   },
+   {
+    "confidence_x_to_y": 0.1372,
+    "confidence_y_to_x": 0.1979,
+    "item_x": "bread",
+    "item_y": "razor",
+    "lift": 1.429,
+    "support": 0.019
+   },
+   {
+    "confidence_x_to_y": 0.1697,
+    "confidence_y_to_x": 0.1548,
+    "item_x": "chips",
+    "item_y": "tomatoes",
+    "lift": 1.4203,
+    "support": 0.0185
+   },
+   {
+    "confidence_x_to_y": 0.16,
+    "confidence_y_to_x": 0.1391,
+    "item_x": "shaving_foam",
+    "item_y": "yogurt",
+    "lift": 1.3913,
+    "support": 0.016
+   },
+   {
+    "confidence_x_to_y": 0.16,
+    "confidence_y_to_x": 0.1339,
+    "item_x": "shaving_foam",
+    "item_y": "tomatoes",
+    "lift": 1.3389,
+    "support": 0.016
+   },
+   {
+    "confidence_x_to_y": 0.1445,
+    "confidence_y_to_x": 0.1697,
+    "item_x": "cereal",
+    "item_y": "soap",
+    "lift": 1.326,
+    "support": 0.0185
+   },
+   {
+    "confidence_x_to_y": 0.1515,
+    "confidence_y_to_x": 0.1522,
+    "item_x": "pasta",
+    "item_y": "yogurt",
+    "lift": 1.3175,
+    "support": 0.0175
+   },
+   {
+    "confidence_x_to_y": 0.1622,
+    "confidence_y_to_x": 0.1452,
+    "item_x": "eggs",
+    "item_y": "shampoo",
+    "lift": 1.3078,
+    "support": 0.018
+   },
+   {
+    "confidence_x_to_y": 0.1602,
+    "confidence_y_to_x": 0.1492,
+    "item_x": "butter",
+    "item_y": "shampoo",
+    "lift": 1.2917,
+    "support": 0.0185
+   },
+   {
+    "confidence_x_to_y": 0.1411,
+    "confidence_y_to_x": 0.1532,
+    "item_x": "apples",
+    "item_y": "juice",
+    "lift": 1.271,
+    "support": 0.017
+   },
+   {
+    "confidence_x_to_y": 0.1459,
+    "confidence_y_to_x": 0.1478,
+    "item_x": "pasta_sauce",
+    "item_y": "yogurt",
+    "lift": 1.2689,
+    "support": 0.017
+   },
+   {
+    "confidence_x_to_y": 0.1458,
+    "confidence_y_to_x": 0.1217,
+    "item_x": "razor",
+    "item_y": "yogurt",
+    "lift": 1.2681,
+    "support": 0.014
+   },
+   {
+    "confidence_x_to_y": 0.1264,
+    "confidence_y_to_x": 0.175,
+    "item_x": "bread",
+    "item_y": "shaving_foam",
+    "lift": 1.2635,
+    "support": 0.0175
+   },
+   {
+    "confidence_x_to_y": 0.1494,
+    "confidence_y_to_x": 0.1506,
+    "item_x": "apples",
+    "item_y": "tomatoes",
+    "lift": 1.25,
+    "support": 0.018
+   },
+   {
+    "confidence_x_to_y": 0.136,
+    "confidence_y_to_x": 0.1422,
+    "item_x": "cheese",
+    "item_y": "chips",
+    "lift": 1.2474,
+    "support": 0.0155
+   },
+   {
+    "confidence_x_to_y": 0.1469,
+    "confidence_y_to_x": 0.1297,
+    "item_x": "salsa",
+    "item_y": "tomatoes",
+    "lift": 1.2295,
+    "support": 0.0155
+   },
+   {
+    "confidence_x_to_y": 0.1602,
+    "confidence_y_to_x": 0.1418,
+    "item_x": "pasta",
+    "item_y": "tea",
+    "lift": 1.2274,
+    "support": 0.0185
+   },
+   {
+    "confidence_x_to_y": 0.1396,
+    "confidence_y_to_x": 0.136,
+    "item_x": "eggs",
+    "item_y": "milk",
+    "lift": 1.2249,
+    "support": 0.0155
+   },
+   {
+    "confidence_x_to_y": 0.1376,
+    "confidence_y_to_x": 0.1327,
+    "item_x": "chips",
+    "item_y": "coffee",
+    "lift": 1.2178,
+    "support": 0.015
+   },
+   {
+    "confidence_x_to_y": 0.1588,
+    "confidence_y_to_x": 0.1418,
+    "item_x": "pasta_sauce",
+    "item_y": "tea",
+    "lift": 1.2168,
+    "support": 0.0185
+   },
+   {
+    "confidence_x_to_y": 0.1404,
+    "confidence_y_to_x": 0.1385,
+    "item_x": "milk",
+    "item_y": "pasta",
+    "lift": 1.2152,
+    "support": 0.016
+   },
+   {
+    "confidence_x_to_y": 0.1579,
+    "confidence_y_to_x": 0.1379,
+    "item_x": "milk",
+    "item_y": "tea",
+    "lift": 1.2099,
+    "support": 0.018
+   },
+   {
+    "confidence_x_to_y": 0.1342,
+    "confidence_y_to_x": 0.1396,
+    "item_x": "butter",
+    "item_y": "juice",
+    "lift": 1.209,
+    "support": 0.0155
+   },
+   {
+    "confidence_x_to_y": 0.1159,
+    "confidence_y_to_x": 0.1406,
+    "item_x": "chicken",
+    "item_y": "razor",
+    "lift": 1.2071,
+    "support": 0.0135
+   }
+  ],
+  "top_pairs": [
+   [
+    "razor",
+    "shaving_foam"
+   ],
+   [
+    "chips",
+    "salsa"
+   ],
+   [
+    "pasta",
+    "pasta_sauce"
+   ]
+  ]
+ },
+ "seed": 20261129,
+ "skill": "customer/market-basket-affinity",
+ "truth": {
+  "decoy_item": "bananas",
+  "min_lift": 3.0,
+  "planted_pairs": [
+   [
+    "pasta",
+    "pasta_sauce"
+   ],
+   [
+    "chips",
+    "salsa"
+   ],
+   [
+    "razor",
+    "shaving_foam"
+   ]
+  ]
+ }
+}

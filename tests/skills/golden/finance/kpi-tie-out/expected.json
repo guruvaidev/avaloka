@@ -1,0 +1,32 @@
+{
+ "reference": {
+  "figures": {
+   "board_pack": {
+    "amount": 401654.69,
+    "rows": 1
+   },
+   "finance_extract": {
+    "amount": 410198.35,
+    "rows": 3
+   },
+   "orders_export": {
+    "amount": 410198.35,
+    "rows": 2688
+   }
+  },
+  "passed": true,
+  "refund_share": 0.030736,
+  "residual_pct": {
+   "board_pack": 0.0,
+   "finance_extract": 0.0
+  },
+  "timing_item": 8543.66
+ },
+ "seed": 20261129,
+ "skill": "finance/kpi-tie-out",
+ "truth": {
+  "refund_share": 0.03,
+  "residual_tolerance_pct": 0.1,
+  "timing_cutoff_days": 2
+ }
+}

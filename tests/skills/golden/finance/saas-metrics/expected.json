@@ -1,0 +1,18 @@
+{
+ "reference": {
+  "bridge_max_residual": 0.0,
+  "cac_latest": 500.0,
+  "mrr_latest": 59250.0,
+  "spike_months": [
+   18
+  ],
+  "trials_excluded": 72
+ },
+ "seed": 20261129,
+ "skill": "finance/saas-metrics",
+ "truth": {
+  "bridge_max_residual": 0.0,
+  "cac": 500.0,
+  "churn_spike_month": 18
+ }
+}

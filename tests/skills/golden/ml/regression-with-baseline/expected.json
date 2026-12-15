@@ -1,0 +1,18 @@
+{
+ "reference": {
+  "baseline_mae": 2.36407,
+  "model_mae": 0.461511,
+  "model_r2": 0.954174,
+  "model_rmse": 0.603163,
+  "n_holdout": 625,
+  "resid_vs_fitted_corr": 0.024581,
+  "seed": 20261129
+ },
+ "seed": 20261129,
+ "skill": "ml/regression-with-baseline",
+ "truth": {
+  "max_mae_ratio": 0.6,
+  "r2_max": 1.0,
+  "r2_min": 0.7
+ }
+}

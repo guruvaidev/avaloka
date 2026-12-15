@@ -60,6 +60,8 @@ def test_install_kuberay_operator_uses_helm(mock_run):
     cmds = [c.args[0] for c in mock_run.call_args_list]
     assert ["helm", "repo", "add", "kuberay", ray_manager.KUBERAY_HELM_REPO] in cmds
     assert any(c[:3] == ["helm", "upgrade", "--install"] and "kuberay-operator" in c for c in cmds)
+    upgrade = next(c for c in cmds if c[:3] == ["helm", "upgrade", "--install"] and "kuberay-operator" in c)
+    assert "--skip-crds" in upgrade, "the CRDs are applied server-side first; Helm must not re-apply them"
 
 
 @patch("app.infra.ray_manager.run_command")

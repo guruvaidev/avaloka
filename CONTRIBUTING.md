@@ -155,6 +155,17 @@ Avaloka uses `pytest`. The suite mixes fast unit tests with cluster- and
 cloud-dependent integration tests, gated by markers so the default run stays
 hermetic.
 
+The installer leaves out what only the tests need. Install the test extras
+first, in the environment the tests run in: DuckDB, scipy and statsmodels
+(`recipes`) run the analysis recipes and the skills under `tests/skills`, and
+the notebook executor (`recipes-test`) and moto's S3 server (`dev`) cover the
+rest. CI installs exactly this. Without it those tests fail on a missing module
+rather than pass.
+
+```bash
+python -m pip install -e '.[dev,recipes,recipes-test]'
+```
+
 ```bash
 # Fast, hermetic default (no cluster, no cloud, no real LLM)
 pytest -m "not cluster and not cloud and not integration"
@@ -267,7 +278,7 @@ Forgot on the last commit: `git commit --amend -s`. On several:
 ## Project Structure
 
 ```text
-avaloka-dev/
+avaloka/
 ├── app/
 │   ├── agents/                    # Core agent implementations
 │   │   ├── planner.py             # User-facing planning agent (with persistence tools)

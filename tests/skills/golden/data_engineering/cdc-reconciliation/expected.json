@@ -1,0 +1,68 @@
+{
+ "reference": {
+  "changed": 11,
+  "changed_rows": [
+   {
+    "first_diff": "amount",
+    "order_id": 10205
+   },
+   {
+    "first_diff": "status",
+    "order_id": 10207
+   },
+   {
+    "first_diff": "status",
+    "order_id": 10557
+   },
+   {
+    "first_diff": "status",
+    "order_id": 10685
+   },
+   {
+    "first_diff": "amount",
+    "order_id": 10702
+   },
+   {
+    "first_diff": "status",
+    "order_id": 10740
+   },
+   {
+    "first_diff": "status",
+    "order_id": 10915
+   },
+   {
+    "first_diff": "amount",
+    "order_id": 10920
+   },
+   {
+    "first_diff": "amount",
+    "order_id": 10927
+   },
+   {
+    "first_diff": "amount",
+    "order_id": 11063
+   },
+   {
+    "first_diff": "amount",
+    "order_id": 11118
+   }
+  ],
+  "extra_in_target": 3,
+  "missing_in_target": 7,
+  "partitions_off": [
+   "east"
+  ],
+  "raw_count_difference": -4,
+  "within_tolerance": 5
+ },
+ "seed": 20261129,
+ "skill": "data_engineering/cdc-reconciliation",
+ "truth": {
+  "changed": 11,
+  "extra_in_target": 3,
+  "missing_in_target": 7,
+  "partitions_off": [
+   "east"
+  ]
+ }
+}

@@ -1,7 +1,3 @@
-// Tab strip of the Data View card, moved verbatim out of routes/analysis.tsx
-// (which renders it) so ui/tests/release_1_6/bg43-data-view-tabs.test.tsx can
-// check the tab names. BG43: the structural view is "Column Summary", distinct
-// from the data table, never an ambiguous "Data Preview".
 import { cx } from "@/lib/utils/cx";
 
 export type DataViewKey = "sample" | "results" | "chart" | "preview";
@@ -20,7 +16,7 @@ export function DataViewTabs({
     <div
       role="tablist"
       aria-label="Dataset views"
-      className="inline-flex items-center rounded-lg bg-[var(--workspace-tablist-bg)] p-0.5"
+      className="inline-flex min-w-0 max-w-full flex-wrap items-center rounded-lg bg-[var(--workspace-tablist-bg)] p-0.5"
     >
       {(
         [

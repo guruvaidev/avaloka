@@ -1,0 +1,7 @@
+# Terraform working state. The lock files ARE committed: they pin provider builds.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+tfplan

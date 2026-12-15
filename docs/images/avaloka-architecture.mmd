@@ -1,0 +1,84 @@
+%% Avaloka architecture figure for the root README (Avaloka 2.0).
+%% -
+%% This is the paper's figure (docs/research/fig/avaloka-architecture.mmd) plus two bands the
+%% paper does not need: "Your data" (the dataset catalog) and "Around the pipeline" (Instant
+%% Analysis, the swarm, the agent trace, the skills library). The paper's figure is unchanged.
+%% -
+%% REGENERATE (run from docs/images; --platform linux/arm64 matters on Apple silicon):
+%% -
+%%   docker run --rm --platform linux/arm64 -v "$PWD:/data" minlag/mermaid-cli:latest \
+%%     -i /data/avaloka-architecture.mmd -o /data/avaloka-architecture.png \
+%%     -c /data/avaloka-architecture.config.json -b white -s 3
+%% -
+%% LAYOUT BUDGET -- no band may have more than four columns (see the paper's figure for why).
+%% -
+%% PROVENANCE
+%%   dataset catalog ........... app/catalog (store, hooks, chat), avaloka/catalog (store, CLI),
+%%                               /catalog/datasets; planner tools find_datasets and use_dataset
+%%   sources ................... uploads; avaloka/connectors (files, Postgres, object stores)
+%%   Instant Analysis .......... POST /api/instant; avaloka/recipes (ten recipes);
+%%                               avaloka/outcomes (the report)
+%%   swarm ..................... avaloka/coordinator.py, avaloka/swarm.py (`avaloka coordinate`)
+%%   agent trace ............... GET /threads/{id}/trace; avaloka/swarm_trace.py
+%%   skills library ............ avaloka/skills (112 skills; the planner does not select them yet)
+%%   everything else ........... as in docs/research/fig/avaloka-architecture.mmd
+
+flowchart TB
+
+  subgraph D["Your data — registered once, found again by name"]
+    direction LR
+    SRC["Sources<br/>uploads · files<br/>Postgres<br/>object stores"] --> CAT["Dataset catalog<br/>my.name@version<br/>schema history<br/>lineage"]
+  end
+
+  subgraph G["Grounding — the plan is built from the data, not from the chat log"]
+    direction LR
+    Q["Analyst question<br/>chat · REST<br/>CLI · MCP"] --> MEM["Drivers route,<br/>conversational<br/>agent, memory<br/>(L4 off by default)"]
+    MEM --> PROF["Sampling +<br/>profiling<br/>schema · stats"]
+    PROF --> PG["Planner +<br/>Summarizer →<br/>planner graph"]
+  end
+
+  subgraph L["Code loop — execution sits <i>between</i> the validators"]
+    direction LR
+    CODER["Coder<br/>blueprint +<br/>contract"] --> V12["1 syntax<br/>2 static AST<br/>22 checks"]
+    V12 --> EXS["execute on a<br/>100-row sample<br/>in the executor<br/>service"]
+    EXS --> V34["3 contract check<br/>blocks<br/>4 LLM review<br/>advisory"]
+    V34 -. refine .-> CODER
+  end
+
+  subgraph X["Evidence gates — the answer is checked, not only the code"]
+    direction LR
+    EX["Execute<br/>quick_sample → local<br/>portfolio_samples → Daft/Ray<br/>entire_dataset → Ray on k8s"] --> INT["Integrity<br/>leakage check<br/>before training"]
+    INT --> CV["Claim verifier<br/>narrative vs<br/>evidence<br/>no LLM"]
+    CV --> ANS["Answer +<br/>artifacts +<br/>verification<br/>report"]
+  end
+
+  subgraph M["Model routing — one chokepoint, shared by every agent above"]
+    direction LR
+    MOD1["model_config<br/>→ which model<br/>build_chat_model<br/>→ which provider"]
+    MOD1 ~~~ MOD2["groq · local vLLM<br/>openai · openrouter<br/>bedrock · vertex<br/>azure"]
+  end
+
+  subgraph N["Around the pipeline — fast answers, many copies, full visibility"]
+    direction LR
+    IA["Instant Analysis<br/>10 tested recipes<br/>figures by code<br/>report + notebook"] ~~~ SW["Swarm<br/>copies share a<br/>dataset, one<br/>merged answer"]
+    SW ~~~ TR["Agent trace<br/>every step each<br/>agent took"]
+    TR ~~~ SK["Skills library<br/>112 methods<br/>(planner does not<br/>select them yet)"]
+  end
+
+  D --> G
+  G --> L
+  L --> X
+  X -.- M
+  M ~~~ N
+
+  classDef band fill:#ffffff,stroke:#333333,stroke-width:1px,color:#111111
+  classDef key  fill:#fdf3e3,stroke:#111111,stroke-width:2px,color:#111111
+  class SRC,CAT,IA,SW,TR,SK,Q,MEM,PROF,PG,CODER,V12,EX,INT,CV,ANS,MOD1,MOD2 band
+  class EXS,V34 key
+
+  style G fill:#eef4fb,stroke:#4a6fa5,stroke-width:1px
+  style L fill:#fdf2e9,stroke:#b5703a,stroke-width:1px
+  style D fill:#fff8e1,stroke:#b8962e,stroke-width:1px
+  style N fill:#eef7f7,stroke:#3c8c8c,stroke-width:1px
+  style X fill:#edf6f0,stroke:#4a8560,stroke-width:1px
+  style M fill:#f3f0f8,stroke:#6f5a94,stroke-width:1px

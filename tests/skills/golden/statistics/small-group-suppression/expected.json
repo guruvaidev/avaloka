@@ -1,0 +1,70 @@
+{
+ "reference": {
+  "columns_published": [
+   "team",
+   "tenure_band",
+   "headcount"
+  ],
+  "complementary_suppressed": 2,
+  "every_marginal_has_two_or_none": true,
+  "k": 5,
+  "min_published_cell": 8,
+  "primary_suppressed": 4,
+  "rounded_totals": {
+   "cols": {
+    "1-3y": 125,
+    "3-5y": 95,
+    "5y+": 60,
+    "<1y": 155
+   },
+   "rows": {
+    "engineering": 160,
+    "finance": 35,
+    "legal": 20,
+    "marketing": 40,
+    "sales": 105,
+    "support": 75
+   }
+  },
+  "suppression_log": [
+   {
+    "reason": "complementary",
+    "team": "finance",
+    "tenure_band": "<1y"
+   },
+   {
+    "reason": "primary",
+    "team": "finance",
+    "tenure_band": "5y+"
+   },
+   {
+    "reason": "complementary",
+    "team": "marketing",
+    "tenure_band": "1-3y"
+   },
+   {
+    "reason": "primary",
+    "team": "marketing",
+    "tenure_band": "5y+"
+   },
+   {
+    "reason": "primary",
+    "team": "legal",
+    "tenure_band": "<1y"
+   },
+   {
+    "reason": "primary",
+    "team": "legal",
+    "tenure_band": "1-3y"
+   }
+  ]
+ },
+ "seed": 20261129,
+ "skill": "statistics/small-group-suppression",
+ "truth": {
+  "complementary_suppressed": 2,
+  "k": 5,
+  "min_published_cell": 5,
+  "primary_suppressed": 4
+ }
+}

@@ -18,7 +18,7 @@ function formatDuration(ms: number) { return ms < 1000 ? `${Math.round(ms)} ms` 
 export function InferenceResults({ run, selected, onSelect }: { run: InferenceRun | null; selected: number; onSelect: (row: number) => void }) {
   if (!run || run.predictions.length === 0) {
     return (
-      <section className="inf-card" aria-live="polite" aria-label="Results">
+      <section className="inf-card  border border-xl" aria-live="polite" aria-label="Results">
         <h2 className="font-semibold">Results</h2>
         <p className="py-6 text-sm text-muted-foreground">Run inference to see predictions here.</p>
       </section>

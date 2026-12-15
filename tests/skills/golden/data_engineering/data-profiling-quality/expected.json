@@ -1,0 +1,35 @@
+{
+ "reference": {
+  "constant_columns": [
+   "country"
+  ],
+  "duplicate_ids": 3,
+  "issues": [
+   "constant_column"
+  ],
+  "mixed_format_columns": [
+   "order_date"
+  ],
+  "null_columns": {
+   "ship_date": 0.07
+  },
+  "roles": {
+   "amount": "numeric",
+   "country": "constant",
+   "order_date": "datetime",
+   "order_id": "id",
+   "region": "categorical",
+   "ship_date": "datetime"
+  },
+  "score": 98
+ },
+ "seed": 20261129,
+ "skill": "data_engineering/data-profiling-quality",
+ "truth": {
+  "constant_column": "country",
+  "duplicate_ids": 3,
+  "mixed_format_column": "order_date",
+  "null_column": "ship_date",
+  "null_share": 0.07
+ }
+}

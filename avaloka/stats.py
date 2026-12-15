@@ -65,9 +65,22 @@ def infer_role(series: pd.Series, n_rows: int) -> str:
 #: an order number both parse as timestamps, and an identifier column becomes
 #: the thing the train/test split is ordered by -- a worse error than missing a
 #: date column, because the metrics still look fine.
+#: Forms a real export writes: ISO, day-first or month-first with a four-digit
+#: year, a month name ("Jan 30, 2023", "30 January 2023") and the compact
+#: %Y%m%d. Two-digit years are left out on purpose: "1.2.10" is a version.
 _DATE_HINT_RE = re.compile(
-    r"^\s*(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})(?:[T\s]|$)"
+    r"^\s*(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}"
+    r"|\d{1,2}[-/.]\d{1,2}[-/.]\d{4}"
+    r"|[A-Za-z]{3,9}\.? \d{1,2},? \d{4}"
+    r"|\d{1,2} [A-Za-z]{3,9}\.?,? \d{4}"
+    r"|(?:19|20)\d{6})(?:[T\s]|$)"
 )
+
+#: How much of a column must carry one of the forms above before parsing is
+#: even attempted. Lower than the parse threshold: a column that mixes five
+#: date formats carries the hinted ones in most but not all cells, and the
+#: parse gate below is what actually decides.
+DATE_HINT_SHARE = 0.75
 
 
 def _looks_like_dates(non_null: pd.Series, threshold: float = 0.95) -> bool:
@@ -75,7 +88,8 @@ def _looks_like_dates(non_null: pd.Series, threshold: float = 0.95) -> bool:
 
     Deliberately strict. Mistaking an identifier for a date would order the
     split by it, which is a worse error than missing a date column: the metrics
-    would still look fine.
+    would still look fine. The hint share guards against identifiers; the
+    parse share, ``threshold``, decides.
     """
     if not len(non_null):
         return False
@@ -84,7 +98,7 @@ def _looks_like_dates(non_null: pd.Series, threshold: float = 0.95) -> bool:
     except Exception:
         return False
     sample = text.head(200)
-    if (sample.str.match(_DATE_HINT_RE).mean() or 0) < threshold:
+    if (sample.str.match(_DATE_HINT_RE).mean() or 0) < DATE_HINT_SHARE:
         return False
     try:
         with warnings.catch_warnings():
@@ -154,10 +168,17 @@ def _jsonable(v: Any) -> Any:
     return str(v) if not isinstance(v, (int, float, bool, str)) else v
 
 
-def quality_report(frame: pd.DataFrame, columns: list[dict[str, Any]]) -> dict[str, Any]:
-    """Score data quality 0–100 and enumerate concrete, actionable issues."""
+def quality_report(
+    frame: pd.DataFrame, columns: list[dict[str, Any]],
+    extra_issues: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Score data quality 0–100 and enumerate concrete, actionable issues.
+
+    ``extra_issues`` are issues the loader found while reading (stray words
+    read as missing, sheets not analysed); they are scored like the rest.
+    """
     n_rows = len(frame)
-    issues: list[dict[str, Any]] = []
+    issues: list[dict[str, Any]] = list(extra_issues or [])
 
     duplicates = int(frame.duplicated().sum())
     if duplicates:

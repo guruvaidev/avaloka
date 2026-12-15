@@ -1,0 +1,35 @@
+{
+ "reference": {
+  "clusters": 30,
+  "effects": [
+   "plant",
+   "month"
+  ],
+  "pooled": {
+   "overtime_hours": 0.653229,
+   "training_hours": -0.185016
+  },
+  "pooled_biased": true,
+  "within": {
+   "overtime_hours": 0.38916,
+   "training_hours": -0.187415
+  },
+  "within_ci": {
+   "overtime_hours": [
+    0.367771,
+    0.41055
+   ],
+   "training_hours": [
+    -0.20025,
+    -0.174581
+   ]
+  }
+ },
+ "seed": 20261129,
+ "skill": "econometrics/panel-fixed-effects",
+ "truth": {
+  "overtime_coef": 0.4,
+  "pooled_biased": true,
+  "training_coef": -0.2
+ }
+}

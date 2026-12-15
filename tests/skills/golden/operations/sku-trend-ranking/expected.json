@@ -1,0 +1,41 @@
+{
+ "reference": {
+  "correction": "fdr_bh",
+  "dropped_periods": 1,
+  "excluded_short": 0,
+  "recall_by_slope": 15,
+  "recall_by_t": 18,
+  "significant_declines": 18,
+  "steepest_pct_per_week": 0.033835,
+  "top_by_t": [
+   "SKU0009",
+   "SKU0019",
+   "SKU0015",
+   "SKU0001",
+   "SKU0011",
+   "SKU0007",
+   "SKU0004",
+   "SKU0012",
+   "SKU0008",
+   "SKU0017",
+   "SKU0002",
+   "SKU0013",
+   "SKU0003",
+   "SKU0014",
+   "SKU0006",
+   "SKU0016",
+   "SKU0018",
+   "SKU0160",
+   "SKU0102",
+   "SKU0010"
+  ]
+ },
+ "seed": 20261129,
+ "skill": "operations/sku-trend-ranking",
+ "truth": {
+  "declining_skus": 20,
+  "max_false_top20": 2,
+  "min_recall_top20": 18,
+  "weekly_decline": 0.03
+ }
+}

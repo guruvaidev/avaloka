@@ -1,0 +1,21 @@
+{
+ "reference": {
+  "adjusted_lift_pct": 7.0,
+  "adjusted_ratio_pct": 6.086957,
+  "counts": {
+   "current": 1342,
+   "previous": 1100
+  },
+  "per_day_change_pct": 26.066667,
+  "raw_change_pct": 22.0,
+  "seasonal_baseline_pct": 15.0
+ },
+ "seed": 20261129,
+ "skill": "time_series/yoy-seasonal-comparison",
+ "truth": {
+  "adjusted_lift_pct": 7.0,
+  "raw_change_pct": 22.0,
+  "seasonal_baseline_pct": 15.0,
+  "tolerance_pct": 1.5
+ }
+}

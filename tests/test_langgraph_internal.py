@@ -45,6 +45,8 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MAIN_CHART = ROOT / "deploy" / "helm" / "avaloka"
+#: The server is opt-in; these tests are about what it renders when it is on.
+LG_ON = ("--set", "langgraph.enabled=true")
 LEGACY_BACKEND = ROOT / "deploy" / "avaloka" / "charts" / "avaloka-backend"
 TOKEN = "LANGGRAPH_SERVICE_TOKEN"
 
@@ -220,7 +222,7 @@ def _selects(selector: dict, labels: dict) -> bool:
 
 
 def test_main_chart_admits_only_the_api_pods_to_the_langgraph_port(tmp_path) -> None:
-    code, docs, err = _render(MAIN_CHART, tmp_path)
+    code, docs, err = _render(MAIN_CHART, tmp_path, *LG_ON)
     assert code == 0, err[-400:]
     lg = _pod_labels(docs, "avaloka-langgraph")
     api = _pod_labels(docs, "avaloka")
@@ -280,12 +282,12 @@ def _secret_key_ref(container: dict, name: str):
 
 
 def test_main_chart_generates_the_token_and_both_ends_read_it_by_secret_key_ref(tmp_path) -> None:
-    code, docs, err = _render(MAIN_CHART, tmp_path)
+    code, docs, err = _render(MAIN_CHART, tmp_path, *LG_ON)
     assert code == 0, err[-400:]
     secret = next((d for d in docs if d.get("kind") == "Secret" and d["metadata"]["name"] == "avaloka-secrets"), {})
     value = (secret.get("stringData") or {}).get(TOKEN, "")
     assert len(value) >= 32, "the release Secret carries no generated LANGGRAPH_SERVICE_TOKEN"
-    _, docs2, _ = _render(MAIN_CHART, tmp_path)
+    _, docs2, _ = _render(MAIN_CHART, tmp_path, *LG_ON)
     secret2 = next((d for d in docs2 if d.get("kind") == "Secret" and d["metadata"]["name"] == "avaloka-secrets"), {})
     assert (secret2.get("stringData") or {}).get(TOKEN) != value, "the token renders the same on every install"
     for workload in ("avaloka", "avaloka-langgraph"):
@@ -344,6 +346,7 @@ def test_the_install_notes_never_print_the_token(tmp_path) -> None:
     assert m and len(m.group(1)) >= 32, "the release Secret carries no generated token"
     assert TOKEN in notes, "NOTES does not say the token was generated"
     assert m.group(1) not in notes
+    assert run.stdout.count(m.group(1)) == 1, "the token appears outside the Secret (NOTES or another object)"
 
 
 # --------------------------------------------------------------------------- the server
@@ -565,6 +568,8 @@ def test_the_api_client_creates_and_lists_threads_on_the_real_server(langgraph_s
     import app.api.server as server
 
     monkeypatch.setenv(TOKEN, langgraph_server.token)
+    # Without a URL the API answers these itself and the server is never called.
+    monkeypatch.setattr(server, "LANGGRAPH_API_URL", langgraph_server.url)
     mark = secrets.token_hex(6)
 
     async def go():
@@ -595,6 +600,7 @@ def test_the_api_client_sends_the_token(shared_client, monkeypatch) -> None:
 
     token = secrets.token_hex(24)
     monkeypatch.setenv(TOKEN, token)
+    monkeypatch.setattr(server, "LANGGRAPH_API_URL", "http://lg.invalid")
     seen = []
 
     def handler(request):

@@ -1,0 +1,30 @@
+# What a Ray job needs on top of the training requirements: the avaloka package's
+# loaders (avaloka.io.load_dataset: CSV, Parquet, JSON, PDF, image,
+# directory) and the libraries analysis scripts read object stores with. Installed
+# into deploy/docker/Dockerfile.ray, so a RayJob installs nothing at start.
+# Tesseract (OCR) is a system package, installed by the Dockerfile.
+pandas==2.3.3,<3
+numpy==2.4.6
+pyarrow==23.0.1
+fsspec==2026.6.0
+s3fs==2026.6.0
+gcsfs==2026.6.0
+adlfs==2026.8.0
+daft==0.7.26
+# The package's own base dependencies (pyproject.toml) the above leave out.
+typer>=0.12
+rich>=13.0
+PyYAML>=6.0
+jinja2>=3.1
+# Documents and images
+pypdf>=5.0
+pypdfium2>=5.0
+Pillow>=10.0
+pytesseract>=0.3.10
+# Video is left out: opencv-python-headless bundles FFmpeg, which is LGPL, and
+# only permissive licences ship. To add it back, list it here with
+# libglib2.0-0 in the Dockerfile and drop AVALOKA_VIDEO_UNSUPPORTED there.
+# .xlsx, .avro, .xml
+openpyxl>=3.1
+fastavro>=1.9
+lxml>=5.2

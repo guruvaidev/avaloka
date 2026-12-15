@@ -26,6 +26,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from tests.celery_result_fakes import FakeRedis, FakeSupabase, iso_days_ago
 
+from app.core import celery_results
 import app.core.celery_app as celery_module
 from app.core.celery_app import celery_app
 from app.utils import convert_message_objects_to_dicts
@@ -125,10 +126,23 @@ def _scheduled_run(stores, tid, status="success"):
 # Expiry
 # ---------------------------------------------------------------------------
 
-def test_results_stay_in_redis_seven_days_by_default():
-    assert celery_app.conf.result_expires == 7 * 24 * 3600, (
-        "result_expires is not 7 days: results either never leave Redis or leave it too soon")
-    assert celery_app.backend.expires == 7 * 24 * 3600
+def test_redis_backend_uses_the_configured_result_expiry():
+    expires = celery_results.result_expires_from_env()
+    assert celery_app.conf.result_expires == expires
+    assert celery_app.backend.expires == expires
+
+
+@pytest.mark.parametrize(("edition", "days"), [
+    ("oss", 365),
+    ("professional", 365),
+    ("enterprise", 1095),
+])
+def test_result_expiry_defaults_to_edition_retention(monkeypatch, edition, days):
+    monkeypatch.delenv("CELERY_RESULT_EXPIRES", raising=False)
+    monkeypatch.delenv("CELERY_RESULT_RETENTION_DAYS", raising=False)
+    monkeypatch.setattr(celery_results, "deployment_edition", lambda: edition)
+    assert celery_results.retention_days() == days
+    assert celery_results.result_expires_from_env() == days * 24 * 3600
 
 
 def test_result_expiry_is_read_from_the_environment():
@@ -153,7 +167,7 @@ def test_a_finished_result_is_written_to_postgres_and_cached_with_a_ttl(stores):
     assert row["name"] == AGENT_TASK and row["date_done"]
     assert row["result"]["output_location"] == "/tmp/work/out/result.csv"
     assert row["result"]["task_run_statistics"]["time_spent"] == 60.0
-    assert stores.r.ttl(META + tid) == 7 * 24 * 3600
+    assert stores.r.ttl(META + tid) == celery_app.backend.expires
 
 
 def test_nothing_from_the_conversation_reaches_the_stored_result(stores):
@@ -184,11 +198,11 @@ def test_a_failure_keeps_the_exception_class_and_nothing_it_said(stores):
     assert "Hunter2Secret" not in json.dumps(rows[0])
 
 
-def test_postgres_down_keeps_the_result_in_redis_without_expiry(stores, caplog):
+def test_postgres_down_keeps_the_result_in_redis_with_expiry_and_queues_backfill(stores, caplog):
     stores.db.down = True
     tid = _store_success(stores)
     assert stores.r.get(META + tid), "the result was lost"
-    assert stores.r.ttl(META + tid) == -1, "a result that is not durable must not expire or be evictable"
+    assert stores.r.ttl(META + tid) == celery_app.backend.expires
     assert tid in stores.r.smembers("celery-durable-pending"), "the result is not queued for the backfill"
     errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
     assert any(tid in m for m in errors), "a failed durable write must be logged loudly"
@@ -217,7 +231,7 @@ def test_a_result_gone_from_redis_is_loaded_back_from_postgres(stores):
     assert res.state == "SUCCESS", "a finished result that left Redis reads as PENDING"
     assert res.result["output_location"] == "/tmp/work/out/result.csv"
     assert res.date_done is not None
-    assert 0 < stores.r.ttl(META + tid) <= 7 * 24 * 3600, "the cache was not refilled with a TTL"
+    assert 0 < stores.r.ttl(META + tid) <= celery_app.backend.expires, "the cache was not refilled with a TTL"
 
 
 def test_a_result_seen_while_queued_still_loads_back_after_it_leaves_redis(stores):

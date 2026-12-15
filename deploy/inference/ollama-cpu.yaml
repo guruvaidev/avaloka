@@ -58,6 +58,8 @@ spec:
       containers:
         - name: ollama
           # Pin to a specific release for reproducible prod-like runs.
+          # Carries NVIDIA CUDA libraries (about 3 GB) although it runs on CPU;
+          # upstream publishes no CPU-only tag. Pin or mirror your own image.
           image: ollama/ollama:latest
           env:
             - name: OLLAMA_HOST

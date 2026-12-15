@@ -9,6 +9,9 @@ const KEYS = [
   // Public by design; never derived from API_BASE.
   "PUBLIC_API_BASE",
   "STRIPE_PUBLISHABLE_KEY",
+  // "local" for a self-hosted laptop install with no Supabase (the API's
+  // AVALOKA_AUTH_MODE=local); empty for Supabase sign-in.
+  "AUTH_MODE",
 ] as const;
 
 type Key = (typeof KEYS)[number];
@@ -36,13 +39,15 @@ export function getRuntimeEnv(): RuntimeEnv {
     STRIPE_PUBLISHABLE_KEY: read("STRIPE_PUBLISHABLE_KEY"),
     MCP_API_BASE: read("MCP_API_BASE"),
     MCP_TOOL_BASE: read("MCP_TOOL_BASE"),
+    AUTH_MODE: read("AUTH_MODE"),
   };
 }
 
 /**
  * Keys that name in-cluster addresses. Only the UI server may read them, and it
- * proxies for the browser (routes/api/public/backend-proxy.ts); the browser
- * never calls them, so they are never published into the page.
+ * proxies for the browser (routes/api/public/backend-proxy.ts,
+ * local-auth.$.ts); the browser never calls them, so they are never published
+ * into the page. Rendering them leaked e.g. API_BASE "http://api:9000".
  */
 export const SERVER_ONLY_KEYS = [
   "API_BASE",
