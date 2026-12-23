@@ -888,7 +888,7 @@ _CONCENTRATION_RE = re.compile(
 )
 _NUM_WORDS = {"two": 2, "three": 3, "four": 4, "five": 5, "ten": 10}
 _MOST_ONCE_RE = re.compile(
-    r"\bmost(?:\s+of\s+them)?(?P<noun>(?:\s+[\w\-]+){0,3}?)\s+(?:are|is|have|has|appear\w*|occur\w*|get)?\s*"
+    r"\bmost(?:\s+of\s+them)?(?P<noun>(?:\s+[\w\-]+){0,3}?)\s+(?:(?:are|is|have|has|appear\w*|occur\w*|get)\s*)?"
     r"(?:(?:seen|used|listed)\s+)?(?:only\s+once|just\s+once|once|unique|(?:their|its)\s+own(?:\s+unique)?)\b",
     re.IGNORECASE,
 )

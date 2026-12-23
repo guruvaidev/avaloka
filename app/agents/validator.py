@@ -2085,7 +2085,7 @@ class DatabaseWriteVisitor(ast.NodeVisitor):
     # (a CTE can front an INSERT). REPLACE(...) inside a SELECT is a function,
     # not a statement, so keywords are only read at a statement's start.
     _WRITE_SQL_LEAD_RE = re.compile(
-        r"^\s*(?:(?:--[^\n]*\n|/\*.*?\*/)\s*)*(INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|TRUNCATE|"
+        r"^\s*(?:(?:--[^\n]*\n|/\*[^*]*(?:\*(?!/)[^*]*)*\*/)\s*)*(INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|TRUNCATE|"
         r"REPLACE|MERGE|UPSERT|GRANT|REVOKE|ATTACH|COPY|VACUUM)\b",
         re.IGNORECASE | re.DOTALL,
     )

@@ -45,7 +45,7 @@ _LEAD_IN_RE = re.compile(
 #: otherwise says so, rather than spending another run.
 STATUS_RE = re.compile(
     r"^\s*(?:check (?:on|in on) the (?:swarm|team)|how(?:'s| is| are) (?:the )?(?:swarm|team|clones)(?: doing| going)?|"
-    r"(?:swarm|team) (?:status|progress|update))\s*[?.!]*\s*$", re.I)
+    r"(?:swarm|team) (?:status|progress|update))\s*(?:[?.!]+\s*)?$", re.I)
 
 DEFAULT_TIMEOUT_S = float(os.getenv("AVALOKA_CHAT_SWARM_TIMEOUT_S", "60"))
 

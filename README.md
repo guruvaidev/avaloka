@@ -190,24 +190,24 @@ the list is the [skill catalogue](docs/skills/CATALOG.md).
 ## Measured, not claimed
 
 On [DataAgentBench](https://arxiv.org/abs/2603.20576), 54 questions that span
-PostgreSQL, MongoDB, SQLite and DuckDB, Avaloka's data agent solved **14 of 54**
-with `gpt-oss-120b`, our default hosted model, and 28 of 54 with Haiku 5.5, one
-try each. This measures the data agent component (`avaloka/data_agent`), which
-is not yet what the app's chat uses. We used our own harness and the benchmark's
-checkers, not its five-try protocol, so it is not a leaderboard result. Run records and
-how each result was produced are in the [pinned run report](docs/benchmarks/2.0.0-pinned-run.md).
+PostgreSQL, MongoDB, SQLite and DuckDB, Avaloka's data agent solved:
 
-**Note on these DataAgentBench figures:** part of the data agent's answer checking and
-prompting was written from failures on specific benchmark questions. The figures were measured
-before those parts were replaced with general rules, and the effect on them was not measured.
-They are kept as published.
+| Model | Solved (one try each) |
+| --- | --- |
+| Sonnet 5.5 | 34 of 54 |
+| GPT-5.6 Terra | 33 of 54 |
+| `gpt-oss-120b` (our default hosted model) | 22 of 54 |
+| `granite4:3b` (small local model) | 2 of 54 |
 
-<!-- eff2d8db:start -->
-**Later code (`eff2d8db`, one run each):** 34 of 54 with Sonnet 5.5, 33 of 54 with GPT-5.6 Terra, 22
-of 54 with `gpt-oss-120b`, 2 of 54 with `granite4:3b`. The agent's benchmark-shaped rules were
-replaced before these runs, and the runner changed too, so they are not a before-and-after of one
-change. Details, including timeouts caused by our own runner, are in [section 9 of the report](docs/benchmarks/2.0.0-pinned-run.md).
-<!-- eff2d8db:end -->
+This measures the data agent component (`avaloka/data_agent`), which is not yet
+what the app's chat uses. We used our own harness and the benchmark's checkers,
+not its five-try protocol, so it is not a leaderboard result. Some failures come
+from timeouts in our own runner, not from the model. Run records, method and
+those timeouts are in [section 9 of the run report](docs/benchmarks/2.0.0-pinned-run.md).
+
+Earlier versions of the agent had answer checking and prompting written from
+failures on specific benchmark questions. Those parts were replaced with general
+rules before the runs above.
 
 ## Bring your own model
 

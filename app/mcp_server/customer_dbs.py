@@ -1057,9 +1057,9 @@ async def get_customer_credentials(
                         ))
                     elif db_type in ("mysql", "mariadb"):
                         result = conn.execute(text(
-                            f"SELECT table_name FROM information_schema.tables "
-                            f"WHERE table_schema='{database}' ORDER BY table_name LIMIT 1"
-                        ))
+                            "SELECT table_name FROM information_schema.tables "
+                            "WHERE table_schema = :schema ORDER BY table_name LIMIT 1"
+                        ), {"schema": database})
                     else:
                         result = None
 
