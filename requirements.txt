@@ -132,7 +132,7 @@ scikit-learn>=1.3.0
 # [auth]: the chart's tracking server runs from this image as
 # `mlflow server --app-name basic-auth`, which imports Flask-WTF for CSRF and
 # refuses to start without it (mlflow.auth in deploy/helm/avaloka/values.yaml).
-mlflow[auth]==3.17.2
+mlflow[auth]==3.18.0
 # mlflow.sklearn saves through skops and audits the file before logging it.
 # Unlisted, skops floated: 0.16.0 in a fresh image, 0.15.0 in CI. 0.16 rejects
 # the tree types HistGradientBoosting and RandomForest need, so training failed
