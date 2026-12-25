@@ -9,11 +9,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Changes land here first and move under a version heading when that version
 is cut. Nothing is waiting here at the moment.
 
-## [2.0.0] — unreleased
+## [2.0.0] — 2026-12-25
 
-Not yet released: the date is set when 2.0.0 is tagged and published. This
-entry holds everything since the 2.0 pre-release notes below, and the 2.0.0 line
-carries those notes too.
+This entry holds everything since the 2.0 pre-release notes below, and the 2.0.0
+line carries those notes too.
 
 ### Added
 
@@ -67,6 +66,26 @@ carries those notes too.
 
 ### Fixed
 
+- **Instant Analysis reads more ways of asking.** "Not the trend, just the total"
+  no longer runs a trend, "versus a year ago" compares with last year rather
+  than the period before, a request to write something is not analysed, common
+  misspellings of analysis words are understood, and more everyday phrasings
+  are recognised. Two new sets of harder questions measure it
+  (`tests/recipes/intent_questions/`).
+- **`avaloka train` works when a text column has missing values.** The Data
+  Engineer trims whitespace through pandas' nullable `string` dtype, which marks
+  a missing value as `<NA>`; scikit-learn's imputer found missing values with
+  `X != X`, and `pd.NA` refuses to be a boolean, so training stopped with
+  "boolean value of NA is ambiguous" on any dataset with a missing text value
+  (Kaggle Titanic, the UCI diabetes readmission data). The preprocessing pipeline
+  now converts `<NA>` to `np.nan` before imputing, so it also holds when a fitted
+  pipeline predicts on such rows. This was defect F1 in `docs/TEST_PLAN-CLI.md`
+  (`avaloka/modeling.py`, `tests/avaloka/test_modeling_missing_text_features.py`).
+- **A grouped goal that cannot be answered as asked now says so.** "Revenue per
+  units by region" returned total revenue, and "by region and product" grouped by
+  region only, neither saying anything was left out. Both now report that no
+  comparison was calculated and why. A column named in a filter, as in "by region
+  where channel is w", is not treated as a second group.
 - **A data transfer no longer writes without a readable review or after a failed check.** A
   reviewer call that failed, a reply that could not be read, or a verdict given as text used
   to count as approval, and a repaired transform that failed the syntax or schema check could

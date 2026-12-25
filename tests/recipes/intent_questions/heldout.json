@@ -1,0 +1,2105 @@
+[
+ {
+  "question": "Can you audit this donor spreadsheet for gaps, repeats and junk values?",
+  "category": "plain",
+  "columns": {
+   "pledge_id": "id",
+   "pledge_date": "time",
+   "appeal": "dimension",
+   "pledge_value": "measure",
+   "volunteer_notes": "text"
+  },
+  "expected": {
+   "recipe": "profile",
+   "also_accept": [],
+   "params": {}
+  }
+ },
+ {
+  "question": "Summarize the spread of harvest yield per field",
+  "category": "plain",
+  "columns": {
+   "field_code": "high_card_dimension",
+   "harvest_date": "time",
+   "crop": "dimension",
+   "yield_t_per_ha": "measure",
+   "rainfall_mm": "measure"
+  },
+  "expected": {
+   "recipe": "describe",
+   "also_accept": [
+    "segment"
+   ],
+   "params": {
+    "measure": "yield_t_per_ha",
+    "dimension": "field_code"
+   }
+  }
+ },
+ {
+  "question": "Plot ridership over time",
+  "category": "plain",
+  "columns": {
+   "service_date": "time",
+   "ferry_route": "dimension",
+   "riders": "measure",
+   "fare_revenue": "measure",
+   "sailings": "measure"
+  },
+  "expected": {
+   "recipe": "trend",
+   "also_accept": [],
+   "params": {
+    "measure": "riders",
+    "time": "service_date"
+   }
+  }
+ },
+ {
+  "question": "How does this month's barrel output compare with last month's?",
+  "category": "plain",
+  "columns": {
+   "brew_date": "time",
+   "beer_style": "dimension",
+   "barrels": "measure",
+   "abv": "measure",
+   "tank": "dimension"
+  },
+  "expected": {
+   "recipe": "compare_periods",
+   "also_accept": [],
+   "params": {
+    "measure": "barrels",
+    "time": "brew_date",
+    "window": "last_month"
+   }
+  }
+ },
+ {
+  "question": "Show billable hours by attorney",
+  "category": "plain",
+  "columns": {
+   "matter_id": "id",
+   "attorney": "high_card_dimension",
+   "work_date": "time",
+   "billable_hours": "measure",
+   "matter_type": "dimension"
+  },
+  "expected": {
+   "recipe": "segment",
+   "also_accept": [],
+   "params": {
+    "measure": "billable_hours",
+    "dimension": "attorney"
+   }
+  }
+ },
+ {
+  "question": "Run a retention analysis on our library borrowers",
+  "category": "plain",
+  "columns": {
+   "borrower_id": "id",
+   "checkout_date": "time",
+   "branch_name": "dimension",
+   "item_format": "dimension",
+   "late_fee": "measure"
+  },
+  "expected": {
+   "recipe": "cohort_retention",
+   "also_accept": [],
+   "params": {
+    "id": "borrower_id",
+    "time": "checkout_date"
+   }
+  }
+ },
+ {
+  "question": "Which of these move together: rental days, mileage, fuel charge, damage cost?",
+  "category": "plain",
+  "columns": {
+   "contract_no": "id",
+   "pickup_date": "time",
+   "rental_days": "measure",
+   "mileage": "measure",
+   "fuel_charge": "measure",
+   "damage_cost": "measure",
+   "car_class": "dimension"
+  },
+  "expected": {
+   "recipe": "correlate",
+   "also_accept": [],
+   "params": {
+    "measures": [
+     "rental_days",
+     "mileage",
+     "fuel_charge",
+     "damage_cost"
+    ]
+   }
+  }
+ },
+ {
+  "question": "Build a model for tenant renewal",
+  "category": "plain",
+  "columns": {
+   "lease_id": "id",
+   "renewed": "measure",
+   "rent_increase_pct": "measure",
+   "maintenance_requests": "measure",
+   "building": "dimension",
+   "years_resident": "measure"
+  },
+  "expected": {
+   "recipe": "regress",
+   "also_accept": [],
+   "params": {
+    "outcome": "renewed"
+   }
+  }
+ },
+ {
+  "question": "Find outliers in wafer thickness",
+  "category": "plain",
+  "columns": {
+   "wafer_id": "id",
+   "measured_at": "time",
+   "etch_tool": "dimension",
+   "thickness_nm": "measure",
+   "particle_count": "measure"
+  },
+  "expected": {
+   "recipe": "anomalies",
+   "also_accept": [],
+   "params": {
+    "measure": "thickness_nm"
+   }
+  }
+ },
+ {
+  "question": "Analyze the A/B test on tip prompt layout: which layout gets larger tips?",
+  "category": "plain",
+  "columns": {
+   "delivery_id": "id",
+   "prompt_layout": "dimension",
+   "tip_amount": "measure",
+   "order_subtotal": "measure",
+   "city": "dimension",
+   "placed_at": "time"
+  },
+  "expected": {
+   "recipe": "ab_test",
+   "also_accept": [],
+   "params": {
+    "arm": "prompt_layout",
+    "outcome": "tip_amount"
+   }
+  }
+ },
+ {
+  "question": "I just inherited this spreadsheet from a colleague and have no idea what the fields are or if anything's broken. Walk me through it?",
+  "category": "paraphrase",
+  "columns": {
+   "job_ref": "id",
+   "start_dt": "time",
+   "site_super": "high_card_dimension",
+   "trade": "dimension",
+   "cost_to_date": "measure",
+   "pct_complete": "measure"
+  },
+  "expected": {
+   "recipe": "profile",
+   "also_accept": [],
+   "params": {}
+  }
+ },
+ {
+  "question": "roughly how long is an average visit, and do they vary much?",
+  "category": "paraphrase",
+  "columns": {
+   "ticket_scan_id": "id",
+   "entry_time": "time",
+   "gallery": "dimension",
+   "visit_minutes": "measure",
+   "ticket_type": "dimension"
+  },
+  "expected": {
+   "recipe": "describe",
+   "also_accept": [],
+   "params": {
+    "measure": "visit_minutes"
+   }
+  }
+ },
+ {
+  "question": "Has watch time been climbing or sliding lately?",
+  "category": "paraphrase",
+  "columns": {
+   "view_date": "time",
+   "content_genre": "dimension",
+   "watch_hours": "measure",
+   "streams": "measure",
+   "device_family": "dimension"
+  },
+  "expected": {
+   "recipe": "trend",
+   "also_accept": [
+    "compare_periods"
+   ],
+   "params": {
+    "measure": "watch_hours",
+    "time": "view_date"
+   }
+  }
+ },
+ {
+  "question": "Stack up the latest period of dropped calls against the one right before it",
+  "category": "paraphrase",
+  "columns": {
+   "report_week": "time",
+   "cell_site": "high_card_dimension",
+   "dropped_calls": "measure",
+   "data_gb": "measure",
+   "technology": "dimension"
+  },
+  "expected": {
+   "recipe": "compare_periods",
+   "also_accept": [],
+   "params": {
+    "measure": "dropped_calls",
+    "time": "report_week",
+    "window": "last_period"
+   }
+  }
+ },
+ {
+  "question": "Who are our heavy hitters when it comes to tonnage shipped?",
+  "category": "paraphrase",
+  "columns": {
+   "load_id": "id",
+   "shipper": "high_card_dimension",
+   "lane": "high_card_dimension",
+   "tonnage": "measure",
+   "linehaul_rate": "measure",
+   "pickup_day": "time"
+  },
+  "expected": {
+   "recipe": "segment",
+   "also_accept": [],
+   "params": {
+    "measure": "tonnage",
+    "dimension": "shipper"
+   }
+  }
+ },
+ {
+  "question": "What share of pet owners ever show up again after that first appointment, and how long do they keep coming?",
+  "category": "paraphrase",
+  "columns": {
+   "owner_id": "id",
+   "appt_on": "time",
+   "species": "dimension",
+   "invoice_total": "measure",
+   "vet_name": "dimension"
+  },
+  "expected": {
+   "recipe": "cohort_retention",
+   "also_accept": [],
+   "params": {
+    "id": "owner_id",
+    "time": "appt_on"
+   }
+  }
+ },
+ {
+  "question": "when panel count goes up does install time go up with it",
+  "category": "paraphrase",
+  "columns": {
+   "project_id": "id",
+   "install_date": "time",
+   "panel_count": "measure",
+   "install_hours": "measure",
+   "crew": "dimension",
+   "roof_type": "dimension"
+  },
+  "expected": {
+   "recipe": "correlate",
+   "also_accept": [
+    "regress"
+   ],
+   "params": {
+    "measures": [
+     "panel_count",
+     "install_hours"
+    ]
+   }
+  }
+ },
+ {
+  "question": "If I wanted to forecast which placements will fall through early, what should I be looking at?",
+  "category": "paraphrase",
+  "columns": {
+   "placement_id": "id",
+   "left_early": "measure",
+   "hourly_bill_rate": "measure",
+   "interview_rounds": "measure",
+   "commute_miles": "measure",
+   "job_category": "dimension"
+  },
+  "expected": {
+   "recipe": "regress",
+   "also_accept": [],
+   "params": {
+    "outcome": "left_early"
+   }
+  }
+ },
+ {
+  "question": "Something feels fishy in the meter takings. Can you point me to the strange ones?",
+  "category": "paraphrase",
+  "columns": {
+   "collection_date": "time",
+   "meter_id": "high_card_dimension",
+   "zone": "dimension",
+   "coins_collected": "measure",
+   "card_total": "measure"
+  },
+  "expected": {
+   "recipe": "anomalies",
+   "also_accept": [],
+   "params": {
+    "measure": "coins_collected"
+   }
+  }
+ },
+ {
+  "question": "Half the technicians got the new checklist. Did it make a real difference to repeat repairs?",
+  "category": "paraphrase",
+  "columns": {
+   "work_order": "id",
+   "checklist_group": "dimension",
+   "repeat_repair": "measure",
+   "labor_hrs": "measure",
+   "vehicle_type": "dimension",
+   "closed_on": "time"
+  },
+  "expected": {
+   "recipe": "ab_test",
+   "also_accept": [],
+   "params": {
+    "arm": "checklist_group",
+    "outcome": "repeat_repair"
+   }
+  }
+ },
+ {
+  "question": "Ignoring warranty jobs, which service bay brings in the most labor revenue?",
+  "category": "filtered",
+  "columns": {
+   "ro_number": "id",
+   "bay": "dimension",
+   "job_type": "dimension",
+   "labor_revenue": "measure",
+   "parts_revenue": "measure",
+   "opened_on": "time"
+  },
+  "expected": {
+   "recipe": "segment",
+   "also_accept": [],
+   "params": {
+    "measure": "labor_revenue",
+    "dimension": "bay"
+   }
+  }
+ },
+ {
+  "question": "molar extraction chair time distribution (adults only)",
+  "category": "filtered",
+  "columns": {
+   "procedure_id": "id",
+   "procedure_name": "high_card_dimension",
+   "patient_group": "dimension",
+   "chair_minutes": "measure",
+   "fee": "measure",
+   "performed_on": "time"
+  },
+  "expected": {
+   "recipe": "describe",
+   "also_accept": [],
+   "params": {
+    "measure": "chair_minutes"
+   }
+  }
+ },
+ {
+  "question": "For the Perth pit only, chart ore tonnes by week",
+  "category": "filtered",
+  "columns": {
+   "shift_date": "time",
+   "pit": "dimension",
+   "ore_tonnes": "measure",
+   "waste_tonnes": "measure",
+   "haul_truck": "high_card_dimension"
+  },
+  "expected": {
+   "recipe": "trend",
+   "also_accept": [],
+   "params": {
+    "measure": "ore_tonnes",
+    "time": "shift_date",
+    "grain": "week"
+   }
+  }
+ },
+ {
+  "question": "among platinum cardholders, is card spend higher than a year ago?",
+  "category": "filtered",
+  "columns": {
+   "statement_date": "time",
+   "card_tier": "dimension",
+   "card_spend": "measure",
+   "rewards_cost": "measure",
+   "member_ref": "id"
+  },
+  "expected": {
+   "recipe": "compare_periods",
+   "also_accept": [],
+   "params": {
+    "measure": "card_spend",
+    "time": "statement_date",
+    "window": "last_year"
+   }
+  }
+ },
+ {
+  "question": "Only the grade 8 classes please: is there any link between class size and reading score?",
+  "category": "filtered",
+  "columns": {
+   "class_id": "id",
+   "grade": "dimension",
+   "class_size": "measure",
+   "reading_score": "measure",
+   "campus": "dimension",
+   "term": "time"
+  },
+  "expected": {
+   "recipe": "correlate",
+   "also_accept": [
+    "regress"
+   ],
+   "params": {
+    "measures": [
+     "class_size",
+     "reading_score"
+    ]
+   }
+  }
+ },
+ {
+  "question": "For users who joined on the annual plan, are they still logging workouts months in?",
+  "category": "filtered",
+  "columns": {
+   "athlete_id": "id",
+   "logged_at": "time",
+   "billing_cycle": "dimension",
+   "workout_minutes": "measure",
+   "app_platform": "dimension"
+  },
+  "expected": {
+   "recipe": "cohort_retention",
+   "also_accept": [],
+   "params": {
+    "id": "athlete_id",
+    "time": "logged_at"
+   }
+  }
+ },
+ {
+  "question": "Excluding test transactions, any suspicious withdrawal amounts at the downtown ATMs?",
+  "category": "filtered",
+  "columns": {
+   "atm_id": "high_card_dimension",
+   "ts": "time",
+   "area": "dimension",
+   "is_test": "dimension",
+   "withdrawal_amt": "measure"
+  },
+  "expected": {
+   "recipe": "anomalies",
+   "also_accept": [],
+   "params": {
+    "measure": "withdrawal_amt"
+   }
+  }
+ },
+ {
+  "question": "In commercial projects above 100k, what determines how far over schedule we run?",
+  "category": "filtered",
+  "columns": {
+   "project_code": "id",
+   "sector": "dimension",
+   "contract_value": "measure",
+   "delay_days": "measure",
+   "change_orders": "measure",
+   "subcontractor_count": "measure"
+  },
+  "expected": {
+   "recipe": "regress",
+   "also_accept": [],
+   "params": {
+    "outcome": "delay_days"
+   }
+  }
+ },
+ {
+  "question": "For weekend guests, did the welcome-drink group rate their stay higher than the others?",
+  "category": "filtered",
+  "columns": {
+   "reservation_id": "id",
+   "stay_segment": "dimension",
+   "perk_group": "dimension",
+   "rating": "measure",
+   "folio_total": "measure",
+   "checkin": "time"
+  },
+  "expected": {
+   "recipe": "ab_test",
+   "also_accept": [],
+   "params": {
+    "arm": "perk_group",
+    "outcome": "rating"
+   }
+  }
+ },
+ {
+  "question": "give me yearly totals of box office takings from 2019 onwards",
+  "category": "time_phrase",
+  "columns": {
+   "show_date": "time",
+   "venue": "dimension",
+   "ticket_gross": "measure",
+   "seats_sold": "measure",
+   "production": "high_card_dimension"
+  },
+  "expected": {
+   "recipe": "trend",
+   "also_accept": [],
+   "params": {
+    "measure": "ticket_gross",
+    "time": "show_date",
+    "grain": "year"
+   }
+  }
+ },
+ {
+  "question": "quarter-on-quarter change in occupancy for our storage units",
+  "category": "time_phrase",
+  "columns": {
+   "snapshot_date": "time",
+   "facility": "dimension",
+   "occupancy_rate": "measure",
+   "move_ins": "measure",
+   "unit_size": "dimension"
+  },
+  "expected": {
+   "recipe": "compare_periods",
+   "also_accept": [],
+   "params": {
+    "measure": "occupancy_rate",
+    "time": "snapshot_date",
+    "window": "last_quarter"
+   }
+  }
+ },
+ {
+  "question": "So far this year, are vet pharmacy sales ahead of the same point in 2023?",
+  "category": "time_phrase",
+  "columns": {
+   "dispense_date": "time",
+   "drug_class": "dimension",
+   "sales_amt": "measure",
+   "scripts": "measure",
+   "clinic": "dimension"
+  },
+  "expected": {
+   "recipe": "compare_periods",
+   "also_accept": [],
+   "params": {
+    "measure": "sales_amt",
+    "time": "dispense_date",
+    "window": "ytd"
+   }
+  }
+ },
+ {
+  "question": "since the start of summer which depot has racked up the most overtime",
+  "category": "time_phrase",
+  "columns": {
+   "payroll_date": "time",
+   "depot_name": "dimension",
+   "ot_hours": "measure",
+   "regular_hours": "measure",
+   "driver_id": "id"
+  },
+  "expected": {
+   "recipe": "segment",
+   "also_accept": [],
+   "params": {
+    "measure": "ot_hours",
+    "dimension": "depot_name"
+   }
+  }
+ },
+ {
+  "question": "any nights in the past fortnight where water usage went haywire?",
+  "category": "time_phrase",
+  "columns": {
+   "reading_time": "time",
+   "building": "dimension",
+   "water_litres": "measure",
+   "gas_therms": "measure",
+   "occupied_units": "measure"
+  },
+  "expected": {
+   "recipe": "anomalies",
+   "also_accept": [],
+   "params": {
+    "measure": "water_litres",
+    "time": "reading_time"
+   }
+  }
+ },
+ {
+  "question": "what were gift sizes like during the December appeal",
+  "category": "time_phrase",
+  "columns": {
+   "gift_ref": "id",
+   "received_date": "time",
+   "appeal_name": "dimension",
+   "gift_value": "measure",
+   "donor_type": "dimension"
+  },
+  "expected": {
+   "recipe": "describe",
+   "also_accept": [],
+   "params": {
+    "measure": "gift_value"
+   }
+  }
+ },
+ {
+  "question": "daily foot traffic for the last 60 days",
+  "category": "time_phrase",
+  "columns": {
+   "count_date": "time",
+   "mall_entrance": "dimension",
+   "foot_traffic": "measure",
+   "dwell_minutes": "measure"
+  },
+  "expected": {
+   "recipe": "trend",
+   "also_accept": [],
+   "params": {
+    "measure": "foot_traffic",
+    "time": "count_date",
+    "grain": "day"
+   }
+  }
+ },
+ {
+  "question": "Did subscribers who started back in January 2024 stick with us through the rest of the year?",
+  "category": "time_phrase",
+  "columns": {
+   "subscriber_no": "id",
+   "billing_date": "time",
+   "box_type": "dimension",
+   "charge_amount": "measure",
+   "ship_state": "dimension"
+  },
+  "expected": {
+   "recipe": "cohort_retention",
+   "also_accept": [],
+   "params": {
+    "id": "subscriber_no",
+    "time": "billing_date"
+   }
+  }
+ },
+ {
+  "question": "How did the past six months of scrap cost compare to the six before that?",
+  "category": "time_phrase",
+  "columns": {
+   "cost_date": "time",
+   "press_line": "dimension",
+   "scrap_cost": "measure",
+   "good_parts": "measure",
+   "alloy": "dimension"
+  },
+  "expected": {
+   "recipe": "compare_periods",
+   "also_accept": [],
+   "params": {
+    "measure": "scrap_cost",
+    "time": "cost_date",
+    "window": "last_period"
+   }
+  }
+ },
+ {
+  "question": "harvest weight by orchard and variety",
+  "category": "two_groupings",
+  "columns": {
+   "pick_date": "time",
+   "orchard": "dimension",
+   "variety": "dimension",
+   "harvest_kg": "measure",
+   "pickers": "measure"
+  },
+  "expected": {
+   "recipe": "segment",
+   "also_accept": [],
+   "params": {
+    "measure": "harvest_kg",
+    "dimension": "orchard"
+   }
+  }
+ },
+ {
+  "question": "Which combination of sales territory and customer tier gives us the biggest order values?",
+  "category": "two_groupings",
+  "columns": {
+   "so_number": "id",
+   "territory": "dimension",
+   "customer_tier": "dimension",
+   "order_value": "measure",
+   "order_dt": "time",
+   "sku_count": "measure"
+  },
+  "expected": {
+   "recipe": "segment",
+   "also_accept": [],
+   "params": {
+    "measure": "order_value",
+    "dimension": "territory"
+   }
+  }
+ },
+ {
+  "question": "monthly passenger numbers, one line per terminal, faceted by domestic vs international",
+  "category": "two_groupings",
+  "columns": {
+   "flight_date": "time",
+   "terminal": "dimension",
+   "route_type": "dimension",
+   "passengers": "measure",
+   "load_factor": "measure"
+  },
+  "expected": {
+   "recipe": "trend",
+   "also_accept": [],
+   "params": {
+    "measure": "passengers",
+    "time": "flight_date",
+    "grain": "month",
+    "dimension": "terminal"
+   }
+  }
+ },
+ {
+  "question": "How is processing time distributed across claim categories and intake channels?",
+  "category": "two_groupings",
+  "columns": {
+   "case_id": "id",
+   "claim_category": "dimension",
+   "intake_channel": "dimension",
+   "processing_days": "measure",
+   "received": "time"
+  },
+  "expected": {
+   "recipe": "describe",
+   "also_accept": [
+    "segment"
+   ],
+   "params": {
+    "measure": "processing_days",
+    "dimension": "claim_category"
+   }
+  }
+ },
+ {
+  "question": "YoY comparison of kilowatt-hours generated for every state, broken out by inverter brand too",
+  "category": "two_groupings",
+  "columns": {
+   "gen_month": "time",
+   "state": "dimension",
+   "inverter_brand": "dimension",
+   "kwh_generated": "measure",
+   "system_kw": "measure"
+  },
+  "expected": {
+   "recipe": "compare_periods",
+   "also_accept": [],
+   "params": {
+    "measure": "kwh_generated",
+    "time": "gen_month",
+    "window": "last_year",
+    "dimension": "state"
+   }
+  }
+ },
+ {
+  "question": "does advance purchase days correlate with fare paid, separately for each cabin and each origin",
+  "category": "two_groupings",
+  "columns": {
+   "pnr": "id",
+   "cabin": "dimension",
+   "origin": "dimension",
+   "advance_days": "measure",
+   "fare_paid": "measure",
+   "travel_date": "time"
+  },
+  "expected": {
+   "recipe": "correlate",
+   "also_accept": [],
+   "params": {
+    "measures": [
+     "advance_days",
+     "fare_paid"
+    ],
+    "dimension": "cabin"
+   }
+  }
+ },
+ {
+  "question": "weekly tickets raised by product and severity over time",
+  "category": "two_groupings",
+  "columns": {
+   "raised_week": "time",
+   "product_name": "dimension",
+   "severity": "dimension",
+   "ticket_count": "measure",
+   "reopen_count": "measure"
+  },
+  "expected": {
+   "recipe": "trend",
+   "also_accept": [],
+   "params": {
+    "measure": "ticket_count",
+    "time": "raised_week",
+    "grain": "week",
+    "dimension": "product_name"
+   }
+  }
+ },
+ {
+  "question": "did email variant affect donation amount, looked at by donor age band and region",
+  "category": "two_groupings",
+  "columns": {
+   "contact_id": "id",
+   "email_variant": "dimension",
+   "age_band": "dimension",
+   "region": "dimension",
+   "donation_amount": "measure"
+  },
+  "expected": {
+   "recipe": "ab_test",
+   "also_accept": [],
+   "params": {
+    "arm": "email_variant",
+    "outcome": "donation_amount"
+   }
+  }
+ },
+ {
+  "question": "points that stick out in pressure readings, checked per pipeline and per sensor type",
+  "category": "two_groupings",
+  "columns": {
+   "sample_ts": "time",
+   "pipeline": "dimension",
+   "sensor_type": "dimension",
+   "pressure_kpa": "measure",
+   "flow_rate": "measure"
+  },
+  "expected": {
+   "recipe": "anomalies",
+   "also_accept": [],
+   "params": {
+    "measure": "pressure_kpa"
+   }
+  }
+ },
+ {
+  "question": "I don't want to see it over time. How much has each grant program paid out?",
+  "category": "negation",
+  "columns": {
+   "disbursement_date": "time",
+   "grant_program": "dimension",
+   "paid_out": "measure",
+   "awardee": "high_card_dimension"
+  },
+  "expected": {
+   "recipe": "segment",
+   "also_accept": [],
+   "params": {
+    "measure": "paid_out",
+    "dimension": "grant_program"
+   }
+  }
+ },
+ {
+  "question": "skip the by-courier split, I only want to see whether delivery fees have crept up month over month",
+  "category": "negation",
+  "columns": {
+   "order_time": "time",
+   "courier": "high_card_dimension",
+   "delivery_fee": "measure",
+   "distance_miles": "measure",
+   "market": "dimension"
+  },
+  "expected": {
+   "recipe": "trend",
+   "also_accept": [
+    "compare_periods"
+   ],
+   "params": {
+    "measure": "delivery_fee",
+    "time": "order_time",
+    "grain": "month"
+   }
+  }
+ },
+ {
+  "question": "not interested in who earns most, show me how commission is spread",
+  "category": "negation",
+  "columns": {
+   "broker": "high_card_dimension",
+   "trade_date": "time",
+   "commission": "measure",
+   "notional": "measure",
+   "desk": "dimension"
+  },
+  "expected": {
+   "recipe": "describe",
+   "also_accept": [],
+   "params": {
+    "measure": "commission"
+   }
+  }
+ },
+ {
+  "question": "No modelling yet. Just tell me what columns are here and how messy they are.",
+  "category": "negation",
+  "columns": {
+   "sample_id": "id",
+   "assay_date": "time",
+   "lab": "dimension",
+   "concentration": "measure",
+   "ph": "measure",
+   "technician_comment": "text"
+  },
+  "expected": {
+   "recipe": "profile",
+   "also_accept": [],
+   "params": {}
+  }
+ },
+ {
+  "question": "I'm not after correlations between everything, only what predicts crop loss",
+  "category": "negation",
+  "columns": {
+   "plot_id": "id",
+   "crop_loss_pct": "measure",
+   "irrigation_mm": "measure",
+   "soil_nitrogen": "measure",
+   "pest_visits": "measure",
+   "farm": "dimension"
+  },
+  "expected": {
+   "recipe": "regress",
+   "also_accept": [],
+   "params": {
+    "outcome": "crop_loss_pct"
+   }
+  }
+ },
+ {
+  "question": "not a month-end comparison, I mean this year against the previous year for royalties",
+  "category": "negation",
+  "columns": {
+   "royalty_date": "time",
+   "artist": "high_card_dimension",
+   "territory": "dimension",
+   "royalty_usd": "measure",
+   "plays": "measure"
+  },
+  "expected": {
+   "recipe": "compare_periods",
+   "also_accept": [],
+   "params": {
+    "measure": "royalty_usd",
+    "time": "royalty_date",
+    "window": "last_year"
+   }
+  }
+ },
+ {
+  "question": "Averages are useless to me here, I need the individual freak invoices",
+  "category": "negation",
+  "columns": {
+   "bill_no": "id",
+   "billed_on": "time",
+   "supplier_name": "high_card_dimension",
+   "bill_total": "measure",
+   "gl_account": "dimension"
+  },
+  "expected": {
+   "recipe": "anomalies",
+   "also_accept": [],
+   "params": {
+    "measure": "bill_total"
+   }
+  }
+ },
+ {
+  "question": "Don't run the experiment readout. Do session length and pages read rise and fall together?",
+  "category": "negation",
+  "columns": {
+   "reader_id": "id",
+   "paywall_variant": "dimension",
+   "session_secs": "measure",
+   "pages_read": "measure",
+   "subscribed": "measure"
+  },
+  "expected": {
+   "recipe": "correlate",
+   "also_accept": [],
+   "params": {
+    "measures": [
+     "session_secs",
+     "pages_read"
+    ]
+   }
+  }
+ },
+ {
+  "question": "not who spends the most - do they keep renting from us",
+  "category": "negation",
+  "columns": {
+   "renter_id": "id",
+   "rental_start": "time",
+   "equipment_class": "dimension",
+   "rental_fee": "measure",
+   "yard": "dimension"
+  },
+  "expected": {
+   "recipe": "cohort_retention",
+   "also_accept": [],
+   "params": {
+    "id": "renter_id",
+    "time": "rental_start"
+   }
+  }
+ },
+ {
+  "question": "First sanity check the data, then show me the trend in berth occupancy",
+  "category": "two_requests",
+  "columns": {
+   "obs_date": "time",
+   "marina": "dimension",
+   "berth_occupancy": "measure",
+   "fuel_sales": "measure",
+   "visiting_boats": "measure"
+  },
+  "expected": {
+   "recipe": "profile",
+   "also_accept": [
+    "trend"
+   ],
+   "params": {}
+  }
+ },
+ {
+  "question": "Top ten dishes by profit, and do any of them have odd spikes in waste?",
+  "category": "two_requests",
+  "columns": {
+   "dish": "high_card_dimension",
+   "service_date": "time",
+   "dish_profit": "measure",
+   "waste_grams": "measure",
+   "kitchen": "dimension"
+  },
+  "expected": {
+   "recipe": "segment",
+   "also_accept": [
+    "anomalies"
+   ],
+   "params": {
+    "measure": "dish_profit",
+    "dimension": "dish"
+   }
+  }
+ },
+ {
+  "question": "show me how enrollment has moved by semester and which faculty is largest",
+  "category": "two_requests",
+  "columns": {
+   "semester_start": "time",
+   "faculty": "dimension",
+   "enrolled_students": "measure",
+   "credit_hours": "measure"
+  },
+  "expected": {
+   "recipe": "trend",
+   "also_accept": [
+    "segment"
+   ],
+   "params": {
+    "measure": "enrolled_students",
+    "time": "semester_start"
+   }
+  }
+ },
+ {
+  "question": "Which shipping box won the breakage test? Also what's the typical breakage cost.",
+  "category": "two_requests",
+  "columns": {
+   "parcel_ref": "id",
+   "box_design": "dimension",
+   "broken": "measure",
+   "breakage_cost": "measure",
+   "item_weight": "measure"
+  },
+  "expected": {
+   "recipe": "ab_test",
+   "also_accept": [
+    "describe"
+   ],
+   "params": {
+    "arm": "box_design",
+    "outcome": "broken"
+   }
+  }
+ },
+ {
+  "question": "what's the usual repair turnaround and has it got worse since last quarter?",
+  "category": "two_requests",
+  "columns": {
+   "repair_id": "id",
+   "intake_date": "time",
+   "turnaround_days": "measure",
+   "device_model": "high_card_dimension",
+   "store_code": "dimension"
+  },
+  "expected": {
+   "recipe": "describe",
+   "also_accept": [
+    "compare_periods"
+   ],
+   "params": {
+    "measure": "turnaround_days"
+   }
+  }
+ },
+ {
+  "question": "Work out what influences claim denial, and check whether billed amount and days to submit are related",
+  "category": "two_requests",
+  "columns": {
+   "claim_ref": "id",
+   "denied": "measure",
+   "billed_amount": "measure",
+   "days_to_submit": "measure",
+   "payer": "dimension",
+   "coder": "high_card_dimension"
+  },
+  "expected": {
+   "recipe": "regress",
+   "also_accept": [
+    "correlate"
+   ],
+   "params": {
+    "outcome": "denied"
+   }
+  }
+ },
+ {
+  "question": "Highlight abnormal days for refunds, plus total refunds per marketplace",
+  "category": "two_requests",
+  "columns": {
+   "refund_date": "time",
+   "marketplace": "dimension",
+   "refund_total": "measure",
+   "refund_reason": "dimension",
+   "order_ref": "id"
+  },
+  "expected": {
+   "recipe": "anomalies",
+   "also_accept": [
+    "segment"
+   ],
+   "params": {
+    "measure": "refund_total",
+    "time": "refund_date"
+   }
+  }
+ },
+ {
+  "question": "How does last month's cloud kitchen revenue compare with the previous one, and what's driving the change by brand?",
+  "category": "two_requests",
+  "columns": {
+   "sales_day": "time",
+   "virtual_brand": "dimension",
+   "gross_revenue": "measure",
+   "orders": "measure",
+   "app": "dimension"
+  },
+  "expected": {
+   "recipe": "compare_periods",
+   "also_accept": [
+    "segment"
+   ],
+   "params": {
+    "measure": "gross_revenue",
+    "time": "sales_day",
+    "window": "last_month",
+    "dimension": "virtual_brand"
+   }
+  }
+ },
+ {
+  "question": "Do season ticket holders renew each year, and does their concession spend go up the longer they stay?",
+  "category": "two_requests",
+  "columns": {
+   "holder_id": "id",
+   "match_date": "time",
+   "concession_spend": "measure",
+   "stand": "dimension",
+   "seat_category": "dimension"
+  },
+  "expected": {
+   "recipe": "cohort_retention",
+   "also_accept": [
+    "trend"
+   ],
+   "params": {
+    "id": "holder_id",
+    "time": "match_date",
+    "measure": "concession_spend"
+   }
+  }
+ },
+ {
+  "question": "how much do we make per territory",
+  "category": "loose_column_names",
+  "columns": {
+   "terr_cd": "dimension",
+   "net_rev_eur": "measure",
+   "units_shp": "measure",
+   "bk_date": "time",
+   "acct_no": "id"
+  },
+  "expected": {
+   "recipe": "segment",
+   "also_accept": [],
+   "params": {
+    "measure": "net_rev_eur",
+    "dimension": "terr_cd"
+   }
+  }
+ },
+ {
+  "question": "has turnaround been getting better",
+  "category": "loose_column_names",
+  "columns": {
+   "spec_rcvd_dt": "time",
+   "bench": "dimension",
+   "tat_hrs": "measure",
+   "spec_count": "measure",
+   "priority_flag": "dimension"
+  },
+  "expected": {
+   "recipe": "trend",
+   "also_accept": [
+    "compare_periods"
+   ],
+   "params": {
+    "measure": "tat_hrs",
+    "time": "spec_rcvd_dt"
+   }
+  }
+ },
+ {
+  "question": "what's the normal ticket price",
+  "category": "loose_column_names",
+  "columns": {
+   "txn_ref": "id",
+   "tkt_px_gbp": "measure",
+   "perf_dt": "time",
+   "seat_zone": "dimension",
+   "fees_gbp": "measure"
+  },
+  "expected": {
+   "recipe": "describe",
+   "also_accept": [],
+   "params": {
+    "measure": "tkt_px_gbp"
+   }
+  }
+ },
+ {
+  "question": "is weight linked to shipping cost",
+  "category": "loose_column_names",
+  "columns": {
+   "awb": "id",
+   "chg_wt_kg": "measure",
+   "frt_charge_usd": "measure",
+   "pcs": "measure",
+   "dest_iata": "high_card_dimension"
+  },
+  "expected": {
+   "recipe": "correlate",
+   "also_accept": [
+    "regress"
+   ],
+   "params": {
+    "measures": [
+     "chg_wt_kg",
+     "frt_charge_usd"
+    ]
+   }
+  }
+ },
+ {
+  "question": "what's driving readmits",
+  "category": "loose_column_names",
+  "columns": {
+   "mrn": "id",
+   "readmit_30d_flag": "measure",
+   "index_los": "measure",
+   "age_yrs": "measure",
+   "comorb_idx": "measure",
+   "dischg_dispo": "dimension"
+  },
+  "expected": {
+   "recipe": "regress",
+   "also_accept": [],
+   "params": {
+    "outcome": "readmit_30d_flag"
+   }
+  }
+ },
+ {
+  "question": "any strange jumps in the power draw",
+  "category": "loose_column_names",
+  "columns": {
+   "ts_utc": "time",
+   "rack_id": "high_card_dimension",
+   "pwr_w": "measure",
+   "inlet_c": "measure",
+   "hall": "dimension"
+  },
+  "expected": {
+   "recipe": "anomalies",
+   "also_accept": [],
+   "params": {
+    "measure": "pwr_w",
+    "time": "ts_utc"
+   }
+  }
+ },
+ {
+  "question": "which creative got better signups",
+  "category": "loose_column_names",
+  "columns": {
+   "cookie_id": "id",
+   "creative_cell": "dimension",
+   "reg_complete": "measure",
+   "cpc_usd": "measure",
+   "geo": "dimension"
+  },
+  "expected": {
+   "recipe": "ab_test",
+   "also_accept": [],
+   "params": {
+    "arm": "creative_cell",
+    "outcome": "reg_complete"
+   }
+  }
+ },
+ {
+  "question": "headcount now vs a quarter ago",
+  "category": "loose_column_names",
+  "columns": {
+   "eff_dt": "time",
+   "org_unit": "dimension",
+   "hc_active": "measure",
+   "hc_open_reqs": "measure",
+   "loc": "dimension"
+  },
+  "expected": {
+   "recipe": "compare_periods",
+   "also_accept": [],
+   "params": {
+    "measure": "hc_active",
+    "time": "eff_dt",
+    "window": "last_quarter"
+   }
+  }
+ },
+ {
+  "question": "are guests repeat visitors",
+  "category": "loose_column_names",
+  "columns": {
+   "gst_key": "id",
+   "arr_dt": "time",
+   "fol_rev": "measure",
+   "rm_typ": "dimension",
+   "mkt_seg": "dimension"
+  },
+  "expected": {
+   "recipe": "cohort_retention",
+   "also_accept": [],
+   "params": {
+    "id": "gst_key",
+    "time": "arr_dt"
+   }
+  }
+ },
+ {
+  "question": "what's in this dump",
+  "category": "loose_column_names",
+  "columns": {
+   "col_a": "id",
+   "col_b": "time",
+   "col_c": "dimension",
+   "col_d": "measure",
+   "free_txt": "text"
+  },
+  "expected": {
+   "recipe": "profile",
+   "also_accept": [],
+   "params": {}
+  }
+ },
+ {
+  "question": "enroll numbrs by campuss",
+  "category": "typos",
+  "columns": {
+   "term_start": "time",
+   "campus": "dimension",
+   "enrollment": "measure",
+   "dropouts": "measure",
+   "program_area": "dimension"
+  },
+  "expected": {
+   "recipe": "segment",
+   "also_accept": [],
+   "params": {
+    "measure": "enrollment",
+    "dimension": "campus"
+   }
+  }
+ },
+ {
+  "question": "hows teh occupncy trnding",
+  "category": "typos",
+  "columns": {
+   "night": "time",
+   "lodge": "dimension",
+   "occupancy": "measure",
+   "avg_daily_rate": "measure",
+   "walk_ins": "measure"
+  },
+  "expected": {
+   "recipe": "trend",
+   "also_accept": [],
+   "params": {
+    "measure": "occupancy",
+    "time": "night"
+   }
+  }
+ },
+ {
+  "question": "distrubution of ordr wieght plz",
+  "category": "typos",
+  "columns": {
+   "consignment": "id",
+   "order_weight": "measure",
+   "pallets": "measure",
+   "dock": "dimension",
+   "loaded_at": "time"
+  },
+  "expected": {
+   "recipe": "describe",
+   "also_accept": [],
+   "params": {
+    "measure": "order_weight"
+   }
+  }
+ },
+ {
+  "question": "do temprature and sails of ice creem corelate",
+  "category": "typos",
+  "columns": {
+   "sale_day": "time",
+   "kiosk": "dimension",
+   "temperature_c": "measure",
+   "ice_cream_sales": "measure",
+   "rain_mm": "measure"
+  },
+  "expected": {
+   "recipe": "correlate",
+   "also_accept": [],
+   "params": {
+    "measures": [
+     "temperature_c",
+     "ice_cream_sales"
+    ]
+   }
+  }
+ },
+ {
+  "question": "anomolies in transacton valus?",
+  "category": "typos",
+  "columns": {
+   "wire_id": "id",
+   "value_date": "time",
+   "counterparty": "high_card_dimension",
+   "transaction_value": "measure",
+   "currency": "dimension"
+  },
+  "expected": {
+   "recipe": "anomalies",
+   "also_accept": [],
+   "params": {
+    "measure": "transaction_value"
+   }
+  }
+ },
+ {
+  "question": "is the new buton colour beter for purchses",
+  "category": "typos",
+  "columns": {
+   "browser_id": "id",
+   "button_colour": "dimension",
+   "purchased": "measure",
+   "seen_at": "time",
+   "os": "dimension"
+  },
+  "expected": {
+   "recipe": "ab_test",
+   "also_accept": [],
+   "params": {
+    "arm": "button_colour",
+    "outcome": "purchased"
+   }
+  }
+ },
+ {
+  "question": "custmer retenton over tme",
+  "category": "typos",
+  "columns": {
+   "client_id": "id",
+   "service_date": "time",
+   "service_line": "dimension",
+   "charge": "measure",
+   "branch": "dimension"
+  },
+  "expected": {
+   "recipe": "cohort_retention",
+   "also_accept": [],
+   "params": {
+    "id": "client_id",
+    "time": "service_date"
+   }
+  }
+ },
+ {
+  "question": "last yr vs this yr membreship dues",
+  "category": "typos",
+  "columns": {
+   "dues_date": "time",
+   "chapter": "dimension",
+   "dues_paid": "measure",
+   "member_no": "id",
+   "tier": "dimension"
+  },
+  "expected": {
+   "recipe": "compare_periods",
+   "also_accept": [],
+   "params": {
+    "measure": "dues_paid",
+    "time": "dues_date",
+    "window": "last_year"
+   }
+  }
+ },
+ {
+  "question": "waht afects fuel consumtion the most",
+  "category": "typos",
+  "columns": {
+   "voyage_id": "id",
+   "fuel_consumption_t": "measure",
+   "avg_speed_kn": "measure",
+   "cargo_t": "measure",
+   "wave_height_m": "measure",
+   "vessel": "dimension"
+  },
+  "expected": {
+   "recipe": "regress",
+   "also_accept": [],
+   "params": {
+    "outcome": "fuel_consumption_t"
+   }
+  }
+ },
+ {
+  "question": "Does longer training actually make technicians close jobs faster?",
+  "category": "causal",
+  "columns": {
+   "tech_id": "id",
+   "training_hours": "measure",
+   "avg_close_hours": "measure",
+   "years_exp": "measure",
+   "region": "dimension"
+  },
+  "expected": {
+   "recipe": "regress",
+   "also_accept": [
+    "correlate"
+   ],
+   "params": {
+    "outcome": "avg_close_hours",
+    "measures": [
+     "training_hours"
+    ]
+   }
+  }
+ },
+ {
+  "question": "is it the price hike or the slower shipping that's hurting our repeat-purchase score?",
+  "category": "causal",
+  "columns": {
+   "wk_of": "time",
+   "price_index": "measure",
+   "ship_days": "measure",
+   "repeat_purchase_score": "measure",
+   "dept": "dimension"
+  },
+  "expected": {
+   "recipe": "regress",
+   "also_accept": [],
+   "params": {
+    "outcome": "repeat_purchase_score",
+    "measures": [
+     "price_index",
+     "ship_days"
+    ]
+   }
+  }
+ },
+ {
+  "question": "We randomly gave some borrowers payment reminders by app. Did that lower missed payments?",
+  "category": "causal",
+  "columns": {
+   "borrower_ref": "id",
+   "reminder_arm": "dimension",
+   "missed_payment": "measure",
+   "principal": "measure",
+   "due_date": "time"
+  },
+  "expected": {
+   "recipe": "ab_test",
+   "also_accept": [],
+   "params": {
+    "arm": "reminder_arm",
+    "outcome": "missed_payment"
+   }
+  }
+ },
+ {
+  "question": "Why do some machines break down so much more often than others?",
+  "category": "causal",
+  "columns": {
+   "asset_tag": "id",
+   "breakdowns": "measure",
+   "machine_age": "measure",
+   "run_hours": "measure",
+   "days_since_service": "measure",
+   "hall": "dimension"
+  },
+  "expected": {
+   "recipe": "regress",
+   "also_accept": [
+    "segment"
+   ],
+   "params": {
+    "outcome": "breakdowns"
+   }
+  }
+ },
+ {
+  "question": "what's the impact of lead response time on win rate",
+  "category": "causal",
+  "columns": {
+   "opp_id": "id",
+   "response_minutes": "measure",
+   "won": "measure",
+   "opp_amount": "measure",
+   "lead_origin": "dimension"
+  },
+  "expected": {
+   "recipe": "regress",
+   "also_accept": [
+    "correlate"
+   ],
+   "params": {
+    "outcome": "won",
+    "measures": [
+     "response_minutes"
+    ]
+   }
+  }
+ },
+ {
+  "question": "Something caused energy use to shoot up on a few days. Which days were they?",
+  "category": "causal",
+  "columns": {
+   "meter_day": "time",
+   "campus_block": "dimension",
+   "energy_kwh": "measure",
+   "degree_days": "measure"
+  },
+  "expected": {
+   "recipe": "anomalies",
+   "also_accept": [],
+   "params": {
+    "measure": "energy_kwh",
+    "time": "meter_day"
+   }
+  }
+ },
+ {
+  "question": "did the loyalty program make people come back more often over the months?",
+  "category": "causal",
+  "columns": {
+   "card_no": "id",
+   "swipe_date": "time",
+   "enrolled_in_loyalty": "dimension",
+   "purchase_total": "measure",
+   "outlet": "dimension"
+  },
+  "expected": {
+   "recipe": "cohort_retention",
+   "also_accept": [
+    "ab_test"
+   ],
+   "params": {
+    "id": "card_no",
+    "time": "swipe_date"
+   }
+  }
+ },
+ {
+  "question": "Is rainfall the reason some stores sell fewer patio sets?",
+  "category": "causal",
+  "columns": {
+   "week_of": "time",
+   "store_name": "high_card_dimension",
+   "rainfall": "measure",
+   "patio_sets_sold": "measure",
+   "promo_depth": "measure"
+  },
+  "expected": {
+   "recipe": "regress",
+   "also_accept": [
+    "correlate"
+   ],
+   "params": {
+    "outcome": "patio_sets_sold",
+    "measures": [
+     "rainfall"
+    ]
+   }
+  }
+ },
+ {
+  "question": "what's causing the gap in no-show rates between our locations",
+  "category": "causal",
+  "columns": {
+   "slot_date": "time",
+   "location": "dimension",
+   "no_show_rate": "measure",
+   "reminder_hours_before": "measure",
+   "lead_days": "measure",
+   "specialty": "dimension"
+  },
+  "expected": {
+   "recipe": "regress",
+   "also_accept": [
+    "segment"
+   ],
+   "params": {
+    "outcome": "no_show_rate"
+   }
+  }
+ },
+ {
+  "question": "Compose a haiku for our retiring warehouse manager",
+  "category": "off_topic",
+  "columns": {
+   "move_date": "time",
+   "aisle": "dimension",
+   "cartons_moved": "measure",
+   "forklift_id": "id"
+  },
+  "expected": {
+   "recipe": null,
+   "also_accept": [],
+   "params": {}
+  }
+ },
+ {
+  "question": "Is it going to rain at the orchard this weekend?",
+  "category": "off_topic",
+  "columns": {
+   "pick_date": "time",
+   "block": "dimension",
+   "bins_filled": "measure",
+   "labor_cost": "measure"
+  },
+  "expected": {
+   "recipe": null,
+   "also_accept": [],
+   "params": {}
+  }
+ },
+ {
+  "question": "please reword this: 'per my last email, the invoice is still overdue' so it sounds friendlier",
+  "category": "off_topic",
+  "columns": {
+   "invoice_ref": "id",
+   "due_on": "time",
+   "debtor": "high_card_dimension",
+   "outstanding": "measure"
+  },
+  "expected": {
+   "recipe": null,
+   "also_accept": [],
+   "params": {}
+  }
+ },
+ {
+  "question": "When did the Berlin Wall come down?",
+  "category": "off_topic",
+  "columns": {
+   "exhibit_id": "id",
+   "loan_date": "time",
+   "collection": "dimension",
+   "insured_value": "measure"
+  },
+  "expected": {
+   "recipe": null,
+   "also_accept": [],
+   "params": {}
+  }
+ },
+ {
+  "question": "are you a real person?",
+  "category": "off_topic",
+  "columns": {
+   "chat_id": "id",
+   "started": "time",
+   "queue_name": "dimension",
+   "resolution_min": "measure"
+  },
+  "expected": {
+   "recipe": null,
+   "also_accept": [],
+   "params": {}
+  }
+ },
+ {
+  "question": "What's our cash position and runway?",
+  "category": "off_topic",
+  "columns": {
+   "booking_ref": "id",
+   "class_date": "time",
+   "instructor": "dimension",
+   "attendees": "measure",
+   "class_fee": "measure"
+  },
+  "expected": {
+   "recipe": null,
+   "also_accept": [],
+   "params": {}
+  }
+ },
+ {
+  "question": "How satisfied are our drivers with their routes?",
+  "category": "off_topic",
+  "columns": {
+   "route_id": "id",
+   "run_date": "time",
+   "stops": "measure",
+   "km_driven": "measure",
+   "depot": "dimension"
+  },
+  "expected": {
+   "recipe": null,
+   "also_accept": [],
+   "params": {}
+  }
+ },
+ {
+  "question": "Suggest a name for our new loyalty program",
+  "category": "off_topic",
+  "columns": {
+   "member_ref": "id",
+   "joined": "time",
+   "home_store": "dimension",
+   "lifetime_spend": "measure"
+  },
+  "expected": {
+   "recipe": null,
+   "also_accept": [],
+   "params": {}
+  }
+ },
+ {
+  "question": "what is 17% of 4,380",
+  "category": "off_topic",
+  "columns": {
+   "job_id": "id",
+   "quoted_on": "time",
+   "job_kind": "dimension",
+   "quote_amount": "measure"
+  },
+  "expected": {
+   "recipe": null,
+   "also_accept": [],
+   "params": {}
+  }
+ },
+ {
+  "question": "Who won the World Cup in 2018?",
+  "category": "off_topic",
+  "columns": {
+   "sku_code": "high_card_dimension",
+   "sold_on": "time",
+   "units_sold": "measure",
+   "league_merch_type": "dimension"
+  },
+  "expected": {
+   "recipe": null,
+   "also_accept": [],
+   "params": {}
+  }
+ },
+ {
+  "question": "ugh, long week. any plans for the holidays?",
+  "category": "off_topic",
+  "columns": {
+   "shift_id": "id",
+   "shift_start": "time",
+   "ward": "dimension",
+   "nurse_hours": "measure"
+  },
+  "expected": {
+   "recipe": null,
+   "also_accept": [],
+   "params": {}
+  }
+ },
+ {
+  "question": "How do I make a pivot table in Excel?",
+  "category": "off_topic",
+  "columns": {
+   "ledger_id": "id",
+   "entry_date": "time",
+   "account_name": "dimension",
+   "debit": "measure",
+   "credit": "measure"
+  },
+  "expected": {
+   "recipe": null,
+   "also_accept": [],
+   "params": {}
+  }
+ },
+ {
+  "question": "Which of our competitors cut their prices this spring?",
+  "category": "off_topic",
+  "columns": {
+   "order_key": "id",
+   "order_day": "time",
+   "product_group": "dimension",
+   "net_price": "measure",
+   "quantity": "measure"
+  },
+  "expected": {
+   "recipe": null,
+   "also_accept": [],
+   "params": {}
+  }
+ },
+ {
+  "question": "show me the website bounce rate for the pricing page",
+  "category": "off_topic",
+  "columns": {
+   "contract_id": "id",
+   "signed_on": "time",
+   "account_owner": "dimension",
+   "contract_value": "measure",
+   "term_length": "measure"
+  },
+  "expected": {
+   "recipe": null,
+   "also_accept": [],
+   "params": {}
+  }
+ },
+ {
+  "question": "Draft an agenda for Monday's safety meeting",
+  "category": "off_topic",
+  "columns": {
+   "incident_ref": "id",
+   "occurred_on": "time",
+   "work_area": "dimension",
+   "lost_hours": "measure"
+  },
+  "expected": {
+   "recipe": null,
+   "also_accept": [],
+   "params": {}
+  }
+ },
+ {
+  "question": "recommend a good book on leadership",
+  "category": "off_topic",
+  "columns": {
+   "review_id": "id",
+   "review_date": "time",
+   "manager": "high_card_dimension",
+   "rating_score": "measure"
+  },
+  "expected": {
+   "recipe": null,
+   "also_accept": [],
+   "params": {}
+  }
+ },
+ {
+  "question": "What's the current exchange rate from yen to dollars?",
+  "category": "off_topic",
+  "columns": {
+   "export_id": "id",
+   "export_date": "time",
+   "dest_country": "dimension",
+   "invoice_jpy": "measure"
+  },
+  "expected": {
+   "recipe": null,
+   "also_accept": [],
+   "params": {}
+  }
+ }
+]
