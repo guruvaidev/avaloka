@@ -270,10 +270,11 @@
   "expected": {
    "recipe": "segment",
    "params": {
-    "measure": "revenue",
-    "dimension": "product"
+    "measure": "revenue"
    },
-   "flags": []
+   "flags": [
+    "ambiguous"
+   ]
   }
  },
  {

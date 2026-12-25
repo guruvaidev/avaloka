@@ -66,6 +66,12 @@ line carries those notes too.
 
 ### Fixed
 
+- **Instant Analysis reads more ways of asking.** "Not the trend, just the total"
+  no longer runs a trend, "versus a year ago" compares with last year rather
+  than the period before, a request to write something is not analysed, common
+  misspellings of analysis words are understood, and more everyday phrasings
+  are recognised. Two new sets of harder questions measure it
+  (`tests/recipes/intent_questions/`).
 - **`avaloka train` works when a text column has missing values.** The Data
   Engineer trims whitespace through pandas' nullable `string` dtype, which marks
   a missing value as `<NA>`; scikit-learn's imputer found missing values with
