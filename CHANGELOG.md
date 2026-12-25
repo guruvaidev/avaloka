@@ -66,6 +66,20 @@ line carries those notes too.
 
 ### Fixed
 
+- **`avaloka train` works when a text column has missing values.** The Data
+  Engineer trims whitespace through pandas' nullable `string` dtype, which marks
+  a missing value as `<NA>`; scikit-learn's imputer found missing values with
+  `X != X`, and `pd.NA` refuses to be a boolean, so training stopped with
+  "boolean value of NA is ambiguous" on any dataset with a missing text value
+  (Kaggle Titanic, the UCI diabetes readmission data). The preprocessing pipeline
+  now converts `<NA>` to `np.nan` before imputing, so it also holds when a fitted
+  pipeline predicts on such rows. This was defect F1 in `docs/TEST_PLAN-CLI.md`
+  (`avaloka/modeling.py`, `tests/avaloka/test_modeling_missing_text_features.py`).
+- **A grouped goal that cannot be answered as asked now says so.** "Revenue per
+  units by region" returned total revenue, and "by region and product" grouped by
+  region only, neither saying anything was left out. Both now report that no
+  comparison was calculated and why. A column named in a filter, as in "by region
+  where channel is w", is not treated as a second group.
 - **A data transfer no longer writes without a readable review or after a failed check.** A
   reviewer call that failed, a reply that could not be read, or a verdict given as text used
   to count as approval, and a repaired transform that failed the syntax or schema check could
