@@ -9,11 +9,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Changes land here first and move under a version heading when that version
 is cut. Nothing is waiting here at the moment.
 
-## [2.0.0] — unreleased
+## [2.0.0] — 2026-12-25
 
-Not yet released: the date is set when 2.0.0 is tagged and published. This
-entry holds everything since the 2.0 pre-release notes below, and the 2.0.0 line
-carries those notes too.
+This entry holds everything since the 2.0 pre-release notes below, and the 2.0.0
+line carries those notes too.
 
 ### Added
 
