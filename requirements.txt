@@ -61,8 +61,8 @@ scipy>=1.11.0
 matplotlib>=3.7.0
 
 # Cloud and Infrastructure
-boto3==1.41.5
-botocore==1.41.5
+boto3==1.45.6
+botocore==1.45.6
 aiobotocore==2.26.0
 kubernetes
 
@@ -73,7 +73,7 @@ uvicorn[standard]~=0.35
 # deps image 0.22.1. The API no longer runs on it (--loop asyncio, see
 # deploy/docker/Dockerfile.api: 0.23.0 segfaulted the API); other uvicorn
 # services still pick it up, so hold it at the version the gate runs.
-uvloop==0.22.1
+uvloop==0.24.0
 python-multipart~=0.0.20
 httpx>=0.27
 pydantic>=2.7
@@ -108,7 +108,7 @@ python-dotenv>=1.0.0
 pyyaml>=6.0
 
 # Testing Framework
-pytest==9.1.1
+pytest==9.2.0
 pytest-cov>=4.1.0
 
 # Utilities
@@ -132,7 +132,7 @@ scikit-learn>=1.3.0
 # [auth]: the chart's tracking server runs from this image as
 # `mlflow server --app-name basic-auth`, which imports Flask-WTF for CSRF and
 # refuses to start without it (mlflow.auth in deploy/helm/avaloka/values.yaml).
-mlflow[auth]==3.17.2
+mlflow[auth]==3.19.0
 # mlflow.sklearn saves through skops and audits the file before logging it.
 # Unlisted, skops floated: 0.16.0 in a fresh image, 0.15.0 in CI. 0.16 rejects
 # the tree types HistGradientBoosting and RandomForest need, so training failed
@@ -154,8 +154,8 @@ skops==0.16.0
 # scripts/environment-intel-mac.yml (conda-forge skipped Ray 2.56.0, hence
 # 2.57.0). pip finds them already installed. Every other platform, Intel Linux
 # servers included, takes the first line.
-ray[air,serve]==2.56.0 ; sys_platform != "darwin" or platform_machine != "x86_64"
-ray[air,serve]==2.57.0 ; sys_platform == "darwin" and platform_machine == "x86_64"
+ray[air,serve]==2.61.0 ; sys_platform != "darwin" or platform_machine != "x86_64"
+ray[air,serve]==2.61.0 ; sys_platform == "darwin" and platform_machine == "x86_64"
 # conda's Ray brings OpenTelemetry's HTTP exporter; chromadb then has pip upgrade
 # the shared parts of the family past it. Lift the exporter with them.
 opentelemetry-exporter-otlp-proto-http>=1.45.2 ; sys_platform == "darwin" and platform_machine == "x86_64"
@@ -177,8 +177,8 @@ onnx>=1.15.0
 # ORT_DISABLE_TELEMETRY opt-out is tested (tests/test_thirdparty_optout.py).
 # A bump re-runs that test against the new build before it ships.
 # Intel Macs: 1.23.2 is the last release with an x86_64 macOS wheel (macOS 13+).
-onnxruntime==1.31.0 ; sys_platform != "darwin" or platform_machine != "x86_64"
-onnxruntime==1.23.2 ; sys_platform == "darwin" and platform_machine == "x86_64"
+onnxruntime==1.32.0 ; sys_platform != "darwin" or platform_machine != "x86_64"
+onnxruntime==1.32.0 ; sys_platform == "darwin" and platform_machine == "x86_64"
 onnxscript
 
 # Advanced ML Libraries
@@ -214,7 +214,7 @@ pymysql>=1.1.0
 google-auth>=2.23.0
 
 
-celery==5.6.3
+celery==5.7.0
 celery-redbeat==2.4.2
 azure-storage-blob
 supabase>=2.0.0
@@ -239,12 +239,12 @@ sse-starlette>=2.1.0,<2.2.0
 
 
 # GCS streaming (register-existing-storage fast path)
-gcsfs==2026.6.0
+gcsfs==2026.12.0
 
 #data transfer
 sentence_transformers>=3.2.1
 daft>=0.7.1,<0.8
-sqlglot==30.27.0
+sqlglot==30.41.0
 connectorx
 markdownify
 chromadb
@@ -271,18 +271,18 @@ langchain_anthropic>=1.4.6,<2
 # -gm62, -qccp, -vxq7) and, through the cap, held dvc's dulwich below its fixes.
 # Nothing in app/ or avaloka/ imports urllib3 directly; it is used via requests,
 # botocore, kubernetes, docker and kaggle.
-urllib3==2.8.0
+urllib3==2.8.1
 # Transitive, via dvc / scmrepo / dvc-studio-client, which all accept 1.x. Left
 # to the resolver it still lands on 0.24.1 (seven high advisories, e.g.
 # GHSA-9277-mp7x-85jf); 1.2.9 is the smallest release that clears them all.
-dulwich==1.2.9
+dulwich==1.2.22
 charset-normalizer>=3.5.2   # MIT; replaces chardet (LGPL, ASF Category X)
 psutil>=5.9.0              # for memory stats in test scripts
-s3fs==2026.6.0
+s3fs==2026.9.0
 
 
 # WBS 0.6 — Integration test dependencies
-pytest==9.1.1
+pytest==9.2.0
 pytest-asyncio>=0.23.0
 pytest-mock>=3.12.0
 
