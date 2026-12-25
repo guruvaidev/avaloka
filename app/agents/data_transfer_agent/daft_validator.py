@@ -14,8 +14,10 @@ from app.agents.data_transfer_agent.dta_state import DaftCodingAgentState as Cod
 from app.agents.validator import (
     DataFrameColumnVisitor,
     StrAccessorOnDfVisitor,
+    _MALFORMED_VERDICT,
     _coerce_message_content,
     _extract_json_dict,
+    _read_verdict_flag,
     syntactic_validator_node,
 )
 
@@ -346,17 +348,21 @@ def logical_semantic_validator_node(state: CodingAgentState) -> dict[str, Any]:
         preview=output_preview_text,
     )
 
-    try:
-        response = validator_llm.invoke([SystemMessage(content=prompt)])
-        logger.debug("Raw LLM review response: %s", response)
-    except Exception:
-        logger.exception("LLM invocation failed during logical validation.")
-        return {
-            "logical_semantic_error": False,
-            "code_validation_feedback": "Reviewer invocation failed; skipping logical validation.",
-        }
+    # One more call for a failed or unreadable reply; after that the review did
+    # not happen, and is handled as an absent reviewer is.
+    for _ in range(2):
+        try:
+            response = validator_llm.invoke([SystemMessage(content=prompt)])
+            logger.debug("Raw LLM review response: %s", response)
+        except Exception:
+            logger.exception("LLM invocation failed during logical validation.")
+            continue
+        result = _parse_review_response(response, strict_mode)
+        if result is not None:
+            return result
 
-    return _parse_review_response(response, strict_mode)
+    return _review_unavailable_result(
+        "The logic review could not run: the reviewer model did not return a usable verdict.")
 
 # Internal helpers
 def logic_review_is_advisory() -> bool:
@@ -364,8 +370,8 @@ def logic_review_is_advisory() -> bool:
     return os.getenv(STRICT_LOGIC_ENV, "1") == "0"
 
 
-def _review_unavailable_result() -> dict[str, Any]:
-    """The review could not run because there is no reviewer model.
+def _review_unavailable_result(message: str | None = None) -> dict[str, Any]:
+    """The review could not run: no reviewer model, or no usable verdict from it.
 
     An absent gate must not report APPROVED. By default this blocks, and it is
     marked ``logic_review_unavailable`` so the caller stops instead of asking
@@ -374,7 +380,8 @@ def _review_unavailable_result() -> dict[str, Any]:
     opt-out is how it is made; then the transfer proceeds and the note reaches
     the user as a warning, as any advisory finding does.
     """
-    message = (
+    skipped = "no reviewer model is configured" if message is None else "there was no usable verdict"
+    message = message or (
         "The logic review could not run because no reviewer model is configured: "
         f"{reviewer_unavailable_reason()}."
     )
@@ -385,7 +392,7 @@ def _review_unavailable_result() -> dict[str, Any]:
         )
         return {
             "logical_semantic_error": False,
-            "code_validation_feedback": "Logic review skipped: no reviewer model is configured.",
+            "code_validation_feedback": f"Logic review skipped: {skipped}.",
             "logical_review_feedback": message,
             "logic_review_unavailable": True,
             "code_validated": False,
@@ -422,10 +429,10 @@ def _serialise_output_preview(output_preview) -> str:
         logger.warning("Could not JSON-serialise output_preview; falling back to str().")
         return str(output_preview[:2])
 
-def _parse_review_response(response: Any, strict_mode: bool) -> dict[str, Any]:
+def _parse_review_response(response: Any, strict_mode: bool) -> dict[str, Any] | None:
     """
     Parse the LLM reviewer's JSON response and map it to a LangGraph state
-    update dict.
+    update dict; None when the reply holds no readable verdict.
     """
     try:
         raw_content = _coerce_message_content(response.content)
@@ -436,7 +443,12 @@ def _parse_review_response(response: Any, strict_mode: bool) -> dict[str, Any]:
 
         logger.debug("Parsed LLM review: %s", review)
 
-        if review.get("is_logically_correct"):
+        # By type, not truthiness: the string "false" is not an approval.
+        verdict = _read_verdict_flag(review, "is_logically_correct")
+        if verdict is _MALFORMED_VERDICT:
+            raise ValueError("Reviewer verdict was not a boolean.")
+
+        if verdict:
             logger.info("Logical review passed.")
             return {
                 "logical_semantic_error": False,
@@ -473,8 +485,5 @@ def _parse_review_response(response: Any, strict_mode: bool) -> dict[str, Any]:
         }
 
     except (json.JSONDecodeError, ValueError, AttributeError):
-        logger.exception("Failed to parse reviewer LLM response; skipping logical validation.")
-        return {
-            "logical_semantic_error": False,
-            "code_validation_feedback": "Reviewer response unparsable; skipping logical validation.",
-        }
+        logger.exception("Failed to parse reviewer LLM response.")
+        return None

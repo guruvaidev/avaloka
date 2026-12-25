@@ -67,6 +67,12 @@ carries those notes too.
 
 ### Fixed
 
+- **A data transfer no longer writes without a readable review or after a failed check.** A
+  reviewer call that failed, a reply that could not be read, or a verdict given as text used
+  to count as approval, and a repaired transform that failed the syntax or schema check could
+  still run. The review is now asked once more and then the transfer is refused;
+  `AVALOKA_STRICT_LOGIC_VALIDATION=0` proceeds with a warning instead.
+
 - **A plain model reply is no longer a way around the data agent's review.** A reply with no
   tool call ended the mission as `content_answer` and skipped the review gate, which small
   local models do in roughly half their runs. A reply that states figures or a table now gets

@@ -856,12 +856,21 @@ def daft_code_generation_pipeline(state: ETLState) -> ETLState:
 
     for attempt in range(max_retries):
         label = f"{attempt + 1}/{max_retries}"
-        logger.info("[%s] Execution attempt %s.", _ts(), label)
 
-        state = execution_agent_node_local(state)
-        execution_failed = bool(state["coder_definition"].get("execution_error"))
+        # A repair that fails the syntax or schema gate is repaired again. It is
+        # never executed, and its flags stay set so that running out of attempts
+        # is reported as the failure it is.
+        rejected = bool(state["coder_definition"].get("syntax_error")
+                        or state["coder_definition"].get("static_semantic_error"))
+        execution_failed = False
+        if rejected:
+            logger.warning("[%s] Attempt %s: code failed validation — not executing it.", _ts(), label)
+        else:
+            logger.info("[%s] Execution attempt %s.", _ts(), label)
+            state = execution_agent_node_local(state)
+            execution_failed = bool(state["coder_definition"].get("execution_error"))
 
-        if not execution_failed:
+        if not rejected and not execution_failed:
             logger.info("[%s] Execution passed (attempt %s) — running logic validator.", _ts(), label)
             state["coder_definition"].update(logical_semantic_validator_node(state["coder_definition"]))
 
@@ -883,7 +892,7 @@ def daft_code_generation_pipeline(state: ETLState) -> ETLState:
                 "[%s]  Logic validator flagged issues (attempt %s): %s",
                 _ts(), label, state["coder_definition"].get("logical_review_feedback"),
             )
-        else:
+        elif execution_failed:
             logger.error(
                 "[%s]  Execution failed (attempt %s): %s",
                 _ts(), label,
@@ -901,26 +910,10 @@ def daft_code_generation_pipeline(state: ETLState) -> ETLState:
         logger.info("[%s] Starting repair cycle %s.", _ts(), label)
         state["coder_definition"].update(daft_coder_node(state["coder_definition"]))
 
-        # Syntax check on repaired code
+        # Syntax and schema checks on repaired code; the next pass reads the flags.
         state["coder_definition"].update(syntactic_validator_node(state["coder_definition"]))
-        if state["coder_definition"].get("syntax_error"):
-            logger.warning("[%s] Repair %s produced invalid syntax — retrying.", _ts(), label)
-            state["coder_definition"]["code_validation_feedback"] = build_composite_feedback(state["coder_definition"])
-            reset_error_flags(state["coder_definition"])
-            continue
-
-        # Schema check on repaired code
-        state["coder_definition"].update(static_semantic_validator_node(state["coder_definition"]))
-        if state["coder_definition"].get("static_semantic_error"):
-            logger.warning("[%s] Repair %s produced schema violation — retrying.", _ts(), label)
-            state["coder_definition"]["code_validation_feedback"] = build_composite_feedback(state["coder_definition"])
-            reset_error_flags(state["coder_definition"])
-            continue
-
-    else:
-        # Loop completed without a `break` — all attempts failed
-        logger.error("[%s] Code generation failed — max retries (%d) exceeded.", _ts(), max_retries)
-        return state
+        if not state["coder_definition"].get("syntax_error"):
+            state["coder_definition"].update(static_semantic_validator_node(state["coder_definition"]))
 
     logger.info("[%s] <<<<<< Code generation pipeline END (started %s).", _ts(), start)
     return state
