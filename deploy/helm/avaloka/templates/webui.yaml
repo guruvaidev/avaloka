@@ -56,6 +56,19 @@ spec:
             # config.ts); without it the app shows a "Missing ... secret" banner.
             - name: PRIMARY_SUPABASE_SERVICE_ROLE_KEY
               value: {{ .Values.supabase.serviceKey | quote }}
+            # Bearer token for writes to the public blog and image-upload routes.
+            # Optional: with no secret named the variable is absent and the UI
+            # server refuses every write. The Secret is created by the operator;
+            # the chart never carries its value.
+            {{- $bk := .Values.webui.blogApiKey | default dict }}
+            {{- if $bk.existingSecret }}
+            - name: BLOG_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $bk.existingSecret | quote }}
+                  key: {{ $bk.secretKey | default "BLOG_API_KEY" | quote }}
+                  optional: true
+            {{- end }}
             # Who may run the support desk (server functions read it; the browser
             # never sees the list). Empty means no account is an admin.
             - name: ADMIN_EMAILS

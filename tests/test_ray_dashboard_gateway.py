@@ -156,3 +156,22 @@ def test_heartbeat_keeps_the_users_cluster_alive(monkeypatch):
                 hooks={"touch_user_ray_cluster": lambda uid: touched.append(uid)}, monkeypatch=monkeypatch)
     assert c.post("/api/ray/heartbeat").status_code == 200
     assert touched == ["user-a"]
+
+@pytest.mark.parametrize("env,user_cluster,expected", [
+    ({}, None, False),  # compose quickstart: no Ray at all
+    ({"RAY_DASHBOARD_URL": "http://ray:8265"}, None, True),
+    ({"RAY_DASHBOARD_UPSTREAM": "ray:8265"}, None, True),
+    ({"KUBERNETES_SERVICE_HOST": "10.0.0.1"}, None, True),  # the chart's own /ray/ proxy
+    ({}, {"state": "stopped"}, True),  # a cluster of their own, started on click
+])
+def test_status_says_whether_there_is_a_dashboard_to_open(monkeypatch, env, user_cluster, expected):
+    for name in ("RAY_DASHBOARD_URL", "RAY_DASHBOARD_UPSTREAM", "KUBERNETES_SERVICE_HOST"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    hooks = {"user_ray_cluster": lambda uid: user_cluster,
+             "cluster_status": lambda: {"configured": False, "reachable": False}}
+    c = _client({"data_transfer"}, hooks=hooks, monkeypatch=monkeypatch)
+    r = c.get("/api/ray/status")
+    assert r.status_code == 200, r.text
+    assert r.json()["dashboard"] is expected

@@ -6,8 +6,12 @@
 # itself, which is a different program entirely.
 
 FROM python:3.12-slim AS runtime
-# Third-party usage beacons off by default (app/core/thirdparty_optout.py says
-# what each switch silences). Override with `-e` or the pod spec to opt back in.
+# Third-party usage beacons, and botocore's instance-metadata credential probe,
+# off by default (app/core/thirdparty_optout.py says what each one silences:
+# daft -> scarf.sh, onnxruntime -> events.data.microsoft.com, chroma, mlflow,
+# HF hub, dvc, Ray usage stats, streamlit, langgraph-cli and its PyPI version check; 169.254.169.254). A deployment opts
+# back in by setting the variable itself, e.g. AWS_EC2_METADATA_DISABLED=false
+# to use the VM's instance credentials.
 ENV DO_NOT_TRACK=true \
     SCARF_NO_ANALYTICS=true \
     ORT_DISABLE_TELEMETRY=1 \
@@ -19,7 +23,8 @@ ENV DO_NOT_TRACK=true \
     RAY_USAGE_STATS_REPORT_URL=http://127.0.0.1:9/ \
     STREAMLIT_BROWSER_GATHER_USAGE_STATS=false \
     LANGGRAPH_CLI_NO_ANALYTICS=1 \
-    LANGGRAPH_NO_VERSION_CHECK=true
+    LANGGRAPH_NO_VERSION_CHECK=true \
+    AWS_EC2_METADATA_DISABLED=true
 
 # Fail fast, do not buffer logs, and do not litter the image with .pyc files.
 ENV PYTHONDONTWRITEBYTECODE=1 \

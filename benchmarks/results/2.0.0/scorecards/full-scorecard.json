@@ -1,0 +1,347 @@
+{
+ "schema_version": 1,
+ "commit": null,
+ "generated_at": "2026-12-09T07:36:52+00:00",
+ "overall_score": 0.9107,
+ "n_runs": 56,
+ "n_passed": 51,
+ "commit_pinned": "4baa755b363bb034a71a801fdf65b0ad9feae164",
+ "runs": [
+  {
+   "task": "de_ingestion_parity_churn",
+   "passed": true,
+   "score": 1.0,
+   "family": "data_engineering"
+  },
+  {
+   "task": "de_ingestion_parity_churn",
+   "passed": true,
+   "score": 1.0,
+   "family": "data_engineering"
+  },
+  {
+   "task": "de_ingestion_parity_churn",
+   "passed": true,
+   "score": 1.0,
+   "family": "data_engineering"
+  },
+  {
+   "task": "de_data_quality_dirty",
+   "passed": true,
+   "score": 1.0,
+   "family": "data_engineering"
+  },
+  {
+   "task": "de_data_quality_dirty",
+   "passed": true,
+   "score": 1.0,
+   "family": "data_engineering"
+  },
+  {
+   "task": "de_workload_routing_sampled",
+   "passed": true,
+   "score": 1.0,
+   "family": "data_engineering"
+  },
+  {
+   "task": "de_batch_exact_convergence",
+   "passed": true,
+   "score": 1.0,
+   "family": "data_engineering"
+  },
+  {
+   "task": "de_null_words_stay_categories",
+   "passed": true,
+   "score": 1.0,
+   "family": "data_engineering"
+  },
+  {
+   "task": "de_spreadsheet_header_is_found",
+   "passed": true,
+   "score": 1.0,
+   "family": "data_engineering"
+  },
+  {
+   "task": "de_spreadsheet_null_words_stay_categories",
+   "passed": true,
+   "score": 1.0,
+   "family": "data_engineering"
+  },
+  {
+   "task": "ds_classification_churn",
+   "passed": true,
+   "score": 1.0,
+   "family": "data_science"
+  },
+  {
+   "task": "ds_classification_churn",
+   "passed": true,
+   "score": 1.0,
+   "family": "data_science"
+  },
+  {
+   "task": "ds_regression_housing",
+   "passed": true,
+   "score": 1.0,
+   "family": "data_science"
+  },
+  {
+   "task": "ds_leakage_detection",
+   "passed": true,
+   "score": 1.0,
+   "family": "data_science"
+  },
+  {
+   "task": "ds_temporal_split_on_time_ordered_data",
+   "passed": true,
+   "score": 1.0,
+   "family": "data_science"
+  },
+  {
+   "task": "ds_constant_column_does_not_break_training",
+   "passed": true,
+   "score": 1.0,
+   "family": "data_science"
+  },
+  {
+   "task": "ds_continuous_features_reach_the_model",
+   "passed": true,
+   "score": 1.0,
+   "family": "data_science"
+  },
+  {
+   "task": "ds_no_signal_is_reported_as_no_signal",
+   "passed": true,
+   "score": 1.0,
+   "family": "data_science"
+  },
+  {
+   "task": "ds_analysis_gating_and_swarm",
+   "passed": true,
+   "score": 1.0,
+   "family": "data_science"
+  },
+  {
+   "task": "ds_analysis_gating_and_swarm",
+   "passed": true,
+   "score": 1.0,
+   "family": "data_science"
+  },
+  {
+   "task": "ds_unresolved_metric_is_not_answered",
+   "passed": true,
+   "score": 1.0,
+   "family": "data_science"
+  },
+  {
+   "task": "fmt_reads_avro",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "fmt_reads_json",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "fmt_reads_jsonl",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "fmt_reads_ndjson",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "fmt_reads_orc",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "fmt_reads_parquet",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "fmt_reads_tsv",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "fmt_reads_xml",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "xlsx_decoy_sheet_outweighs_the_answer",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "xlsx_footnote_markers_on_labels",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "xlsx_merged_header_cells",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "xlsx_multi_sheet_data_on_sheet_two",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "xlsx_owner_file_shape",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "xlsx_parenthesised_negatives",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "xlsx_sec_financial_report",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "xlsx_second_table_below",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "xlsx_stacked_two_row_header",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "xlsx_subtotals_and_grand_total",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "xlsx_thousands_scaling_in_title",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "xlsx_totals_row_at_bottom",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "xlsx_year_columns_header",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "nested_json_repeated_group",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "nested_json_scalars",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "nested_json_two_tables",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "nested_xml_repeated_child",
+   "passed": true,
+   "score": 1.0,
+   "family": "format_comprehension"
+  },
+  {
+   "task": "conv_interactivity",
+   "passed": true,
+   "score": 1.0,
+   "family": "conversational_scorers"
+  },
+  {
+   "task": "conv_responsiveness",
+   "passed": true,
+   "score": 1.0,
+   "family": "conversational_scorers"
+  },
+  {
+   "task": "conv_integrity",
+   "passed": true,
+   "score": 1.0,
+   "family": "conversational_scorers"
+  },
+  {
+   "task": "conv_competence",
+   "passed": true,
+   "score": 1.0,
+   "family": "conversational_scorers"
+  },
+  {
+   "task": "conv_negative_control",
+   "passed": true,
+   "score": 1.0,
+   "family": "conversational_scorers"
+  },
+  {
+   "task": "conv_product_interactivity",
+   "passed": false,
+   "score": 0.0,
+   "family": "conversational_product"
+  },
+  {
+   "task": "conv_product_responsiveness",
+   "passed": false,
+   "score": 0.0,
+   "family": "conversational_product"
+  },
+  {
+   "task": "conv_product_integrity",
+   "passed": false,
+   "score": 0.0,
+   "family": "conversational_product"
+  },
+  {
+   "task": "conv_product_competence",
+   "passed": false,
+   "score": 0.0,
+   "family": "conversational_product"
+  },
+  {
+   "task": "conv_avaloka_behaviour_is_unmeasured",
+   "passed": false,
+   "score": 0.0,
+   "family": "conversational_scorers"
+  }
+ ]
+}

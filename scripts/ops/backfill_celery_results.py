@@ -270,8 +270,9 @@ def _parser() -> argparse.ArgumentParser:
                       help="write rows and set TTLs")
     parser.set_defaults(apply=False)
     parser.add_argument("--batch", type=int, default=200, help="keys per SCAN batch (default 200)")
-    parser.add_argument("--expire-seconds", type=int, default=celery_results.RESULT_EXPIRES_DEFAULT,
-                        help="TTL given to a key once its row is verified (default 7 days)")
+    parser.add_argument("--expire-seconds", type=int, default=None,
+                        help="TTL given to a key once its row is verified "
+                             "(default: the deployment's result_expires, CELERY_RESULT_EXPIRES or its edition retention)")
     parser.add_argument("--jitter-seconds", type=int, default=3600,
                         help="random extra TTL per key, so they do not all expire at once")
     parser.add_argument("--limit", type=int, default=None, help="back up at most N keys (canary run)")
@@ -281,6 +282,11 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
+    if args.expire_seconds is None:
+        args.expire_seconds = celery_results.result_expires_from_env()
+        if args.expire_seconds is None:
+            parser.error("CELERY_RESULT_EXPIRES=0 keeps results in Redis forever; "
+                         "pass --expire-seconds to give backed-up keys a TTL")
     if args.expire_seconds < 1:
         parser.error("--expire-seconds must be at least 1")
     if not 1 <= args.batch <= 10_000:

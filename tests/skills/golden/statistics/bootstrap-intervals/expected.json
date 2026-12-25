@@ -1,0 +1,39 @@
+{
+ "reference": {
+  "analytic_interval": [
+   46.282294,
+   53.717709
+  ],
+  "mean": 50.000001,
+  "mean_interval": [
+   46.431524,
+   53.925984
+  ],
+  "median": 35.95245,
+  "median_interval": [
+   32.05087,
+   39.764244
+  ],
+  "method_for_ratio": "BCa",
+  "n": 600,
+  "p90_over_median": 2.999999,
+  "ratio_interval": [
+   2.624554,
+   3.480959
+  ],
+  "resamples": 2000,
+  "seed": 0,
+  "skewness": 2.363335,
+  "width_ratio": 1.007941
+ },
+ "seed": 20261129,
+ "skill": "statistics/bootstrap-intervals",
+ "truth": {
+  "mean": 50.0,
+  "p90_over_median": 3.0,
+  "width_ratio_range": [
+   0.8,
+   1.25
+  ]
+ }
+}

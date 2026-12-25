@@ -125,7 +125,8 @@ def init_ray() -> None:
     Same initialisation pattern as ray_job.py:
       - address="auto"  → attaches to a running cluster.
       - ignore_reinit_error=True  → safe to call multiple times.
-      - DataContext resource_limits set to inf → no implicit CPU/GPU caps.
+      - DataContext resource_limits left at Ray's default (unlimited). They are
+        read-only in Ray 2.56: assigning to them raised AttributeError here.
       - locality_with_output=True → reduce cross-node transfers.
     """
     ray.init(
@@ -137,8 +138,6 @@ def init_ray() -> None:
     ctx = DataContext.get_current()
     ctx.target_max_block_size = 256 * 1024 * 1024
     ctx.execution_options.preserve_order = False
-    ctx.execution_options.resource_limits.cpu = float("inf")
-    ctx.execution_options.resource_limits.gpu = float("inf")
     ctx.execution_options.locality_with_output = True
 
     nodes = ray.nodes()
@@ -502,6 +501,12 @@ def inference_main() -> dict:
         f"predictions_{mlflow_run_id}_{task_id}.csv",
     )
     use_gpu        = os.getenv("USE_GPU", "false").lower() == "true"
+    if use_gpu and not (torch.version.cuda or getattr(torch.version, "hip", None)):
+        raise RuntimeError(
+            "USE_GPU=true, but this image has CPU-only PyTorch. Build it with "
+            "--build-arg ACCELERATOR=gpu and run the GPU workers from that image "
+            "(docs/deployment.md, CPU and GPU images), or run inference with use_gpu off."
+        )
     device         = "cuda" if use_gpu and torch.cuda.is_available() else "cpu"
 
     if not mlflow_run_id:

@@ -4,9 +4,10 @@
 #   conda activate avaloka
 #   ./scripts/install.sh
 #
-# Only the packages PyPI no longer builds for this platform; install.sh adds
-# the rest with pip. The Ray version must match the Intel-Mac line in
-# requirements.txt.
+# The packages PyPI no longer builds for this platform, and numpy, which
+# requirements.txt holds below 2 here: pip would otherwise replace conda's.
+# install.sh adds the rest with pip. The Ray version must match the Intel-Mac
+# line in requirements.txt.
 name: avaloka
 channels:
   - conda-forge
@@ -20,3 +21,4 @@ dependencies:
   - cryptography>=50
   - pytorch>=2.12
   - torchvision>=0.27
+  - numpy<2

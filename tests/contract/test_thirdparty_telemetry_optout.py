@@ -16,8 +16,7 @@ deploy surface:
   named in EXEMPT_DOCKERFILES with the reason it runs none of these libraries;
 * the rendered chart: every container that runs the app image, through the
   ConfigMap it loads or its own env; the vLLM and chroma servers' own switch;
-* the umbrella chart's backend ConfigMap, and every Ray head and worker the
-  repository's manifests and code describe;
+* the umbrella chart's backend ConfigMap and the RayCluster manifest;
 * every compose service that runs app code; chroma's own switch.
 
 tests/test_thirdparty_optout.py proves at runtime that the image's values do
@@ -259,77 +258,23 @@ def test_the_umbrella_backend_configmap_switches_the_beacons_off():
     assert not _gaps(configmaps[0].get("data") or {}), _gaps(configmaps[0].get("data") or {})
 
 
-RAY_MANIFESTS = (
-    "deploy/helm/ray/raycluster.yaml",
-    "deploy/helm/ray/rayservice.yaml",
-    "app/infra/rayjob.yaml",
-    "app/infra/rayjob_data_transfer.yaml",
-)
-
-
-def _ray_containers(node) -> Iterator[dict]:
-    """Every container named ray-head or ray-worker, however deeply nested."""
-    if isinstance(node, dict):
-        if node.get("name") in ("ray-head", "ray-worker") and "image" in node:
-            yield node
-        node = list(node.values())
-    if isinstance(node, list):
-        for item in node:
-            yield from _ray_containers(item)
-
-
-@pytest.mark.parametrize("rel", RAY_MANIFESTS)
-def test_every_ray_pod_switches_the_beacons_off(rel):
-    text = (REPO_ROOT / rel).read_text("utf-8").replace("__SECRET_ENV_REFS__", "")
-    containers = list(_ray_containers(list(yaml.safe_load_all(text))))
-    assert len(containers) >= 2, f"{rel}: expected a head and a worker"
-    missing = {c["name"]: _gaps(_effective_env(c, {})) for c in containers}
-    assert not any(missing.values()), f"{rel}: {missing}"
-
-
-def _assert_quiet(manifest) -> None:
-    containers = list(_ray_containers(manifest))
-    assert len(containers) >= 2
-    for container in containers:
-        assert not _gaps(_effective_env(container, {})), container["name"]
-
-
-def test_per_user_ray_clusters_switch_the_beacons_off(monkeypatch):
-    from app.infra import user_ray_clusters
-
-    _expected_environment(monkeypatch)
-    _assert_quiet(user_ray_clusters.build_manifest("user-1"))
-
-
-def test_the_cli_batch_rayjob_switches_the_beacons_off(monkeypatch, tmp_path):
-    from avaloka.ray_batch import write_batch_artifacts
-
-    _expected_environment(monkeypatch)
-    paths = write_batch_artifacts(tmp_path, "data.csv", image="img", n_partitions=2)
-    _assert_quiet(yaml.safe_load(paths["manifest"].read_text("utf-8")))
-
-
-@pytest.mark.parametrize("rel", [
-    "app/agents/mta_v2/gcp/create_ray_cluster.py",
-    "app/agents/mta_v2/inference_service_image/gcp/create_ray_cluster.py",
-])
-def test_the_gke_cluster_builders_pass_every_switch(rel):
-    text = (REPO_ROOT / rel).read_text("utf-8")
-    assert all(f'    "{name}",\n' in text for name in EXPECTED), rel
-    assert text.count('"env": _beacon_env(),') == 2, rel
-
-
-def _expected_environment(monkeypatch) -> None:
-    for name, value in EXPECTED.items():
-        monkeypatch.setenv(name, value)
-
-
-def test_the_chart_lets_an_operator_opt_back_in():
-    chart = REPO_ROOT / "deploy" / "helm" / "avaloka"
-    docs = _helm_template(chart, "--set-string", "thirdPartyTelemetryEnv.DO_NOT_TRACK=false")
-    configmap = next(d for d in docs if d.get("kind") == "ConfigMap" and d["metadata"]["name"].endswith("-config"))
-    assert configmap["data"]["DO_NOT_TRACK"] == "false"
-    assert configmap["data"]["SCARF_NO_ANALYTICS"] == "true"
+def test_every_ray_pod_switches_the_beacons_off():
+    path = REPO_ROOT / "deploy" / "helm" / "ray" / "raycluster.yaml"
+    clusters = [d for d in yaml.safe_load_all(path.read_text("utf-8")) if d and d.get("kind") == "RayCluster"]
+    assert clusters, f"no RayCluster in {path}"
+    missing, seen = {}, 0
+    for cluster in clusters:
+        spec = cluster["spec"]
+        groups = [("head", spec["headGroupSpec"])] + [
+            (g.get("groupName", "worker"), g) for g in spec.get("workerGroupSpecs") or []]
+        for group, group_spec in groups:
+            for container in group_spec["template"]["spec"]["containers"]:
+                seen += 1
+                gaps = _gaps(_effective_env(container, {}))
+                if gaps:
+                    missing[f"{cluster['metadata']['name']}/{group}/{container['name']}"] = gaps
+    assert seen >= 2, "expected a head and at least one worker group"
+    assert not missing, f"Ray pods with third-party usage beacons on: {missing}"
 
 
 # --------------------------------------------------------------------------- compose

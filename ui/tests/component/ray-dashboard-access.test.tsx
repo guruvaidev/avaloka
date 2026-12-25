@@ -3,7 +3,7 @@ import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { fireEvent, screen } from "@testing-library/dom";
 import { expect, it, vi } from "vitest";
-import { IconRail } from "../../src/components/dashboard/IconRail";
+import { IconRail, railLockedIds } from "../../src/components/dashboard/IconRail";
 import { RayJobText } from "../../src/components/analysis/RayJobLink";
 import { RayRequestError } from "../../src/lib/ray-dashboard-session";
 
@@ -52,5 +52,27 @@ it("shares one status call across Strict Mode sidebar and chat; handles login, u
     mocks.status.mockRejectedValue(new RayRequestError(500));
     await act(async () => { mocks.listener?.("SIGNED_IN", { user: { id: "other-user" } }); await new Promise((resolve) => setTimeout(resolve, 10)); });
     expect(screen.queryByRole("button", { name: "Ray dashboard" })).toBeNull();
+  } finally { act(() => root.unmount()); host.remove(); }
+});
+
+it("hides the dashboard button and job links when the server has no dashboard", async () => {
+  mocks.status.mockResolvedValue(new Response(JSON.stringify({ configured: false, dashboard: false })));
+  const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
+  try {
+    await act(async () => root.render(<><IconRail /><RayJobText content="Job dta-4f1c0a9e72b35d18" /></>));
+    await act(async () => { mocks.listener?.("SIGNED_IN", { user: { id: "quickstart-user" } }); await new Promise((resolve) => setTimeout(resolve, 10)); });
+    expect(screen.queryByRole("button", { name: "Ray dashboard" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open in Ray dashboard" })).toBeNull();
+  } finally { act(() => root.unmount()); host.remove(); }
+});
+
+it("keeps a Swarm entry in the app navigation, unlocked on every plan", async () => {
+  mocks.status.mockRejectedValue(new RayRequestError(500));
+  const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
+  try {
+    await act(async () => root.render(<IconRail />));
+    expect(screen.getByRole("button", { name: "Swarm" })).toBeTruthy();
+    expect(host.querySelector('[data-rail-item="swarm"]')?.getAttribute("data-locked")).toBeNull();
+    expect(railLockedIds(true, false, "free").has("swarm")).toBe(false);
   } finally { act(() => root.unmount()); host.remove(); }
 });

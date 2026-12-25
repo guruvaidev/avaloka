@@ -95,6 +95,30 @@ def build_cloud_secret_yaml(
     return _build_secret_yaml(secret_name, namespace, cloud_secret_env(provider, creds))
 
 
+def s3_endpoint(conn: Optional[Dict[str, Any]]) -> str:
+    """The connection's own S3 endpoint (SeaweedFS, MinIO), or "" for AWS."""
+    conn = conn or {}
+    return str(conn.get("endpoint_url") or conn.get("custom_endpoint_url") or "").strip()
+
+
+def s3_storage_options(conn: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """fsspec options for the app's own reads of a custom-endpoint connection,
+    e.g. a job's artifact. Empty for AWS, which keeps what each caller did."""
+    endpoint = s3_endpoint(conn)
+    if not endpoint:
+        return {}
+    options: Dict[str, Any] = {
+        "key": conn.get("access_key") or conn.get("aws_access_key_id"),
+        "secret": conn.get("secret_key") or conn.get("aws_secret_access_key"),
+        "client_kwargs": {"endpoint_url": endpoint,
+                          "region_name": conn.get("region") or conn.get("aws_region") or "us-east-1"},
+    }
+    token = conn.get("session_token") or conn.get("aws_session_token")
+    if token:
+        options["token"] = token
+    return options
+
+
 def cloud_secret_env(provider: str, creds: Dict[str, Any]) -> Dict[str, str]:
     """The env a Ray job needs to read one connection's storage, and nothing else.
 
@@ -120,6 +144,13 @@ def cloud_secret_env(provider: str, creds: Dict[str, Any]) -> Dict[str, str]:
         }
         if token:
             sd["AWS_SESSION_TOKEN"] = str(token)
+
+        # A job reads its source and writes its results beside it, so every S3
+        # call it makes goes to this store. botocore (s3fs, pandas) reads the
+        # AWS_ names; AWS_ENDPOINT_URL_S3 also beats one inherited from a pod.
+        endpoint = s3_endpoint(creds)
+        if endpoint:
+            sd["AWS_ENDPOINT_URL"] = sd["AWS_ENDPOINT_URL_S3"] = sd["S3_ENDPOINT_URL"] = endpoint
 
         return sd
 

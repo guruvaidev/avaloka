@@ -1,0 +1,38 @@
+{
+ "reference": {
+  "ax_count": 10,
+  "cells": {
+   "AX": 10,
+   "AY": 6,
+   "AZ": 2,
+   "BX": 17,
+   "BY": 14,
+   "BZ": 6,
+   "CX": 6,
+   "CY": 39,
+   "CZ": 20
+  },
+  "correct": 112,
+  "cutoffs": {
+   "abc": [
+    0.8,
+    0.95
+   ],
+   "xyz": [
+    0.5,
+    1.0
+   ]
+  },
+  "cz_count": 20,
+  "new": 0,
+  "skus": 120
+ },
+ "seed": 20261129,
+ "skill": "operations/inventory-abc-xyz",
+ "truth": {
+  "ax_count": 10,
+  "cz_count": 20,
+  "min_correct": 110,
+  "skus": 120
+ }
+}

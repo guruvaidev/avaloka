@@ -1,0 +1,60 @@
+{
+ "reference": {
+  "arms": {
+   "control": 11977,
+   "treatment": 12023
+  },
+  "overall": {
+   "ci_pp": [
+    -0.102,
+    1.439
+   ],
+   "control_rate": 0.1001,
+   "lift_pp": 0.669,
+   "n_per_arm_min": 11977,
+   "p_value": 0.089003,
+   "power_at_planted_mde": 0.855,
+   "treatment_rate": 0.1068
+  },
+  "powered": true,
+  "segments": {
+   "enterprise": {
+    "ci_pp": [
+     -5.686,
+     3.897
+    ],
+    "control_rate": 0.1111,
+    "lift_pp": -0.894,
+    "n_per_arm_min": 315,
+    "p_value": 0.714351,
+    "power_at_planted_mde": 0.076,
+    "small_n": true,
+    "treatment_rate": 0.1022
+   },
+   "smb": {
+    "ci_pp": [
+     -0.07,
+     1.492
+    ],
+    "control_rate": 0.0998,
+    "lift_pp": 0.711,
+    "n_per_arm_min": 11662,
+    "p_value": 0.074227,
+    "power_at_planted_mde": 0.846,
+    "small_n": false,
+    "treatment_rate": 0.1069
+   }
+  },
+  "srm_p": 0.84083,
+  "srm_passes": true,
+  "wording": "effect"
+ },
+ "seed": 20261129,
+ "skill": "marketing/ab-test-readout",
+ "truth": {
+  "lift_pp": 1.2,
+  "powered": true,
+  "srm_passes": true,
+  "underpowered_segment": "enterprise"
+ }
+}

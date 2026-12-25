@@ -14,8 +14,10 @@ from app.agents.data_transfer_agent.dta_state import DaftCodingAgentState as Cod
 from app.agents.validator import (
     DataFrameColumnVisitor,
     StrAccessorOnDfVisitor,
+    _MALFORMED_VERDICT,
     _coerce_message_content,
     _extract_json_dict,
+    _read_verdict_flag,
     syntactic_validator_node,
 )
 
@@ -33,19 +35,19 @@ STRICT_LOGIC_ENV = "AVALOKA_STRICT_LOGIC_VALIDATION"
 #: was designed to use. The degradation was silent and the quality loss
 #: invisible.
 #:
-#: It defaults to the object store the operator configured, and is overridable.
-#: Both s3:// and gs:// are honoured so an existing cloud deployment can keep
-#: pointing at its own bucket. With no endpoint and no bucket configured there
-#: is no default: it used to list a bucket named "avaloka" on AWS at import, and
-#: probe the cloud instance-metadata service for credentials to do it.
-def _default_sysdocs_path() -> str:
-    bucket = os.getenv("AVALOKA_ARTIFACT_BUCKET")
-    if not (bucket or os.getenv("S3_ENDPOINT_URL") or os.getenv("AWS_ENDPOINT_URL")):
-        return ""
-    return f"s3://{bucket or 'avaloka'}/dta_md_files/sysdocs_markdown"
-
-
-SYSDOCS_PATH = os.getenv("AVALOKA_SYSDOCS_PATH", _default_sysdocs_path())
+#: It then defaulted to s3://<AVALOKA_ARTIFACT_BUCKET>/dta_md_files/... on the
+#: stack's own object store. That default was itself an unrequested egress: a
+#: deployment with no object store (the quickstart) built an S3 client with no
+#: credentials, and botocore's provider chain probed the cloud instance-metadata
+#: service (169.254.169.254) for some on every transfer -- on a cloud VM that
+#: picks up the instance's role and lists a bucket nobody configured.
+#:
+#: So there is no default. Unset (or empty) means "no sysdocs": nothing is
+#: contacted and one plain log line says so. Set AVALOKA_SYSDOCS_PATH (or its
+#: alias AVALOKA_SYSDOCS_URI) to an s3:// or gs:// prefix to load them.
+SYSDOCS_PATH = (
+    os.getenv("AVALOKA_SYSDOCS_PATH") or os.getenv("AVALOKA_SYSDOCS_URI") or ""
+).strip()
 #: Kept as an alias so any out-of-tree caller importing the old name still works.
 SYSDOCS_GCS_PATH = SYSDOCS_PATH
 SUPPORTED_DOC_EXTENSIONS = (".md", ".txt")
@@ -158,6 +160,11 @@ def load_sysdocs_from_gcs() -> dict[str, str]:
     On failure, logs a warning and returns an empty dict so callers can
     degrade gracefully.
     """
+    if not SYSDOCS_PATH:
+        logger.info(
+            "Sysdocs are not configured (AVALOKA_SYSDOCS_PATH unset); logical "
+            "validation will run without them and no object store is contacted.")
+        return {}
     try:
         fs, bucket_path = _build_sysdocs_filesystem()
         if fs is None:
@@ -341,17 +348,21 @@ def logical_semantic_validator_node(state: CodingAgentState) -> dict[str, Any]:
         preview=output_preview_text,
     )
 
-    try:
-        response = validator_llm.invoke([SystemMessage(content=prompt)])
-        logger.debug("Raw LLM review response: %s", response)
-    except Exception:
-        logger.exception("LLM invocation failed during logical validation.")
-        return {
-            "logical_semantic_error": False,
-            "code_validation_feedback": "Reviewer invocation failed; skipping logical validation.",
-        }
+    # One more call for a failed or unreadable reply; after that the review did
+    # not happen, and is handled as an absent reviewer is.
+    for _ in range(2):
+        try:
+            response = validator_llm.invoke([SystemMessage(content=prompt)])
+            logger.debug("Raw LLM review response: %s", response)
+        except Exception:
+            logger.exception("LLM invocation failed during logical validation.")
+            continue
+        result = _parse_review_response(response, strict_mode)
+        if result is not None:
+            return result
 
-    return _parse_review_response(response, strict_mode)
+    return _review_unavailable_result(
+        "The logic review could not run: the reviewer model did not return a usable verdict.")
 
 # Internal helpers
 def logic_review_is_advisory() -> bool:
@@ -359,8 +370,8 @@ def logic_review_is_advisory() -> bool:
     return os.getenv(STRICT_LOGIC_ENV, "1") == "0"
 
 
-def _review_unavailable_result() -> dict[str, Any]:
-    """The review could not run because there is no reviewer model.
+def _review_unavailable_result(message: str | None = None) -> dict[str, Any]:
+    """The review could not run: no reviewer model, or no usable verdict from it.
 
     An absent gate must not report APPROVED. By default this blocks, and it is
     marked ``logic_review_unavailable`` so the caller stops instead of asking
@@ -369,7 +380,8 @@ def _review_unavailable_result() -> dict[str, Any]:
     opt-out is how it is made; then the transfer proceeds and the note reaches
     the user as a warning, as any advisory finding does.
     """
-    message = (
+    skipped = "no reviewer model is configured" if message is None else "there was no usable verdict"
+    message = message or (
         "The logic review could not run because no reviewer model is configured: "
         f"{reviewer_unavailable_reason()}."
     )
@@ -380,7 +392,7 @@ def _review_unavailable_result() -> dict[str, Any]:
         )
         return {
             "logical_semantic_error": False,
-            "code_validation_feedback": "Logic review skipped: no reviewer model is configured.",
+            "code_validation_feedback": f"Logic review skipped: {skipped}.",
             "logical_review_feedback": message,
             "logic_review_unavailable": True,
             "code_validated": False,
@@ -417,10 +429,10 @@ def _serialise_output_preview(output_preview) -> str:
         logger.warning("Could not JSON-serialise output_preview; falling back to str().")
         return str(output_preview[:2])
 
-def _parse_review_response(response: Any, strict_mode: bool) -> dict[str, Any]:
+def _parse_review_response(response: Any, strict_mode: bool) -> dict[str, Any] | None:
     """
     Parse the LLM reviewer's JSON response and map it to a LangGraph state
-    update dict.
+    update dict; None when the reply holds no readable verdict.
     """
     try:
         raw_content = _coerce_message_content(response.content)
@@ -431,7 +443,12 @@ def _parse_review_response(response: Any, strict_mode: bool) -> dict[str, Any]:
 
         logger.debug("Parsed LLM review: %s", review)
 
-        if review.get("is_logically_correct"):
+        # By type, not truthiness: the string "false" is not an approval.
+        verdict = _read_verdict_flag(review, "is_logically_correct")
+        if verdict is _MALFORMED_VERDICT:
+            raise ValueError("Reviewer verdict was not a boolean.")
+
+        if verdict:
             logger.info("Logical review passed.")
             return {
                 "logical_semantic_error": False,
@@ -468,8 +485,5 @@ def _parse_review_response(response: Any, strict_mode: bool) -> dict[str, Any]:
         }
 
     except (json.JSONDecodeError, ValueError, AttributeError):
-        logger.exception("Failed to parse reviewer LLM response; skipping logical validation.")
-        return {
-            "logical_semantic_error": False,
-            "code_validation_feedback": "Reviewer response unparsable; skipping logical validation.",
-        }
+        logger.exception("Failed to parse reviewer LLM response.")
+        return None

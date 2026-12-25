@@ -78,7 +78,6 @@ spec:
               drop: ["ALL"]
           # An explicit, short list: no envFrom, so no server secret is here.
           env:
-            {{- include "avaloka.thirdPartyOptoutEnv" . | nindent 12 }}
             - name: EXECUTE_SERVICE_TOKEN_FILE
               value: /var/run/avaloka/execute-service/token
             - name: AVALOKA_EXECUTE_TIMEOUT
@@ -97,6 +96,9 @@ spec:
               value: "1"
             - name: AWS_EC2_METADATA_DISABLED
               value: "true"
+            # Third-party usage beacons off (app/core/thirdparty_optout.py); this
+            # pod reads no ConfigMap.
+            {{- include "avaloka.thirdPartyOptoutEnv" . | nindent 12 }}
           readinessProbe:
             httpGet:
               path: /health

@@ -1,0 +1,30 @@
+{
+ "reference": {
+  "flagged_ids": [
+   424,
+   712,
+   757,
+   925,
+   947,
+   1091,
+   1188,
+   1320,
+   1368,
+   1796,
+   1827,
+   1912
+  ],
+  "iqr_flag_count": 88,
+  "log_scale": true,
+  "robust_flag_count": 12,
+  "robust_z_threshold": 3.5,
+  "threshold_in_units": 572.85358
+ },
+ "seed": 20261129,
+ "skill": "statistics/univariate-outliers",
+ "truth": {
+  "max_extra_flags": 5,
+  "planted_outliers": 12,
+  "robust_z_threshold": 3.5
+ }
+}

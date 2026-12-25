@@ -1,6 +1,5 @@
 <p align="center">
-  <!-- Placeholder for the owner to replace: keep the file name docs/images/avaloka-logo.svg. -->
-  <img src="docs/images/avaloka-logo.svg" width="360" alt="Placeholder for the Avaloka logo">
+  <img src="docs/images/avaloka-logo.png" width="360" alt="Avaloka">
 </p>
 
 # Avaloka
@@ -10,228 +9,250 @@
 [![Ray](https://img.shields.io/badge/runs%20on-Ray%20%2F%20KubeRay-028CF0.svg)](https://www.ray.io/)
 [![GitHub Stars](https://img.shields.io/github/stars/guruvaidev/avaloka?logo=github&style=flat-square&color=0066cc)](https://github.com/guruvaidev/avaloka)
 
-**Ask a question about your data in plain language. A team of AI agents plans the
-analysis, writes the Python, checks it, runs it, and shows its work.**
+**Ask a question about your data. A team of AI agents plans the analysis,
+writes and checks the Python, runs it, and returns the answer together with the
+code that produced it and the evidence behind it.**
 
-Avaloka is for people who have data and a question, not a free week to clean,
-join and chart it. It runs on your laptop, or on your own Kubernetes cluster,
-and it checks its own answers before it shows them.
+Avaloka 2.0 is open source (Apache 2.0). Run it from the command line on your
+laptop, or as a web app on your own machine or Kubernetes cluster. Choose any
+model, including one that runs on your own hardware.
 
-[Quickstart](#quickstart) · [How it works](#how-it-works) · [What's new](#whats-new-in-101) ·
-[Install Guide](docs/INSTALL.md) · [Docs](docs/DOCS_MAP.md) · [Blog](https://avaloka.ai/blog)
+[Quickstart](#quickstart) · [What's new in 2.0](#whats-new-in-20) ·
+[Architecture](#architecture) · [Skills](#skills) · [Models](#bring-your-own-model) ·
+[Upgrading from 1.0.x](#upgrading-from-10x) · [Docs](docs/DOCS_MAP.md) ·
+[Blog](https://avaloka.ai/blog)
 
-## What you get
+## What's new in 2.0
 
-- **An answer, and the code behind it.** Every run leaves a report, the Python
-  that produced it, and a record of where each number came from.
-- **Answers that are checked.** Generated code is validated before it runs, a
-  trained model must beat a trivial baseline, and the numbers in a summary are
-  compared with what was computed.
-- **Models from question to production.** Train, track in MLflow, and serve a
-  model, on your laptop or on a Ray cluster.
-- **Your data stays with you.** There is no Avaloka service. Use a local model
-  and local embeddings and no prompt leaves your machine
-  ([what can still leave](docs/privacy-and-egress.md#local-models-what-can-still-leave)).
-- **Your choice of model.** Claude, GPT, Gemini or a model on your own hardware.
-- **Real-world files.** CSV, TSV, Parquet, Excel, JSON, XML, ORC and Avro, and
-  connections to PostgreSQL, MySQL, SQL Server, Oracle, MongoDB, S3, GCS and
-  Azure Blob.
+Avaloka 2.0 turns one analysis pipeline into a team of agents you can watch,
+check and extend. Everything below works in a running install unless it is
+listed under "Building toward".
+
+### Get an answer in minutes
+
+- **Ask one question, get a checked report.** On the web app's Ask page, drop in
+  a CSV or Excel file (or pick a sample) and ask. Ten tested analysis recipes
+  compute the figures: profile, describe, trend, compare periods, segment,
+  correlate, regress, anomalies, cohort retention and A/B test. A model never
+  writes a number. You get a report, a report with named caveats, one question
+  back, or a plain-words refusal that says why. Reports download as HTML or
+  Markdown, with a notebook that reproduces them.
+- **Big files stay honest.** Avaloka sizes a job before it starts. A file too big
+  for a live full read gets a clearly marked sampled analysis now, with the
+  full pass offered as a batch job (`avaloka batch`).
+- **Bring the files you already have.** CSV, TSV, Excel, JSON, JSON Lines,
+  Parquet, ORC, Avro and XML load without conversion. Large files are read from
+  your own cloud or S3-compatible storage.
+
+### Find, reuse and trust your data
+
+- **A catalog of your datasets.** Every upload, connected table and analysis
+  output is remembered by name and version, with schema history and lineage. Say
+  "use `my.sales_2024`" in chat, or run `avaloka catalog list|show|use|forget`.
+  Delete a dataset and Avaloka removes what hangs off it.
+- **Answers you can audit.** Each chat turn has an agent trace, as a page in the
+  web app and at `GET /threads/{id}/trace`. It shows what each agent decided, ran
+  and spent, and draws the plan from the data operations it contains.
+- **Recovery from a failed run.** When a run on the full data fails, Avaloka
+  diagnoses the error, repairs the data or the code, runs again, and tells you
+  each repair.
+
+### Do more with a team of agents
+
+- **A swarm you can watch.** `avaloka coordinate` splits a dataset between
+  copies of Avaloka and merges one answer. It runs in every edition (two copies
+  in open source), with a live Swarm page in the web app.
+- **Safer by design.** Code a model writes runs in a separate executor with no
+  secrets and no route to your databases or the internet
+  ([what it covers](docs/releases/2.0.md#generated-code-isolation-what-it-covers)).
+
+### Keep it private and yours
+
+- **Run it on your hardware.** The default local model is Granite 4.0 3B
+  (2.1 GB on disk), which keeps the quickstart light. It is not tuned for heavy
+  work: for demanding questions use a larger local model (`gpt-oss:20b`) or a
+  hosted one. With a local model, no model request leaves your environment.
+- **Memory you control.** Memory stays with the conversation it came from,
+  embeddings are computed locally unless you opt in to OpenAI, and long-term
+  memory can live in PostgreSQL with pgvector.
+
+### Building toward
+
+These are written and tested, but have no screen, chat or command of their own
+yet:
+
+- the recipe library beyond what Instant Analysis picks;
+- what-if scenarios (Python, `avaloka.outcomes`);
+- a library of 112 analysis [skills](#skills);
+- a data agent for PostgreSQL, MongoDB, SQLite and DuckDB, run today through the
+  benchmark (the app's chat does not use it yet).
+
+[Release notes](docs/releases/2.0.md) · [CHANGELOG](CHANGELOG.md)
 
 ## Quickstart
 
-**Two commands. No API key, no cloud account.** You need Python 3.11 or 3.12 on
-Linux or macOS (an Intel Mac needs [one conda step first](docs/INSTALL.md#intel-macs)).
+### Command line: no API key, no cloud account
+
+You need Git, Python 3.11 or 3.12, and a [supported platform](#platform-support).
 
 ```bash
 git clone https://github.com/guruvaidev/avaloka.git && cd avaloka
-./scripts/install.sh && source .venv/bin/activate     # ~5–10 minutes; prints "Everything checks out"
+./scripts/install.sh && source .venv/bin/activate     # ends with "Install complete."
 ```
-
-Then ask about one of the sample datasets that ship with the repo:
 
 ```bash
 avaloka analyze app/sample_data/healthcare_dataset.csv \
         --goal "average billing amount by medical condition"
 ```
 
-The answer prints in the terminal, and a folder under `avaloka-analysis/` keeps
-everything behind it:
+The first install takes a few minutes. The answer prints in the terminal, and a
+folder under `avaloka-analysis/` keeps the report, the code that reproduces the
+run (`analysis.py`, `analysis.ipynb`) and where each number came from.
 
-| File | What it is |
-| --- | --- |
-| `executive_report.html` | the decision summary: open it in a browser |
-| `README.md` | findings, assumptions and limitations |
-| `analysis.py` · `analysis.ipynb` | code that reproduces the run exactly |
-| `goal_analysis.json` | the full answer as data |
-| `lineage.json` · `data_quality.json` | where every number came from |
+Also try `avaloka train`, `avaloka chat` and `avaloka coordinate` (the swarm),
+on your own CSV, Parquet, Excel, JSON, XML, ORC or Avro files. They compute on
+your machine without a model. See the [CLI guide](docs/cli-user-guide.html).
 
-More to try:
+### Web app: one machine, with Docker
+
+You need Docker with Compose v2, about 12 GB of free disk, and
+[Ollama](https://ollama.com) on the same machine. `scripts/quickstart.sh` pulls
+no model: it checks that Ollama answers, and asks for `granite4:3b` (2.1 GB,
+about 5 GB of memory at the 32k context it is served with; Apache-2.0,
+tool-capable), the product's default local model, chosen for a light
+quickstart. Heavier work needs a larger local model (`gpt-oss:20b`, 13 GB) or a
+hosted one. Set `INFERENCE_LOCAL_MODEL` in `.env.quickstart` to change it.
+
+> **Try your demo questions first.** `granite4:3b` can send an analysis question
+> to the training route. Avaloka overrides this for common English requests that
+> name a column, but other phrasings can still be misrouted. Before that override
+> existed, about 30% of short statistics questions such as `what is the mean of
+> age` went to training. The questions these docs suggest have not been run on
+> `granite4:3b` since.
 
 ```bash
-avaloka train app/sample_data/yellow_tripdata_2015-01_dataset_50k.csv --target payment_type   # ~2 min
-avaloka chat  app/sample_data/healthcare_dataset.csv     # ask follow-up questions
-avaloka coordinate app/sample_data/healthcare_dataset.csv --workers 2 \
-        --goal "average billing amount by medical condition"   # two copies of Avaloka, one answer
+ollama pull granite4:3b           # the quickstart's model (2.1 GB)
+scripts/quickstart.sh up          # builds, starts, and prints the address
+scripts/quickstart.sh password    # sign in as local@avaloka.local
+scripts/quickstart.sh down        # stop; your data is kept
 ```
 
-Your own files work the same way: CSV, TSV, Parquet, Excel, JSON, XML, ORC and
-Avro. All of this runs on your machine with no model and no key; add a model
-only when you want conversation and richer wording
-([Bring your own model](#bring-your-own-model)).
+This is a single-user setup for one machine. For a hosted model or no internet
+egress, see the [Install Guide](docs/INSTALL.md#quickstart-the-web-app-on-one-machine).
 
-Want the web app, the API, Ray or Kubernetes? See the [Install Guide](docs/INSTALL.md).
-If something does not work, run `python scripts/doctor.py` first. The full CLI
-reference is [README_CLI.md](README_CLI.md).
+### Kubernetes
 
----
+A Helm chart (`deploy/helm/avaloka`) deploys the platform. Read the
+[security notice](#security-notice), then follow the
+[Install Guide](docs/INSTALL.md) and [Deployment](docs/deployment.md). If
+something does not work, run `python scripts/doctor.py` first.
 
-## How it works
-
-You ask in plain language. A small team of agents does the work, and each one
-has a single job:
-
-- **Planner** talks to you and decides the next step.
-- **Sampling and profiling** read the data and find the columns that matter.
-- **Coder** writes the Python. **Validator** checks it three ways before it runs.
-- **Execution** runs it on your laptop, as a Kubernetes job, or on a Ray cluster.
-- **Training** fits and tracks models. **Visualization** draws the charts.
-
-Three more agents only check the others:
-
-- **Integrity** refuses to train on leaked targets or duplicated splits.
-- **Evaluation** makes every model beat a trivial baseline.
-- **Claim verifier** compares the written summary with the computed numbers. It
-  uses no language model, so the check cannot invent anything itself.
+## Architecture
 
 <p align="center">
-  <img src="docs/images/avaloka-architecture-1.0.svg" width="640" alt="How Avaloka works: a question goes to planning, then the coder and validator, then execution and training, and three checks stand between the result and you.">
+  <img src="docs/images/avaloka-architecture.png" width="640" alt="Avaloka's architecture in six bands: your data (sources and the dataset catalog), grounding (question, memory, profiling, planner), a code loop (coder, static checks, sample run, review), evidence gates (full run, leakage check, claim verifier, answer and report), one place that routes every agent to a model, and the surfaces around the pipeline (Instant Analysis, swarm, agent trace, skills library).">
 </p>
 
-The full roster and the request lifecycle are in [Architecture](docs/architecture.md).
+The figure shows the core analysis pipeline and the parts around it. The
+command line has its own specialists and needs no server. Roles and request
+lifecycle: [Architecture](docs/architecture.md).
 
----
+## Skills
 
-## What's new in 1.0.1
+*A library of 112 skills today (93 `ready`); the agent does not select them
+yet.* A **skill** is a vetted analysis method written as a plain file, so it
+can be read, reviewed and tested like code. Each lives at
+`avaloka/skills/<domain>/<name>/SKILL.md`: front matter a program reads (the
+columns it needs, its steps, the statistical guards it must pass, a seeded
+dataset with a planted answer) and five sections a person reads (*Use when*,
+*Clarify first*, *Method*, *Statistical guards*, *Report*). The guards are the
+point: a skill states what must be true before its answer is reported. Every
+`ready` skill is tested against generated data where the right answer is known.
 
-A security and bug-fix release of 1.0.0, with a few changed defaults and new
-limits. The full list is in the [CHANGELOG](CHANGELOG.md).
+| Skill | What it does for you |
+| --- | --- |
+| `two-sample-comparison` | Tells you whether two groups differ, with an effect size and an interval, never a bare p-value |
+| `difference-in-differences` | Estimates what a policy or launch caused, and tests the parallel-trends assumption instead of assuming it |
+| `ab-test-design` | Sizes an experiment: visitors per arm and the weeks it needs |
+| `fanout-join-audit` | Checks a join before any figure is computed over it: how many rows it multiplies |
+| `pii-detection` | Finds the columns that identify a person and masks them before analysis reads a row |
 
-- **Your data stays where you put it.** A local model no longer gets a cloud
-  backup, the usage reporting we found in libraries we install is
-  [switched off](docs/privacy-and-egress.md#third-party-usage-beacons), and
-  copying `.env.example` no longer turns LangSmith tracing on.
-- **Safer to expose.** Fixes in the model server, inference service, MCP server
-  and web UI close ways to read files, reach internal addresses or see secrets
-  in logs. LangChain and LangGraph move to 1.x, and other dependencies move past
-  advisories that have a fix.
-- **Fewer surprises.** Compressed or binary content named `.csv` or `.tsv` is
-  refused with a message that says what the file holds, and training on a shared
-  KubeRay cluster now runs.
-- **Bounded cluster costs.** Per-job and per-user Ray clusters are capped. The
-  cleanup of old per-job clusters only logs until you turn it on.
-- **Milvus is removed.** Neither Milvus nor `pymilvus` ships any more. Layer 4
-  episodic memory is off by default; you can opt in to keeping it in
-  [PostgreSQL with pgvector](docs/upgrade-l4-pgvector.md).
-- **Intel Macs** install [through conda](docs/INSTALL.md#intel-macs).
+**How a skill is chosen.** The contract is built for the planner to match a
+question to a skill's front matter, cues first and a model second. In this
+release that wiring is not in place: skills load, validate and pass their
+tests, and the planner does not select them yet.
 
-**Before you upgrade from 1.0.0:**
+**Add your own.** Copy a skill folder, edit its `SKILL.md` (the loader names any
+value outside its fixed vocabularies), run `python -m avaloka.skills.catalog
+--write` and `pytest tests/skills`. The contract is `avaloka/skills/schema.py`;
+the list is the [skill catalogue](docs/skills/CATALOG.md).
 
-- **If you ran Milvus, its data is no longer read** and nothing migrates it
-  automatically. The root `docker-compose.yml`, which started Milvus and its
-  companions, is gone too. See
-  [moving your rows to pgvector](docs/upgrade-l4-pgvector.md#moving-layer-4-rows-out-of-a-milvus-deployment).
-- The default local model is now `granite4:3b`. Pull it, or set the model you want.
-- If you have a `.env`, empty the `LANGSMITH_API_KEY` line unless you want traces.
-- On Kubernetes, upgrade the web UI image with the chart and reload open tabs.
-  The [CHANGELOG](CHANGELOG.md) covers ChromaDB access, resource requests and
-  `--reuse-values`.
+## Measured, not claimed
 
-## What's in 1.0
+On [DataAgentBench](https://arxiv.org/abs/2603.20576), 54 questions that span
+PostgreSQL, MongoDB, SQLite and DuckDB, Avaloka's data agent solved:
 
-1.0 is about **reading real-world data correctly, and being honest when it
-can't.**
+| Model | Solved (one try each) |
+| --- | --- |
+| Sonnet 5.5 | 34 of 54 |
+| GPT-5.6 Terra | 33 of 54 |
+| `gpt-oss-120b` (our default hosted model) | 22 of 54 |
+| `granite4:3b` (small local model) | 2 of 54 |
 
-- **Spreadsheets as people make them.** Avaloka finds the real header under
-  title rows, joins two-row headers, and does not count subtotal rows as data.
-  It tells you what it assumed.
-- **More formats.** JSON, XML, ORC and Avro join CSV, TSV, Parquet and Excel. A
-  file with no single sensible reading is refused with a clear message.
-- **No confident wrong answers.** If your question names a measure Avaloka
-  cannot find, it says so and lists the candidate columns.
-- **Stricter self-checks.** A model that does not beat its baseline is never
-  announced as a success, and a wrong "lowest" or "highest" in a summary is
-  caught against the numbers.
-- **A benchmark that can fail.** New tasks grade whether the data was
-  *understood*, not just whether the pipeline ran.
-- **In the product:** a Ray jobs panel, Auto Insights across sheets, notifications
-  and clearer charts.
-- **Authenticated database connections.** **Self-hosters must set
-  `MCP_SERVICE_TOKEN`** (the same value on the API and the MCP server). See
-  [SECURITY.md](SECURITY.md).
+This measures the data agent component (`avaloka/data_agent`), which is not yet
+what the app's chat uses. We used our own harness and the benchmark's checkers,
+not its five-try protocol, so it is not a leaderboard result. Some failures come
+from timeouts in our own runner, not from the model. Run records, method and
+those timeouts are in [section 9 of the run report](docs/benchmarks/2.0.0-pinned-run.md).
 
-## What's next in 2.0
-
-Planned for the next open-source release. None of it is in 1.0.1, and details
-may change. Follow the [blog](https://avaloka.ai/blog) for news.
-
-- **Watch the swarm work.** A live page for `avaloka coordinate`, where copies
-  of Avaloka split a dataset and merge one answer (two copies in open source).
-- **See what happened.** A trace of every chat turn, and a planner graph drawn
-  from the operations that actually ran.
-- **A second attempt after a failed run.** Avaloka diagnoses the error, repairs
-  the data or the code, runs again, and tells you each repair.
-- **Find your data again.** A personal dataset catalog with versions and lineage.
-- **Safer by default.** Generated code runs in an isolated executor on
-  Kubernetes, MLflow and Ray require authentication, and memory stays with the
-  conversation it came from.
-- **Deeper statistics when the question needs them,** and cross-validation with
-  confusion matrices when you train.
-
----
+Earlier versions of the agent had answer checking and prompting written from
+failures on specific benchmark questions. Those parts were replaced with general
+rules before the runs above.
 
 ## Bring your own model
 
-Avaloka is not tied to one vendor. The quickstart needs no model at all.
+The default is `openai/gpt-oss-120b` through OpenRouter (`OPENROUTER_API_KEY`).
+Set `INFERENCE_PROVIDER` to `openai`, `groq`, `azure`, `bedrock`, `vertex` or
+`local` (vLLM or Ollama on your hardware); planning, coding and visualization
+can each use a different one. Prompts carry table schemas and sample rows:
+[where prompts go](docs/privacy-and-egress.md). To keep them in your
+environment use `local`, set `AVALOKA_DISABLE_MODEL_FALLBACK=1` and leave hosted
+keys unset. Keys and install steps: [Install Guide](docs/INSTALL.md).
 
-| To use | Set | It needs |
-| --- | --- | --- |
-| **OpenRouter** (the default: `openai/gpt-oss-120b`; Claude and others) | `INFERENCE_PROVIDER=openrouter` | `OPENROUTER_API_KEY` |
-| OpenAI GPT, or an OpenAI-compatible API | `openai` | `OPENAI_API_KEY` |
-| Claude on AWS Bedrock | `bedrock` | AWS region and credentials |
-| Gemini on Google Vertex AI | `vertex` | Google Cloud credentials |
-| Azure OpenAI | `azure` | endpoint, key and a deployment name |
-| Groq | `groq` | `GROQ_API_KEY` |
-| **A model on your own hardware** (Ollama, vLLM) | `local` | `INFERENCE_LOCAL_BASE_URL` |
+## How to read an answer
 
-Planning, coding and visualization can each use a different provider
-(`INFERENCE_PROVIDER_PLANNING`, `_CODING`, `_VIZ`). The default local model is
-`granite4:3b` (2.1 GB); `gpt-oss:20b` is the quality option. With `local`,
-prompts stay with your model. Memory embeddings are local by default.
-[Where prompts go](docs/privacy-and-egress.md) lists every destination.
+A model writes Avaloka's words; the figures come from code that ran on your
+data. Leaked targets are refused before training, a trained model must beat a
+trivial baseline, and a claim verifier (no language model) holds back any figure
+the code did not compute. These checks reduce mistakes, not rule them out: review
+results and code before you rely on them.
+[What has been tested, and where it is thin](docs/test-reports/three-pillar-coverage.md)
 
-The CLI's `--llm` option uses Claude (`ANTHROPIC_API_KEY`) in this release.
+**Known limits**
 
----
+- A workbook with several sheets uploads its longest sheet; upload the one you mean on its own.
+- The swarm runs its copies as threads on one machine in every edition.
+- Local models can mistake an analysis question for a training request. The rule
+  that overrides this was fitted to hand-written English prompts, so expect
+  misses in other languages. `INFERENCE_ROUTER_MODEL` can name a separate local
+  model for that call.
 
-## Run it your way
+## Platform support
 
-| | |
-| --- | --- |
-| **On your laptop** | The [Quickstart](#quickstart). |
-| **On your own cluster, offline** | [Running completely offline](docs/INSTALL.md#running-avaloka-completely-offline): a local model server, the embedding model in the image, and storage, memory and auth from the Helm chart. |
-| **In your cloud, provisioned for you** | The Professional and Enterprise editions ([avaloka.ai](https://avaloka.ai)). |
+Native install: macOS 14+ on Apple Silicon, Intel Macs through conda
+([steps](docs/INSTALL.md#intel-macs); not run on Intel hardware), and Linux
+x86_64 (glibc 2.28+). Linux arm64 is untested; Windows needs WSL2. Python 3.11
+or 3.12 only. Details: [requirements](docs/INSTALL.md#requirements).
 
-| Editions | **Open Source** | **Free** | **Professional** | **Enterprise** |
-| --- | --- | --- | --- | --- |
-| Analysis, code generation, visualization, code export | ● | ● | ● | ● |
-| Ray, scheduler, batch jobs | ● | ○ | ● | ● |
-| Model training, registry, inference serving | ● | ○ | ● | ● |
-| Cloud and database connectors | ○ | ○ | ● | ● |
-| Provisioning onto a cloud cluster | ○ | ○ | ● | ● |
-| Teams, sharing, comments, notifications | ○ | ○ | ● | ● |
+## Editions
 
-Open source is the same engine on your own hardware, not a trial. It is sized
-for a laptop or a small self-managed cluster.
+Open source (this repository) and a free tier on Avaloka cloud include analysis,
+code generation and export, the swarm (2 copies per mission) and the trace.
+Open source also runs Ray, scheduled and batch jobs, model training and
+inference serving. Professional (16 copies) and Enterprise (unlimited) run in
+your cloud, add the cloud and database connectors, provisioning onto a cloud
+cluster, and teams with sharing and comments. How each boundary works:
+[docs/EDITIONS.md](docs/EDITIONS.md).
 
 | Open source | |
 | --- | --- |
@@ -239,94 +260,75 @@ for a laptop or a small self-managed cluster.
 | **Not tested on** | large multi-node clusters, autoscaling node pools, multi-tenant or production workloads |
 | **Support** | community, best-effort. You run it at your own risk. |
 
-For scale, SLAs or a hosted service see [avaloka.ai](https://avaloka.ai) or email
-**[support@avaloka.ai](mailto:support@avaloka.ai)**. How each boundary is
-enforced: [docs/EDITIONS.md](docs/EDITIONS.md).
+For hosted or larger deployments see [avaloka.ai](https://avaloka.ai) or email
+**[support@avaloka.ai](mailto:support@avaloka.ai)**.
 
----
+## Upgrading from 1.0.x
 
-## What is proven, and where it is thin
-
-We would rather publish the gaps than overclaim.
-
-- **Tested:** the hermetic gate (`./scripts/ci.sh --fast`) runs with no network
-  and no services, on Python 3.11 and 3.12.
-- **Graded:** a deterministic benchmark with no language model passes 39 of 50
-  tasks. The 11 that fail are declared
-  [known defects](avaloka/benchmark/known_defects.py), and any new failure fails
-  CI. The number is a floor, not a leaderboard; what it does not measure is in
-  [docs/benchmarks.md](docs/benchmarks.md).
-- **Thin:** lineage is covered by 2 test cases, and memory carries context
-  forward without a claim that it makes analyses measurably better.
-  [Coverage report](docs/test-reports/three-pillar-coverage.md).
-
-**Known limits**
-
-- In a multi-sheet workbook the upload path reads the longest sheet, not
-  necessarily the one you ask about. Upload that sheet on its own. The CLI reads
-  fewer spreadsheet layouts than the upload path.
-- Two installed packages are source-available, not open source:
-  `langgraph-api` and `langgraph-runtime-inmem` are under Elastic-2.0, which
-  forbids offering them as a hosted service. Read the terms before you
-  redistribute an image or run Avaloka as a service. The PostgreSQL drivers
-  (`psycopg`, `psycopg2-binary`) are LGPL, used unmodified. See
-  [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
-- A plain `pip install -r requirements.txt` on Linux downloads several
-  gigabytes of NVIDIA CUDA libraries, even with no GPU. `./scripts/install.sh`
-  installs CPU builds when it sees no GPU; by hand, see
-  [Linux without a GPU](docs/INSTALL.md#linux-without-a-gpu).
-- ChromaDB has unfixed advisories: see the [security notice](#security-notice).
-- The chart's default object store, SeaweedFS, is pulled from one Docker Hub
-  repository and pinned by digest. Mirror it into a registry you control.
-
----
+- **Learned memory starts empty.** Memory is scoped to the conversation it came
+  from; 1.0 rows are never read again (and not deleted). General preferences
+  follow you.
+- **Memory embeddings are local.** OpenAI is used only with `EMBEDDING_PROVIDER=openai`
+  **and** `EMBEDDING_OPENAI_API_KEY`; in 1.0 any `OPENAI_API_KEY` could send
+  memory text there.
+- **On Kubernetes, MLflow and Ray need credentials** (generated into the release
+  Secret; KubeRay operator 1.6.2). See
+  [Ray and MLflow authentication](docs/deployment.md#ray-and-mlflow-authentication).
+- **The chart's code executor is on.** Set `executor.enabled=false` only to debug.
+- **No LangGraph server by default.** `LANGGRAPH_API_URL` now defaults to empty;
+  set `langgraph.enabled=true` (or `langgraph.externalUrl`) to keep one.
+- **Long-term memory is pluggable.** `MEMORY_L4_BACKEND` defaults to `none`;
+  `pgvector` uses PostgreSQL ([guide](docs/upgrade-l4-pgvector.md)). Milvus is removed.
 
 ## Learn more
 
-| | |
-| --- | --- |
-| [Install Guide](docs/INSTALL.md) | Laptop, Kubernetes, offline and air-gapped |
-| [User Guide](docs/USER_GUIDE.md) | Sign in, upload, ask, connect a database, train |
-| [CLI Guide](README_CLI.md) | Every `avaloka` command |
-| [Developer Guide and SDK](docs/guide/index.html) | Build on Avaloka from Python |
-| [Architecture](docs/architecture.md) | The agent team and the request lifecycle |
-| [Deployment](docs/deployment.md) | Helm, Ray and KubeRay, storage |
-| [Benchmarks](docs/benchmarks.md) | What was measured, and what it does not cover |
-| [Model routing and cost](docs/model-routing-cost.md) | What each agent costs per turn |
-| [Research](docs/research/) | The paper behind the system |
+[Install Guide](docs/INSTALL.md) · [User Guide](docs/USER_GUIDE.md)
+([PDF](docs/Avaloka-AI-2.0-User-Guide.pdf)) ·
+[Technical User Guide](docs/TECHNICAL_USER_GUIDE.md)
+([PDF](docs/Avaloka-AI-2.0-Technical-User-Guide.pdf)) ·
+[CLI Guide](docs/cli-user-guide.html) · [Developer Guide](docs/guide/index.html) ·
+[Architecture](docs/architecture.md) · [Deployment](docs/deployment.md) ·
+[Benchmarks](docs/benchmarks/2.0-vs-1.0.md) · [Research](docs/research/)
 
-Every document, and who it is for: [docs/DOCS_MAP.md](docs/DOCS_MAP.md).
-
-## Built on
+## Built on, contributing, license
 
 Ray and KubeRay, Arrow, Daft, PostgreSQL, Redis, Chroma, SeaweedFS, PyTorch,
-scikit-learn, ONNX, MLflow, LangGraph, FastAPI, Celery, Supabase, Kubernetes
-and Helm. Attribution and licences are in [NOTICE](NOTICE). Our thanks to those
-communities, and to [Groq](https://groq.com/) for the inference speed that makes
-the planner feel like a conversation.
-
-## Contributing
-
-We would love your help. Setup, conventions and the pull request workflow are in
-[CONTRIBUTING.md](CONTRIBUTING.md). Contributions are accepted under the
-[Developer Certificate of Origin](https://developercertificate.org/): sign your
-commits with `git commit -s`. No CLA.
+scikit-learn, ONNX, MLflow, LangGraph, FastAPI, Celery, Supabase, Kubernetes and
+Helm ([NOTICE](NOTICE); [thanks to those communities and others](docs/ACKNOWLEDGEMENTS.md),
+including [Groq](https://groq.com/) and
+[Martin Kleppmann](https://github.com/ept)'s
+[Designing Data-Intensive Applications](https://dataintensive.net/)).
+Contributions are welcome under the [Developer Certificate of Origin](https://developercertificate.org/)
+(`git commit -s`, no CLA): see [CONTRIBUTING.md](CONTRIBUTING.md). Apache License 2.0,
+see [LICENSE](LICENSE).
 
 ## Security notice
 
 > [!WARNING]
-> **Security notice: ChromaDB has unfixed critical vulnerabilities.** Avaloka
-> uses ChromaDB 1.5.9, the latest release, and no fixed version exists: two
-> critical and two high advisories, on every platform. The Helm chart runs a
-> ChromaDB server by default, with no authentication. A NetworkPolicy limits it
-> to the API and LangGraph pods, but only where the cluster's network plugin
-> enforces NetworkPolicy, and it does not remove the vulnerabilities.
+> **ChromaDB has unfixed vulnerabilities.** Avaloka uses ChromaDB. Its latest
+> release, 1.5.9, has two critical and two high advisories with no fixed
+> version. The Helm chart runs a ChromaDB server by default, pinned to 1.5.9,
+> with no authentication. A NetworkPolicy admits only the API and LangGraph
+> pods, which limits who can reach it but fixes none of the advisories, and
+> works only where your cluster network enforces NetworkPolicy.
 > **Read [what is affected and how to reduce the risk](SECURITY.md#chromadb-no-fixed-release)
-> before deploying.**
+> before deploying.** If you do not need a shared store, install with
+> `--set chroma.enabled=false`.
 
-Found a security issue? Report it privately, as [SECURITY.md](SECURITY.md) describes.
+Before you deploy:
 
-## License
+- **Generated code is untrusted.** It runs in an isolated executor in the web
+  quickstart and the Helm chart. In a local-process or command-line run it runs
+  on your machine as you. The chart's isolation relies on a network plugin that
+  enforces NetworkPolicy.
+- **Keep the API, Ray and MLflow off untrusted networks**, and set
+  `MCP_SERVICE_TOKEN` to the same value on the API and the MCP server
+  ([SECURITY.md](SECURITY.md)).
+- **Two dependencies are source-available, not open source:** `langgraph-api`
+  and `langgraph-runtime-inmem` (Elastic-2.0) forbid offering them as a hosted
+  service ([THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)).
+- **Mirror the object-store image.** The chart's SeaweedFS image is pulled from
+  one Docker Hub repository (pinned by digest); copy it to a registry you control.
 
-Apache License 2.0, see [LICENSE](LICENSE). Third-party attribution is in
-[NOTICE](NOTICE).
+Found a security issue? Report it privately, as [SECURITY.md](SECURITY.md)
+describes.

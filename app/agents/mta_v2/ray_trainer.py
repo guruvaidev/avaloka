@@ -21,7 +21,6 @@ from app.agents.pii_agent import MissingPIIKey, PII_KEY_ENV
 from app.agents.mta_v2.schema import TrainingPlan, TrainingResult
 from app.core import cloud_config, image_check
 from app.core.scheduled_run_context import notify_ray_job_submitted
-from app.core.thirdparty_optout import disable_thirdparty_telemetry
 
 load_dotenv()
 
@@ -114,6 +113,15 @@ class RayTrainer:
         """Build the runtime environment shared by both Ray deployment modes."""
         ray_cfg = training_plan.get("ray_config") or {}
         hyper_cfg = training_plan.get("hyperparameter_config") or {}
+        from app.agents.mta_v2.estimators import normalise_algorithm
+        if normalise_algorithm(training_plan.get("algorithm")) != "mlp":
+            # The Ray job trains only the MLP. A tree or linear plan now carries
+            # that family's values (learning rate 0.1, say), which must not
+            # reach an MLP; it trains with the MLP's defaults, as it did when
+            # such a plan still carried the MLP template.
+            logger.warning("Ray training runs the MLP only; ignoring %s hyperparameters.",
+                           training_plan.get("algorithm"))
+            hyper_cfg = {}
         data_cfg = training_plan.get("data_config") or {}
         pii_columns = data_cfg.get("pii_key_required_columns") or []
         if pii_columns and not (os.getenv(PII_KEY_ENV) or "").strip():
@@ -134,8 +142,6 @@ class RayTrainer:
         cpu_per_worker = ray_cfg.get("cpu_per_worker", 4)
         num_workers = ray_cfg.get("num_workers", 4)
         job_env = {
-            # Third-party usage beacons off in the job, as in this process.
-            **disable_thirdparty_telemetry(),
             "CPUS_PER_WORKER": str(cpu_per_worker),
             "NUM_WORKERS": str(num_workers),
             "MIN_WORKERS": str(ray_cfg.get("min_workers", 1)),
@@ -343,6 +349,9 @@ class RayTrainer:
             manifest = ray_training_job.training_rayjob_manifest(
                 name, entrypoint=self._training_entrypoint(), env=job_env, namespace=namespace,
                 use_gpu=bool(ray_cfg.get("use_gpu", False)),
+                # The submitter pod runs the cluster's own image and carries the
+                # labels the chart's Ray NetworkPolicy admits.
+                submitter_image=ray_training_job.shared_cluster_head_image(namespace=namespace),
             )
             ray_training_job.submit(manifest)
             logger.info("Submitted training RayJob %s/%s on the shared cluster.", namespace, name)

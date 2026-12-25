@@ -3,7 +3,7 @@
 Pure filesystem/text contract checks: no app import, no network, no tests/e2e fixtures.
 
 The ui/ tree and the webui/supabase half of the Helm chart live on branch
-ui-k8s-deploy-1.5.2 (merged via PR #237), NOT on feature/k8s-deploy-1.5.2. Every test
+the 1.5.2 UI deployment branch (merged), NOT on the 1.5.2 Kubernetes deployment branch. Every test
 resolves its target through _merge_file()/_merge_dir(), which skip with a reason naming
 that branch when the target is missing. On this branch the module therefore collects
 and reports ALL SKIPPED; it does real work as soon as ui/ is present.

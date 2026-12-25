@@ -270,7 +270,7 @@ def test_the_rendered_execute_service_is_cluster_internal_and_locked_down():
 
 
 def test_the_graph_pods_get_the_token_and_the_executor_pods_cannot_reach_the_service():
-    docs = _render("--set", "executeService.enabled=true")
+    docs = _render("--set", "executeService.enabled=true", "--set", "langgraph.enabled=true")
     for name in ("avaloka", "avaloka-langgraph", "avaloka-celery"):
         deps = [d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == name]
         assert len(deps) == 1, f"no Deployment {name}"

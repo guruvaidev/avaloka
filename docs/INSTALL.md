@@ -25,7 +25,7 @@ Verify at any time:
 | --- | --- | --- |
 | Python | **3.11 – 3.12** | `pyproject.toml` declares `requires-python = ">=3.11,<3.13"`; CI runs 3.11 and 3.12 |
 | Graphviz | any recent | **required** — a system package, not a pip one; see below |
-| OS | Linux (x86_64, arm64), macOS (Apple silicon, Intel) | Windows via WSL2. Intel Macs: [one conda step first](#intel-macs) |
+| OS | Linux (x86_64, arm64), macOS (Apple silicon, Intel) | Windows via WSL2. No GPU is needed: see [Linux without a GPU](#linux-without-a-gpu). Intel Macs: [one conda step first](#intel-macs) |
 | Memory | 8 GB | 16 GB+ for local Ray |
 | Disk | 5 GB | plus your data |
 | Local model (only if you run one) | `granite4:3b`, the default local model: 2.1 GB disk, about 5 GB memory at the 32k context served; `gpt-oss:20b`, the quality option: 13 GB disk, 12-13 GB memory (plan on 16 GB free) | measured on Apple silicon; see `deploy/inference/README.md` |
@@ -71,8 +71,9 @@ Verify at any time:
 
 Optional, depending on what you run:
 
-- **Docker** — Postgres and Redis, each in its own compose file
-  (see [Running it](#running-it)).
+- **Docker** — the web quickstart (`scripts/quickstart.sh`, see
+  [Quickstart](#quickstart-the-web-app-on-one-machine)); or, for local
+  processes, Postgres and Redis, each in its own compose file.
 - **kind** or **minikube** — a local Kubernetes cluster
 - **An LLM API key** — you bring your own; see [Configuration](#configuration)
 
@@ -159,7 +160,7 @@ because anything that quietly depends on the network shows up immediately.
 | Dependency | How it is satisfied offline |
 | --- | --- |
 | Language model | A local model server (Ollama or vLLM) — `INFERENCE_PROVIDER=local` |
-| Embedding model | **Baked into the API image at build time** (`all-MiniLM-L6-v2`, ~88 MB, under `HF_HOME=/opt/hf`) |
+| Embedding models | **Baked into the API image at build time** by `scripts/prefetch_models.py`: `all-MiniLM-L6-v2` (memory plane), `mxbai-embed-large-v1` (~670 MB, the data-transfer agent's doc retrieval; `--build-arg AVALOKA_PREFETCH_DTA_MODEL=0` leaves it out) and chroma's ONNX model. The image sets `HF_HUB_OFFLINE=1`, so a missing model fails at once with a plain `ModelNotCached` error instead of a download attempt; `python scripts/prefetch_models.py --check` verifies them |
 | Object storage | SeaweedFS, deployed by the chart; its images must be mirrored for a host with no registry access — see [Object storage](#object-storage) |
 | Vector / memory tiers | Redis and Chroma, deployed by the chart; Layer 4 episodic memory is off (`memory.l4Backend: none`) |
 | Auth | Self-hosted Supabase, deployed by the chart |
@@ -207,7 +208,7 @@ baked into the image. `EMBEDDING_PROVIDER=openai` is an explicit opt-in that
 also requires `EMBEDDING_OPENAI_API_KEY`; it sends memory text — user queries,
 learned hints, answers, and cached schema JSON including table and column names
 and sample values — to OpenAI. `OPENAI_API_KEY`, the chat key, never turns it
-on. Earlier 1.6 builds did: their `auto` default embedded with OpenAI whenever
+on. Before 2.0 it did: the old `auto` default embedded with OpenAI whenever
 `OPENAI_API_KEY` was set. `auto` is now deprecated and means `local`.
 
 **What you give up offline**
@@ -263,6 +264,70 @@ That is the whole install. It creates `.venv`, installs dependencies **as
 wheels**, and finishes by running an environment check that tells you whether
 the result will actually work.
 
+### Supported platforms
+
+| Platform | How | PyTorch | GPU |
+| --- | --- | --- | --- |
+| Linux x86_64 or arm64, no NVIDIA GPU | `./scripts/install.sh` | CPU build | none; everything runs on CPU |
+| Linux x86_64 or arm64, NVIDIA GPU | `./scripts/install.sh` | PyPI's CUDA build | used when a training plan asks for it |
+| macOS, Apple silicon | `./scripts/install.sh` | PyPI's build | CUDA does not apply |
+| macOS 13 or newer, Intel | [conda environment](#intel-macs), then `./scripts/install.sh` | conda-forge build | none |
+| Windows | WSL2, as Linux | as Linux | as Linux |
+| Containers, linux/amd64 or arm64 | the published images, or `docker build` | CPU build | none, unless built with `ACCELERATOR=gpu` |
+
+### Linux without a GPU
+
+PyPI's Linux builds of PyTorch and XGBoost depend on NVIDIA's CUDA libraries,
+several gigabytes that a machine with no GPU cannot use, and pip has no way to
+ask whether there is one. The installer asks instead: with no `nvidia-smi` and
+no `/proc/driver/nvidia`, it installs `torch` and `torchvision` from
+[PyTorch's CPU index](https://download.pytorch.org/whl/cpu), and `xgboost-cpu`
+(the same `import xgboost`) in place of `xgboost`. Nothing else changes, and
+with a GPU nothing changes at all.
+
+On Debian or Ubuntu, install the two system packages first:
+
+```bash
+sudo apt-get install -y graphviz libgomp1   # libgomp1: LightGBM needs it
+./scripts/install.sh
+```
+
+To decide for yourself, either way:
+
+```bash
+./scripts/install.sh --cpu    # CPU builds, even on a machine with a GPU
+./scripts/install.sh --gpu    # CUDA builds, e.g. building on a machine without the GPU it will run on
+```
+
+`AVALOKA_ACCELERATOR=cpu|gpu` does the same as the flags. `AVALOKA_TORCH_INDEX`
+names another index for `torch` (a mirror, or another CUDA release); add `--cpu`
+if it is a CPU mirror whose URL does not end in `/cpu`. If the CPU index cannot
+be reached the installer stops rather than downloading the CUDA builds. To
+switch an existing install from one to the other, delete `.venv` and run it
+again.
+
+This is a choice the installer makes: `pip install -r requirements.txt` on its
+own still takes the CUDA builds on Linux. A requirements file cannot do
+otherwise without breaking machines that do have a GPU: pip markers see the
+operating system and the processor, not the GPU, so any line that picked the CPU
+builds would pick them on every Linux machine. To get the CPU builds with pip
+alone:
+
+```bash
+pip install --no-deps --index-url https://download.pytorch.org/whl/cpu torch torchvision
+sed 's/^xgboost/xgboost-cpu/' requirements.txt > /tmp/requirements-cpu.txt
+pip install --prefer-binary -r /tmp/requirements-cpu.txt
+```
+
+The container images do not need any of this: they are CPU-only unless built
+for a GPU ([CPU and GPU images](deployment.md#cpu-and-gpu-images)).
+
+Without a GPU, a training plan that asks for one is trained on CPU, and the run
+report says so. Training on a Ray cluster uses the cluster's hardware, not this
+machine's: asking a cluster with no GPU node for a GPU leaves the job
+unscheduled. Serving a local language model on a GPU
+(`deploy/inference/vllm-gpu.yaml`) needs a GPU node; the CPU path is Ollama.
+
 ### Intel Macs
 
 PyPI publishes no current Ray or cryptography for macOS x86_64, and its last
@@ -270,17 +335,25 @@ PyTorch there is 2.2.2. conda-forge builds all three, so an Intel Mac starts
 from a conda environment ([Miniforge](https://github.com/conda-forge/miniforge)):
 
 ```bash
+brew install graphviz
 conda env create -f scripts/environment-intel-mac.yml
 conda activate avaloka
 ./scripts/install.sh
 ```
 
 The installer notices the environment and installs into it rather than into
-`.venv`; activate it in each new shell. Ray is 2.57.0 there (conda-forge has no
-2.56.0 build). Local training and inference use it; a `ray://` connection to a
-cluster running 2.56.0 is not expected to work.
+`.venv`; activate it in each new shell. It needs macOS 13 or newer, and differs
+from the other platforms in three versions: Ray is 2.57.0 (conda-forge has no
+2.56.0 build), ONNX Runtime is 1.23.2 (the last release built for Intel Macs)
+and NumPy stays below 2. Local training and inference use these; a `ray://`
+connection to a cluster running 2.56.0 is not expected to work.
 
 Intel and arm64 Linux servers need none of this.
+
+How far this is checked: the conda environment is resolved for `osx-64` under
+Rosetta on an Apple-silicon Mac. It has not been run on an Intel Mac, and CI has
+no Intel macOS runner, so treat this route as supported but not tested on
+hardware.
 
 ### You do not need a compiler
 
@@ -302,36 +375,6 @@ installer. `scripts/install.sh` contains a `--with-build-tools` branch that
 would do this for you, but no flag reaches it: the option is absent from the
 argument parser, so passing it exits with `unknown option`.
 
-### Linux without a GPU
-
-PyPI's Linux builds of PyTorch and XGBoost depend on NVIDIA's CUDA libraries
-(about 20 `nvidia-*`, `cuda-*` and `triton` packages, several gigabytes) that a
-machine with no GPU cannot use, and pip has no way to ask whether there is one.
-The installer asks instead: with no `nvidia-smi` and no `/proc/driver/nvidia`,
-it installs `torch` and `torchvision` from
-[PyTorch's CPU index](https://download.pytorch.org/whl/cpu), and `xgboost-cpu`
-(the same `import xgboost`) in place of `xgboost`. With a GPU nothing changes.
-macOS and Windows wheels carry no CUDA and are not touched; an Intel Mac still
-takes PyTorch from conda-forge.
-
-```bash
-./scripts/install.sh --cpu    # CPU builds, even on a machine with a GPU
-./scripts/install.sh --gpu    # CUDA builds, e.g. building on a machine without the GPU it will run on
-AVALOKA_TORCH_INDEX=https://download.pytorch.org/whl/cu126 ./scripts/install.sh   # a particular CUDA release
-```
-
-Without the installer, a plain `pip install -r requirements.txt` on Linux still
-takes the CUDA builds. The CPU equivalent is:
-
-```bash
-python -m venv .venv && . .venv/bin/activate
-pip install --prefer-binary --index-url https://download.pytorch.org/whl/cpu "torch>=2.0.0" "torchvision>=0.15.0"
-sed -E 's/^xgboost([<>=!~ ;#]|$)/xgboost-cpu\1/' requirements.txt > /tmp/requirements-cpu.txt
-pip install --prefer-binary -r /tmp/requirements-cpu.txt
-```
-
-To change an existing install from one to the other, delete `.venv` first.
-
 ### Check the environment any time
 
 ```bash
@@ -342,16 +385,17 @@ It reports the Python version, the CPU architecture, whether the core packages
 import, whether the `avaloka` command resolves, whether anything would need a
 source build, and whether **numpy and torch agree on their ABI** — a mismatch
 that announces itself only as a warning and then breaks something unrelated
-later. Illustrative output:
+later. Illustrative output (Apple silicon):
 
 ```
 Avaloka environment check
 
-  ✓ Python 3.11.10 (arm64, Darwin)
+  ✓ Python 3.11.14 (arm64, Darwin)
   ✓ core packages import cleanly (8 checked)
-  ✓ avaloka 1.0.0
+  ✓ avaloka 2.0.0
   ✓ cryptography 50.0.2 (wheel — no Rust toolchain needed)
-  ✓ numpy 2.4.6 and torch 2.11.0 agree on their ABI
+  ✓ numpy 2.4.6 and torch 2.15.0 agree on their ABI
+  · torch is a CPU-only build: training and inference on this machine run on CPU
 
 Everything checks out.
 ```
@@ -379,52 +423,69 @@ that is skipped says so rather than passing silently.
 
 ## Configuration
 
-One `.env` file drives every install: local processes, Docker Compose
-(`env_file: .env`) and Helm (the same names, as chart values). Avaloka creates
-the secrets it can create for itself; you set only what identifies *your*
-accounts — a model provider key and your Supabase sign-in secret.
+One env file drives every install: `.env.quickstart` for the quickstart
+(scripts/quickstart.sh writes it), `.env` for local processes and any compose
+stack (`env_file: .env`), and the same names as chart values for Helm. Avaloka
+creates the secrets it can create for itself; you set only what identifies
+*your* accounts — a model provider key, and your Supabase sign-in secret if you
+use Supabase.
 
 ### Install with the right parameters
 
-1. `cp .env.example .env`, then set the **you set** rows below: a model
-   provider key (`GROQ_API_KEY_*`, or `INFERENCE_PROVIDER` plus that provider's
-   key) and `SUPABASE_JWT_SECRET` (with `SUPABASE_URL` and
-   `SUPABASE_SERVICE_ROLE_KEY` if you use Supabase). If your branch has the admin
-   allow-list (`ADMIN_EMAILS`), set that too.
-2. Leave the **generated automatically** rows empty. `./scripts/install.sh`
-   generates them and saves them to `.env` (mode 600); so does
-   `python -m app.core.provisioning --env-file .env`; and so does the first
-   start of the API, the MCP server or the onboarding service, if neither ran.
-   Every later start reuses what `.env` holds, and nothing is printed except
-   "generated and saved to .env". A value that ships in this repository (the
-   old chart default `avaloka-local-dev-encryption-key`, a placeholder such as
-   `<generate-with-openssl-rand-hex-32>`) protects nothing: it is replaced with
-   a generated one, with a warning.
-3. **Compose:** point every service at the same file (`env_file: .env`) and run
-   step 2 once before `docker compose up`, so all containers share one value.
-   (The compose files in this repository start infrastructure only —
-   Postgres, Redis, Celery — and need none of these.)
-4. **Helm:** put the **you set** values in your values file (`secrets.*`) and
-   leave the generated ones empty. The chart generates `DB_ENCRYPTION_KEY`,
-   `MCP_SERVICE_TOKEN`, `EXECUTE_SERVICE_TOKEN`, `LANGGRAPH_SERVICE_TOKEN` and `AVALOKA_PII_KEY` into the release Secret on first
-   install and keeps them on every upgrade (`lookup` of the existing Secret); a
-   published value is replaced and `helm install` prints a warning. With
-   `existingSecret`, that Secret must carry them itself (`EXECUTE_SERVICE_TOKEN` only
-   when `executeService.enabled`).
+* **Quickstart (one machine):** `scripts/quickstart.sh up`. It writes
+  `.env.quickstart` (mode 600, gitignored) with every secret it needs:
+  `DB_ENCRYPTION_KEY`, `MCP_SERVICE_TOKEN`, `AVALOKA_PII_KEY`, the local
+  sign-in (`AVALOKA_LOCAL_AUTH_SECRET`, `AVALOKA_LOCAL_AUTH_PASSWORD`) and
+  `QS_POSTGRES_PASSWORD`. A later `up` keeps them; a published value (the old
+  chart default `avaloka-local-dev-encryption-key`, a placeholder) is replaced
+  with a warning — see "Upgrade consequence" below. Inference defaults to a local model; set
+  `INFERENCE_PROVIDER` and that provider's key in `.env.quickstart` to use a
+  hosted one.
+* **Local processes:** `cp .env.example .env`, set the **you set** rows below,
+  and run `./scripts/install.sh` (or `python -m app.core.provisioning --env-file
+  .env`): it generates the **generated automatically** rows into `.env`. The
+  first start of the API, the MCP server or the onboarding service on a host
+  does the same if neither ran. Every later start reuses what `.env` holds.
+  Nothing is printed but "generated and saved to .env".
+* **Your own compose stack:** run the provisioning step once on the host and
+  give every service the same `env_file`. Containers never generate their own
+  secrets (each would get a different one); one that starts without a key
+  refuses to start and says how to fix it.
+* **Helm:** put the **you set** values in your values file (`secrets.*`) and
+  leave the generated ones empty. The chart generates `DB_ENCRYPTION_KEY`,
+  `MCP_SERVICE_TOKEN`, `EXECUTE_SERVICE_TOKEN`, `LANGGRAPH_SERVICE_TOKEN` and
+  `AVALOKA_PII_KEY` into the release Secret on first
+  install and keeps them on every upgrade (`lookup` of the existing Secret); a
+  published value, given or left in an old Secret, is replaced and
+  `helm install` prints a warning. The Supabase edge functions read the same
+  key from the release Secret. With `existingSecret`, that Secret must carry
+  them itself (`EXECUTE_SERVICE_TOKEN` only when `executeService.enabled`).
+
+**Upgrade consequence.** When an existing install's `DB_ENCRYPTION_KEY` is a
+published value (a 2.0 Helm install with bundled Supabase used the chart's
+`avaloka-local-dev-encryption-key`), the upgrade replaces it, and everything
+sealed under the old key can no longer be opened: saved database connections,
+cloud connection keys, MCP and GitHub tokens, and passwords typed into chat.
+Register those connections again (and re-enter those tokens) after the
+upgrade. They are not repaired automatically: the old key protected nothing,
+so nothing sealed under it is carried forward. A replaced `MCP_SERVICE_TOKEN`
+costs nothing; a replaced `AVALOKA_PII_KEY` means models trained on
+pseudonymised columns should be retrained. Every replacement warning
+(installer, service start, quickstart, `helm install`) says this.
 
 **Generated secrets** (`app/core/provisioning.py` `GENERATED_SECRETS`):
-`DB_ENCRYPTION_KEY` (AES-GCM key for every sealed credential), `MCP_SERVICE_TOKEN`
-(API ↔ MCP/onboarding service secret), `EXECUTE_SERVICE_TOKEN` (graph pods ↔
-`/execute` service secret), `LANGGRAPH_SERVICE_TOKEN` (API ↔ LangGraph server
-secret), `AVALOKA_PII_KEY` (PII pseudonymisation
-HMAC key). Each is `secrets.token_hex(32)` locally, `randAlphaNum 48` in the
-chart. **Back up `DB_ENCRYPTION_KEY`:** changing or losing it makes every sealed
-credential unreadable.
+`DB_ENCRYPTION_KEY` (AES-GCM key for every sealed credential; the onboarding
+user assertion and the MCP admin signature are derived from it),
+`MCP_SERVICE_TOKEN` (API ↔ MCP/onboarding service identity), `EXECUTE_SERVICE_TOKEN`
+(graph pods ↔ `/execute` service secret), `LANGGRAPH_SERVICE_TOKEN` (API ↔ LangGraph
+server secret), `AVALOKA_PII_KEY` (PII pseudonymisation HMAC key). Each is
+`secrets.token_hex(32)` locally, `randAlphaNum 48` in the chart. **Back up `DB_ENCRYPTION_KEY`:** changing or
+losing it makes every sealed credential unreadable.
 
 A service refuses to start only when, after all of this, it still has no
-usable `DB_ENCRYPTION_KEY` — a read-only `.env`, `AVALOKA_AUTO_PROVISION=0`, or
-a Kubernetes pod with no key in its Secret (pods never generate their own: they
-must share the release Secret's value). The error says how to fix it.
+usable `DB_ENCRYPTION_KEY` — `AVALOKA_AUTO_PROVISION=0`, a read-only `.env`,
+or a container (Docker or Kubernetes) started without one. The error says how
+to fix it.
 
 ### Every parameter
 
@@ -434,130 +495,233 @@ are optional.
 
 | Parameter | Purpose | Default | Who provides it | Where it is kept |
 | --- | --- | --- | --- | --- |
-| `PYTHONPATH` | module path for local runs | `.` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AVALOKA_DEPLOYMENT` | `self_hosted` or `avaloka_hosted` | `self_hosted` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AVALOKA_EDITION` | edition when no licence is present | `oss` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AVALOKA_LICENSE_KEY` | licence token (commercial editions) | — | optional — you set it if you use it | `.env` · Helm: `secrets.*` (release Secret), where the chart exposes it |
-| `AVALOKA_HOME` | config directory | `~/.avaloka` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AVALOKA_LICENSE_PUBLIC_KEY` | licence verification key override (staging only) | — | optional — you set it if you use it | `.env` · Helm: `secrets.*` (release Secret), where the chart exposes it |
-| `AVALOKA_ENV_FILE` | the file generated secrets are read from and saved to | `.env` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AVALOKA_AUTO_PROVISION` | `0` stops services generating secrets at start | `1` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `GROQ_API_KEY_PLANNING_AGENT` | planner model key (Groq) | — | optional — you set it if you use it | `.env` · Helm: `secrets.*` (release Secret), where the chart exposes it |
-| `GROQ_API_KEY_CODING_AGENT` | coder model key (Groq) | — | optional — you set it if you use it | `.env` · Helm: `secrets.*` (release Secret), where the chart exposes it |
-| `OPENROUTER_API_KEY` | key for the default provider, OpenRouter | — | **you set** (or pick another provider) | `.env` · Helm: `secrets.*` (release Secret), where the chart exposes it |
-| `OPENROUTER_BASE_URL` | OpenRouter endpoint | `https://openrouter.ai/api/v1` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AVALOKA_DISABLE_MODEL_FALLBACK` | `1` turns the backup provider off | `0` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `INFERENCE_PROVIDER` | model provider for every role | `openrouter` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `INFERENCE_PROVIDER_PLANNING` | per-role override (planner) | `groq` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `INFERENCE_PROVIDER_CODING` | per-role override (coder) | `local` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `INFERENCE_LOCAL_BASE_URL` | local (Ollama/vLLM) endpoint | `http://avaloka-local-llm:11434/v1` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `INFERENCE_LOCAL_MODEL_LARGE` | local large model id | `granite4:3b` (quality option: `gpt-oss:20b`) | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `INFERENCE_LOCAL_MODEL_SMALL` | local small model id | `granite4:3b` (quality option: `gpt-oss:20b`) | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `INFERENCE_LOCAL_REASONING_EFFORT` | reasoning effort, sent only to a gpt-oss model | `low` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `INFERENCE_LOCAL_API_KEY` | local server key (usually ignored) | `sk-local` | optional — you set it if you use it | `.env` · Helm: `secrets.*` (release Secret), where the chart exposes it |
-| `INFERENCE_OPENROUTER_MODEL_LARGE` | OpenRouter large model; `openai/gpt-6-luna` is the higher tier | `openai/gpt-oss-120b` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `INFERENCE_OPENROUTER_MODEL_SMALL` | OpenRouter small model | `openai/gpt-oss-20b` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AVALOKA_OPENROUTER_ONLY` | providers OpenRouter may use for the primary; `none` = any | each model's own list | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AVALOKA_OPENROUTER_ALLOW_FALLBACKS` | `true` lets OpenRouter leave that list when it is busy | `false` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AVALOKA_OPENROUTER_DATA_COLLECTION` | `allow` admits providers that train on prompts | `deny` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AVALOKA_OPENROUTER_ZDR` | `false` admits endpoints that retain prompts | `true` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AVALOKA_OPENROUTER_FALLBACK_MODEL` | the next tier; `none` switches it off | `openai/gpt-6-luna` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AVALOKA_OPENROUTER_FALLBACK_ONLY` | providers for the next tier | that model's own list | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `OPENAI_API_KEY` | OpenAI provider key | — | optional — you set it if you use it | `.env` · Helm: `secrets.*` (release Secret), where the chart exposes it |
-| `INFERENCE_OPENAI_BASE_URL` | OpenAI endpoint | `https://api.openai.com/v1` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `INFERENCE_OPENAI_MODEL_LARGE` | OpenAI large model | `gpt-4o` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `INFERENCE_OPENAI_MODEL_SMALL` | OpenAI small model | `gpt-4o-mini` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AWS_REGION` | AWS region (Bedrock, AWS infra) | `us-east-1` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `INFERENCE_BEDROCK_MODEL_LARGE` | Bedrock large model | `meta.llama3-1-70b-instruct-v1:0` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `INFERENCE_BEDROCK_MODEL_SMALL` | Bedrock small model | `meta.llama3-1-8b-instruct-v1:0` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `GOOGLE_CLOUD_PROJECT` | GCP project (Vertex, GCP infra) | — | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `GOOGLE_CLOUD_LOCATION` | Vertex location | `us-central1` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `INFERENCE_VERTEX_MODEL_LARGE` | Vertex large model | `gemini-1.5-pro` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `INFERENCE_VERTEX_MODEL_SMALL` | Vertex small model | `gemini-1.5-flash` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AZURE_OPENAI_ENDPOINT` | Azure OpenAI endpoint | `https://<resource>.openai.azure.com` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AZURE_OPENAI_API_KEY` | Azure OpenAI key | — | optional — you set it if you use it | `.env` · Helm: `secrets.*` (release Secret), where the chart exposes it |
-| `AZURE_OPENAI_API_VERSION` | Azure OpenAI API version | `2024-10-21` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AZURE_OPENAI_DEPLOYMENT_LARGE` | Azure large deployment | — | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AZURE_OPENAI_DEPLOYMENT_SMALL` | Azure small deployment | — | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `EMBEDDING_PROVIDER` | memory embeddings (`local` stays on the machine) | `local` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `EMBEDDING_OPENAI_API_KEY` | key when embeddings use OpenAI | — | optional — you set it if you use it | `.env` · Helm: `secrets.*` (release Secret), where the chart exposes it |
-| `REDIS_URL` | sessions/cache Redis | `redis://127.0.0.1:6379` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `REDIS_CLUSTER` | `1` for a Redis cluster | `0` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `CELERY_REDIS_URL` | scheduler broker | `redis://localhost:6380/0` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `CELERY_RESULT_EXPIRES` | seconds a finished task result stays in Redis; a miss is read from Postgres. `0` never expires | `604800` (7 days) | optional — you set it if you use it | `.env` · Helm: `celery.resultExpires` |
-| `CELERY_RESULT_RETENTION_DAYS` | days task results are kept in Postgres, purged daily. 1–365; up to **1095 on Enterprise only**. Out of range, or above 365 without Enterprise, is refused (the purge task fails with a configuration error; it never clamps) | `365` | optional — you set it if you use it | `.env` · Helm: `celery.resultRetentionDays` |
-| `CACHE_DEGRADE_SECONDS` | Redis circuit-breaker window | `2` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `JWT_SECRET` | not read by 1.6 (the API verifies with `SUPABASE_JWT_SECRET`); kept for older docs | — | optional — you set it if you use it | `.env` · Helm: `secrets.*` (release Secret), where the chart exposes it |
-| `COOKIE_SECURE` | `true` behind HTTPS | `false` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `LANGGRAPH_API_URL` | LangGraph API endpoint (localhost by default; set explicitly in deployments) | `http://localhost:2024/` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `LANGGRAPH_SERVICE_TOKEN` | shared API ↔ LangGraph server secret; the server answers 401 without it | — (generated) | **generated automatically** | `.env` (local, compose) · release Secret (Helm, kept across upgrades) |
-| `UPSTREAM_TIMEOUT` | upstream call timeout (s) | `15.0` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `LOG_LEVEL` | log level | `INFO` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `DEFAULT_SAMPLE_MAX_ROWS` | default sample size | `1000` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `PLANNER_GRAPH_OUTPUT_DIR` | where planner graphs are written | `/tmp/planner_graphs/` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `LANGSMITH_API_KEY` | LangSmith tracing key | — | optional — you set it if you use it | `.env` · Helm: `secrets.*` (release Secret), where the chart exposes it |
-| `LANGSMITH_PROJECT` | LangSmith project | `avaloka` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `CLOUD_PROVIDER` | cloud for artifacts/infra | `gcp` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `CONTAINER_REGISTRY` | image registry | `europe-docker.pkg.dev/<project>/<repo>` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AWS_ACCOUNT_ID` | AWS account | — | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AZURE_SUBSCRIPTION_ID` | Azure subscription | — | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AZURE_RESOURCE_GROUP` | Azure resource group | — | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AZURE_LOCATION` | Azure region | `eastus` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AZURE_CONTAINER_REGISTRY` | ACR name | — | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `GOOGLE_APPLICATION_CREDENTIALS` | GCP service-account key path | — | optional — you set it if you use it | `.env` · Helm: `secrets.*` (release Secret), where the chart exposes it |
-| `GCP_PROJECT_ID` | GCP project | — | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `GCP_CLUSTER_NAME` | GKE cluster | — | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `GCP_ZONE` | GKE zone | `us-central1-c` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `GCS_BUCKET` | artifact bucket | — | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `GCS_INFERENCE_BUCKET` | inference bucket | — | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `GCS_INFERENCE_PREFIX` | inference prefix | `tmp-inference` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AVALOKA_ASSET_BUCKET` | asset registry bucket | — | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AVALOKA_SIGNED_URL_EXPIRY_MINUTES` | signed URL lifetime | `15` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `DISABLE_MLFLOW` | turn MLflow off | `False` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `MLFLOW_BACKEND_STORE_URI` | MLflow database (holds a password: keep in .env / Secret) | — | optional — you set it if you use it | `.env` · Helm: `secrets.*` (release Secret), where the chart exposes it |
-| `MLFLOW_DEFAULT_ARTIFACT_ROOT` | MLflow artifacts | — | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `MLFLOW_TRACKING_URI` | MLflow server (unset: local SQLite) | `http://localhost:5000` | optional — you set it if you use it | `.env` · Helm: `secrets.*` (release Secret), where the chart exposes it |
-| `MLFLOW_EXPERIMENT_NAME` | MLflow experiment | `avaloka-training` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `INFERENCE_MODE` | model inference mode | `local` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `INFERENCE_IMAGE` | inference image | — | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `INFERENCE_SERVICE_DOCKER_IMAGE` | inference service image | — | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `INFERENCE_SERVICE_GKE_CLUSTER_LOCATION` | inference GKE location | `us-central1` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `K8S_NAMESPACE` | namespace for inference jobs | `default` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `K8S_SERVICE_ACCOUNT` | service account for inference jobs | `gcs-writer` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `INFERENCE_JOB_TTL_SECONDS` | inference job TTL | `600` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `DATASET_SIZE_BYTES_THRESHOLD_FOR_RAY_TRAINING` | size above which training uses Ray | `10485760` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `MTA_RAY_DASHBOARD_URL` | existing RayCluster for training (empty: per-run cluster) | — | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `MTA_RAY_NAMESPACE` | Ray namespace for training | `default` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `MTA_RAY_TRAINING_ENTRYPOINT` | training entrypoint | `python /home/ray/app/app/agents/mta_v2/training_docker_image/ray_job.py` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `AVALOKA_PII_KEY` | HMAC key for PII pseudonymisation | — (generated) | **generated automatically** | `.env` (local, compose) · release Secret (Helm, kept across upgrades) |
-| `MCP_SERVER_URL` | MCP server endpoint | `http://localhost:8010` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `MCP_SERVICE_TOKEN` | shared API ↔ MCP/onboarding service secret | — (generated) | **generated automatically** | `.env` (local, compose) · release Secret (Helm, kept across upgrades) |
-| `EXECUTE_SERVICE_TOKEN` | shared graph pods ↔ `/execute` service secret | — (generated) | **generated automatically** | `.env` (local, compose) · release Secret (Helm, kept across upgrades) |
-| `DB_ENCRYPTION_KEY` | AES-GCM key for every sealed credential | — (generated) | **generated automatically** | `.env` (local, compose) · release Secret (Helm, kept across upgrades) |
-| `SUPABASE_URL` | Supabase project URL | — | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service-role key | — | optional — you set it if you use it | `.env` · Helm: `secrets.*` (release Secret), where the chart exposes it |
-| `SUPABASE_JWT_SECRET` | verifies sign-in tokens | — | **you set** — the API will not start without it (or `AVALOKA_ALLOW_INSECURE_AUTH=1`, all requests then 401) | `.env` · Helm: `secrets.*` (release Secret), where the chart exposes it |
-| `GITHUB_SYSTEM_TOKEN` | asset registry token | — | optional — you set it if you use it | `.env` · Helm: `secrets.*` (release Secret), where the chart exposes it |
-| `GITHUB_JOB_REGISTRY_REPO` | asset registry repo | — | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `DEFAULT_INFRA_PLATFORM` | `gcp` / `aws` / `azure` | `gcp` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `ENABLE_AZURE_INFRA` | `1` enables Azure infra | `0` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `OPENCLAW_ENABLED` | `1` enables the openclaw sidecar | `0` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `OPENCLAW_GATEWAY_URL` | openclaw endpoint | `http://localhost:18789` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `OPENCLAW_TIMEOUT_S` | openclaw timeout | `2.0` | optional — you set it if you use it | `.env` · Helm: chart values, where the chart exposes it |
-| `OPENCLAW_API_KEY` | openclaw key | — | optional — you set it if you use it | `.env` · Helm: `secrets.*` (release Secret), where the chart exposes it |
+| `PYTHONPATH` | module path for local runs | `.` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `AVALOKA_DEPLOYMENT` | `self_hosted` or `avaloka_hosted` | `self_hosted` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `AVALOKA_EDITION` | edition when no licence is present | `oss` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `AVALOKA_LICENSE_KEY` | licence token (commercial editions) | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: `secrets.*` (release Secret), where the chart exposes it |
+| `AVALOKA_HOME` | config directory | `~/.avaloka` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `AVALOKA_LICENSE_PUBLIC_KEY` | licence verification key override (staging only) | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: `secrets.*` (release Secret), where the chart exposes it |
+| `AVALOKA_ENV_FILE` | the file generated secrets are read from and saved to | `.env` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `AVALOKA_AUTO_PROVISION` | `0` never generate secrets at service start; `1` also inside a container (never in Kubernetes); unset: only on a host | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `GROQ_API_KEY_PLANNING_AGENT` | planner model key (Groq) | — | **you set** (or pick another provider; the quickstart defaults to a local model) | `.env` / `.env.quickstart` · Helm: `secrets.*` (release Secret), where the chart exposes it |
+| `GROQ_API_KEY_CODING_AGENT` | coder model key (Groq) | — | **you set** (or pick another provider; the quickstart defaults to a local model) | `.env` / `.env.quickstart` · Helm: `secrets.*` (release Secret), where the chart exposes it |
+| `OPENROUTER_API_KEY` | the default model provider's key (OpenRouter); with `INFERENCE_PROVIDER=groq` it arms the backup | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: `secrets.*` (release Secret), where the chart exposes it |
+| `AVALOKA_OPENROUTER_ONLY` | OpenRouter provider allowlist for the default model (`none` = any provider) | `deepinfra/bf16,together,crusoe,parasail` | optional — you set it to change the routing | `.env` / `.env.quickstart` · Helm: chart env |
+| `AVALOKA_OPENROUTER_ALLOW_FALLBACKS` | let OpenRouter route outside the allowlist | `false` | optional — you set it to change the routing | `.env` / `.env.quickstart` · Helm: chart env |
+| `AVALOKA_OPENROUTER_DATA_COLLECTION` | OpenRouter provider data-collection policy | `deny` | optional — you set it to change the routing | `.env` / `.env.quickstart` · Helm: chart env |
+| `AVALOKA_OPENROUTER_ZDR` | require zero-data-retention endpoints | `true` | optional — you set it to change the routing | `.env` / `.env.quickstart` · Helm: chart env |
+| `AVALOKA_OPENROUTER_SORT` | provider ordering within the allowlist | `price` | optional — you set it to change the routing | `.env` / `.env.quickstart` · Helm: chart env |
+| `AVALOKA_OPENROUTER_FALLBACK_MODEL` | second tier on OpenRouter (`none` = no fallback tier) | `openai/gpt-6-luna` | optional — you set it to change the routing | `.env` / `.env.quickstart` · Helm: chart env |
+| `AVALOKA_OPENROUTER_FALLBACK_ONLY` | provider allowlist for that fallback tier | `azure` | optional — you set it to change the routing | `.env` / `.env.quickstart` · Helm: chart env |
+| `AVALOKA_GROQ_FALLBACK_MODEL` | last tier, on Groq; needs a Groq key (`none` = off) | `openai/gpt-oss-120b` | optional — you set it to change the routing | `.env` / `.env.quickstart` · Helm: chart env |
+| `OPENROUTER_BASE_URL` | OpenRouter endpoint | `https://openrouter.ai/api/v1` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `AVALOKA_DISABLE_MODEL_FALLBACK` | `1` turns the backup provider off | `0` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `AVALOKA_REPLAN_MAX_ATTEMPTS` | re-runs of a failed local analysis per turn, on repaired data or fixed code (`0` = off; `5` = ceiling) | `3` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `AVALOKA_REPLAN_MEASURED_CHOICE` | `median` or `leave_out`: the up-front answer to the question about missing values in the measured column, for runs no one can answer | unset (the run asks) | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `INFERENCE_PROVIDER` | model provider for every role | `openrouter` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `INFERENCE_PROVIDER_PLANNING` | per-role override (planner) | `groq` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `INFERENCE_PROVIDER_CODING` | per-role override (coder) | `local` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `INFERENCE_LOCAL_BASE_URL` | local (Ollama/vLLM) endpoint | `http://avaloka-local-llm:11434/v1` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `INFERENCE_LOCAL_MODEL_LARGE` | local large model id | `granite4:3b` (quality option: `gpt-oss:20b`) | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `INFERENCE_LOCAL_MODEL_SMALL` | local small model id | `granite4:3b` (quality option: `gpt-oss:20b`) | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `INFERENCE_LOCAL_REASONING_EFFORT` | reasoning effort sent to a local gpt-oss model (not sent to other models) | `low` | optional — you set it if you use it | `.env` / `.env.quickstart` |
+| `INFERENCE_LOCAL_API_KEY` | local server key (usually ignored) | `sk-local` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: `secrets.*` (release Secret), where the chart exposes it |
+| `INFERENCE_ROUTER_MODEL` | local provider only: a separate model on the same server for the training-or-analysis routing call; `gpt-oss:20b` next to `granite4:3b` needs about 32 GB of memory | unset (the planner model routes) | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `INFERENCE_OPENROUTER_MODEL_LARGE` | OpenRouter large model | `openai/gpt-oss-120b` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `INFERENCE_OPENROUTER_MODEL_SMALL` | OpenRouter small model | `openai/gpt-oss-20b` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `OPENAI_API_KEY` | OpenAI provider key | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: `secrets.*` (release Secret), where the chart exposes it |
+| `INFERENCE_OPENAI_BASE_URL` | OpenAI endpoint | `https://api.openai.com/v1` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `INFERENCE_OPENAI_MODEL_LARGE` | OpenAI large model | `gpt-4o` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `INFERENCE_OPENAI_MODEL_SMALL` | OpenAI small model | `gpt-4o-mini` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `AWS_REGION` | AWS region (Bedrock, AWS infra) | `us-east-1` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `INFERENCE_BEDROCK_MODEL_LARGE` | Bedrock large model | `meta.llama3-1-70b-instruct-v1:0` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `INFERENCE_BEDROCK_MODEL_SMALL` | Bedrock small model | `meta.llama3-1-8b-instruct-v1:0` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `GOOGLE_CLOUD_PROJECT` | GCP project (Vertex, GCP infra) | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `GOOGLE_CLOUD_LOCATION` | Vertex location | `us-central1` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `INFERENCE_VERTEX_MODEL_LARGE` | Vertex large model | `gemini-1.5-pro` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `INFERENCE_VERTEX_MODEL_SMALL` | Vertex small model | `gemini-1.5-flash` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `AZURE_OPENAI_ENDPOINT` | Azure OpenAI endpoint | `https://<resource>.openai.azure.com` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `AZURE_OPENAI_API_KEY` | Azure OpenAI key | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: `secrets.*` (release Secret), where the chart exposes it |
+| `AZURE_OPENAI_API_VERSION` | Azure OpenAI API version | `2024-10-21` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `AZURE_OPENAI_DEPLOYMENT_LARGE` | Azure large deployment | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `AZURE_OPENAI_DEPLOYMENT_SMALL` | Azure small deployment | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `EMBEDDING_PROVIDER` | memory embeddings (`local` stays on the machine) | `local` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `EMBEDDING_OPENAI_API_KEY` | key when embeddings use OpenAI | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: `secrets.*` (release Secret), where the chart exposes it |
+| `REDIS_URL` | sessions/cache Redis | `redis://127.0.0.1:6379` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `REDIS_CLUSTER` | `1` for a Redis cluster | `0` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `CELERY_REDIS_URL` | scheduler broker | `redis://localhost:6380/0` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `CELERY_RESULT_EXPIRES` | seconds a finished task result stays in Redis; a miss is read from Postgres. `0` never expires | `604800` (7 days) | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: `celery.resultExpires` |
+| `CELERY_RESULT_RETENTION_DAYS` | days task results are kept in Postgres, purged daily. 1–365; up to **1095 on Enterprise only**. Out of range, or above 365 without Enterprise, is refused (the purge task fails with a configuration error; it never clamps) | `365` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: `celery.resultRetentionDays` |
+| `CACHE_DEGRADE_SECONDS` | Redis circuit-breaker window | `2` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
 | `MEMORY_L4_BACKEND` | Layer 4 episodic memory backend; `none` stores and recalls nothing, `pgvector` uses PostgreSQL ([upgrade guide](upgrade-l4-pgvector.md)) | `none` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: `memory.l4Backend` |
+| `JWT_SECRET` | not read (the API verifies with `SUPABASE_JWT_SECRET`); kept for older docs | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: `secrets.*` (release Secret), where the chart exposes it |
+| `COOKIE_SECURE` | `true` behind HTTPS | `false` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `LANGGRAPH_API_URL` | LangGraph server for the thread registry; empty keeps it inside the API | — (empty) | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `LANGGRAPH_SERVICE_TOKEN` | shared API ↔ LangGraph server secret; the server answers 401 without it | — (generated) | **generated automatically** | `.env` (local, compose) · release Secret (Helm, kept across upgrades) |
+| `UPSTREAM_TIMEOUT` | upstream call timeout (s) | `15.0` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `LOG_LEVEL` | log level | `INFO` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `DEFAULT_SAMPLE_MAX_ROWS` | default sample size | `1000` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `TMP_ROOT` | where uploaded session input is kept (mount a volume to keep it across restarts) | `/var/tmp/avaloka` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `PLANNER_GRAPH_OUTPUT_DIR` | where planner graphs are written | `/tmp/planner_graphs/` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `LANGSMITH_API_KEY` | LangSmith tracing key | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: `secrets.*` (release Secret), where the chart exposes it |
+| `LANGSMITH_PROJECT` | LangSmith project | `avaloka` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `CLOUD_PROVIDER` | cloud for artifacts/infra | `gcp` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `CONTAINER_REGISTRY` | image registry | `europe-docker.pkg.dev/<project>/<repo>` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `AWS_ACCOUNT_ID` | AWS account | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `AZURE_SUBSCRIPTION_ID` | Azure subscription | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `AZURE_RESOURCE_GROUP` | Azure resource group | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `AZURE_LOCATION` | Azure region | `eastus` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `AZURE_CONTAINER_REGISTRY` | ACR name | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `GOOGLE_APPLICATION_CREDENTIALS` | GCP service-account key path | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: `secrets.*` (release Secret), where the chart exposes it |
+| `GCP_PROJECT_ID` | GCP project | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `GCP_CLUSTER_NAME` | GKE cluster | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `GCP_ZONE` | GKE zone | `us-central1-c` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `GCS_BUCKET` | artifact bucket | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `GCS_INFERENCE_BUCKET` | inference bucket | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `GCS_INFERENCE_PREFIX` | inference prefix | `tmp-inference` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `AVALOKA_ASSET_BUCKET` | asset registry bucket | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `AVALOKA_SIGNED_URL_EXPIRY_MINUTES` | signed URL lifetime | `15` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `DISABLE_MLFLOW` | turn MLflow off | `False` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `MLFLOW_BACKEND_STORE_URI` | MLflow database (holds a password: keep in .env / Secret) | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: `secrets.*` (release Secret), where the chart exposes it |
+| `MLFLOW_DEFAULT_ARTIFACT_ROOT` | MLflow artifacts | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `MLFLOW_TRACKING_URI` | MLflow server (unset: local SQLite) | `http://localhost:5000` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: `secrets.*` (release Secret), where the chart exposes it |
+| `MLFLOW_EXPERIMENT_NAME` | MLflow experiment | `avaloka-training` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `INFERENCE_MODE` | model inference mode | `local` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `INFERENCE_IMAGE` | inference image | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `INFERENCE_SERVICE_DOCKER_IMAGE` | inference service image | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `INFERENCE_SERVICE_GKE_CLUSTER_LOCATION` | inference GKE location | `us-central1` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `K8S_NAMESPACE` | namespace for inference jobs | `default` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `K8S_SERVICE_ACCOUNT` | service account for inference jobs | `gcs-writer` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `INFERENCE_JOB_TTL_SECONDS` | inference job TTL | `600` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `DATASET_SIZE_BYTES_THRESHOLD_FOR_RAY_TRAINING` | size above which training uses Ray | `10485760` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `MTA_RAY_DASHBOARD_URL` | existing RayCluster for training (empty: per-run cluster) | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `MTA_RAY_NAMESPACE` | Ray namespace for training | `default` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `MTA_RAY_TRAINING_ENTRYPOINT` | training entrypoint | `python /home/ray/app/app/agents/mta_v2/training_docker_image/ray_job.py` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `AVALOKA_PII_KEY` | HMAC key for PII pseudonymisation | — (generated) | **generated automatically** | `.env` (local) · `.env.quickstart` (quickstart) · release Secret (Helm, kept across upgrades) |
+| `MCP_SERVER_URL` | MCP server endpoint | `http://localhost:8010` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `MCP_SERVICE_TOKEN` | shared API ↔ MCP/onboarding service secret | — (generated) | **generated automatically** | `.env` (local) · `.env.quickstart` (quickstart) · release Secret (Helm, kept across upgrades) |
+| `EXECUTE_SERVICE_TOKEN` | shared graph pods ↔ `/execute` service secret | — (generated) | **generated automatically** | `.env` (local, compose) · release Secret (Helm, kept across upgrades) |
+| `DB_ENCRYPTION_KEY` | AES-GCM key for every sealed credential | — (generated) | **generated automatically** | `.env` (local) · `.env.quickstart` (quickstart) · release Secret (Helm, kept across upgrades) |
+| `SUPABASE_URL` | Supabase project URL | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service-role key | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: `secrets.*` (release Secret), where the chart exposes it |
+| `SUPABASE_JWT_SECRET` | verifies Supabase sign-in tokens (not used in local auth mode) | — | **you set** with Supabase sign-in — the API will not start without it (the quickstart uses local auth instead) | `.env` / `.env.quickstart` · Helm: `secrets.*` (release Secret), where the chart exposes it |
+| `BLOG_API_KEY` | bearer token the web UI server requires for writes to the public blog and image-upload routes | — (writes refused) | optional — you set it only to publish blog posts or images through the UI server; unset means every write is refused | `.env` · Helm: `webui.blogApiKey.existingSecret` (name of a Secret you create; optional key `webui.blogApiKey.secretKey`, default `BLOG_API_KEY`) |
+| `GITHUB_SYSTEM_TOKEN` | asset registry token | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: `secrets.*` (release Secret), where the chart exposes it |
+| `GITHUB_JOB_REGISTRY_REPO` | asset registry repo | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `DEFAULT_INFRA_PLATFORM` | `gcp` / `aws` / `azure` | `gcp` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `ENABLE_AZURE_INFRA` | `1` enables Azure infra | `0` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `OPENCLAW_ENABLED` | `1` enables the openclaw sidecar | `0` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `OPENCLAW_GATEWAY_URL` | openclaw endpoint | `http://localhost:18789` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `OPENCLAW_TIMEOUT_S` | openclaw timeout | `2.0` | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: chart values, where the chart exposes it |
+| `OPENCLAW_API_KEY` | openclaw key | — | optional — you set it if you use it | `.env` / `.env.quickstart` · Helm: `secrets.*` (release Secret), where the chart exposes it |
 
 Unknown values fail closed: an unrecognised deployment resolves to
 `self_hosted`, and an unrecognised edition resolves to `oss`.
 
-Never commit `.env`. It is gitignored; keep it that way.
+Never commit `.env` or `.env.quickstart`. Both are gitignored; keep it that way.
 
 ---
 
 ## Running it
 
-There are two supported ways to run Avaloka. Pick one; mixing them is the most
-common way to end up with an API that cannot reach its own database.
+To **try the web app on a laptop**, use the quickstart: one command, no
+Supabase, no cluster, and it runs offline once it is built. For a team or a
+production install, use Kubernetes (A). Local processes (B) are for working
+on the API itself. Pick one; mixing them is the most common way to end up
+with an API that cannot reach its own database.
+
+### Quickstart: the web app on one machine
+
+```bash
+git clone https://github.com/guruvaidev/avaloka.git && cd avaloka
+ollama pull granite4:3b            # the quickstart's model: 2.1 GB, supports tools (or set a hosted one, below)
+scripts/quickstart.sh up           # build, check models, start; prints the URL
+scripts/quickstart.sh password     # the sign-in password for local@avaloka.local
+# ... open http://127.0.0.1:3000/, sign in, upload a CSV or connect a database
+scripts/quickstart.sh down         # stop (data kept); `down --volumes` deletes it too
+```
+
+You need Docker with Compose v2 and about 12 GB of free disk (the images are
+about 5 GB). The first `up` builds two images from your checkout and takes a
+while; after that, `up` with no code change starts in under a minute, and a
+rebuild after pulling new code took about six minutes on an M-series Mac. The
+stack uses 1.5 to 1.7 GB of memory, plus whatever the model server needs.
+
+Uploads answer in about 3 s with charts drawn from the data alone; the
+model-written profile and insights follow in the background and land minutes
+later on a local model (about 3 minutes was measured with `gemma4:e4b`, the
+previous quickstart model, on a laptop CPU/GPU shared with everything else;
+not re-measured with `granite4:3b`). A hosted model is much faster.
+
+What it runs (`docker-compose.quickstart.yml`):
+
+| Service | What | Host port |
+| --- | --- | --- |
+| `ui` | the web app | `127.0.0.1:3000` |
+| `api` | the API (`app.api.server`) | `127.0.0.1:9000` |
+| `langgraph` | the agent graph server the API drives | none |
+| `mcp` | MCP server with database onboarding | none |
+| `redis` | sessions, Celery/RedBeat broker | none |
+| `postgres` | a sample database (`orders`, 2,000 rows) to try the connector on | none |
+
+Only the UI and the API are published, and only on 127.0.0.1. If 3000 or 9000
+is taken, the script picks the next free port and remembers it; set
+`AVALOKA_UI_PORT` / `AVALOKA_API_PORT` to choose. Redis and Postgres have no
+host port, so they cannot collide with ones you already run.
+
+**Sign-in without Supabase.** The quickstart runs the API with
+`AVALOKA_AUTH_MODE=local`: one local account (`local@avaloka.local`), password
+sign-in, tokens signed by the API itself. The API refuses this mode, and will
+not start, unless `AVALOKA_DEPLOYMENT=self_hosted` is set explicitly, the
+edition is not a hosted one, and `SUPABASE_URL` is unset. The Helm chart never
+sets it. It is a laptop convenience, not a multi-user auth system.
+
+**Secrets.** The first `up` writes `.env.quickstart` (gitignored, mode 600):
+`DB_ENCRYPTION_KEY` (the API and the MCP server share it: it seals stored
+database credentials and signs requests between them), the local-auth secret
+and password, and the sample Postgres password. Nothing is printed except by
+`scripts/quickstart.sh password`. The data volumes belong to the machine, not
+the checkout, so to start over delete both: `scripts/quickstart.sh down
+--volumes`, then the file. (`up` refuses to generate new secrets while old
+data exists, because the old database and sealed credentials would not open.)
+
+To run published images instead of building, name the LangGraph server's image
+for the backend (it is the API plus the graph server):
+`AVALOKA_API_IMAGE=ghcr.io/guruvaidev/avaloka-langgraph:main`.
+
+**No GPU is needed.** The images the quickstart builds carry no NVIDIA or CUDA
+package. The model runs in your own Ollama, which uses whatever the machine has.
+
+**Models.** Inference goes to Ollama on the host
+(`host.docker.internal:11434`, model `granite4:3b`, 2.1 GB on disk, about 5 GB of
+memory at the 32k context it is served with). `quickstart.sh`
+pulls no model; it warns if Ollama or the model is missing. `granite4:3b` is
+the product's default local model and is tool-capable; `gpt-oss:20b` (13 GB) is
+the quality option. To use another model, set `INFERENCE_LOCAL_MODEL` in
+`.env.quickstart`. **The model must
+support tool calling**: the planner uses it, and with one that does not (Ollama
+answers `does not support tools`, as `gemma3:4b` does) every chat turn fails
+with "I ran into a temporary problem". Answer quality and speed follow the
+model: on an Apple M-series laptop with `gemma4:e4b` (the previous quickstart
+model; not re-measured with `granite4:3b`), a greeting took about
+80 s and a group-by question about 130 s. To serve your own model on a GPU, point
+`INFERENCE_LOCAL_BASE_URL` at its OpenAI-compatible endpoint (vLLM, Ollama and
+others) and name it in `INFERENCE_LOCAL_MODEL`. To use a hosted provider,
+edit `.env.quickstart`, e.g. `INFERENCE_PROVIDER=groq` and `GROQ_API_KEY=...`.
+The embedding models are baked into the API image (see below).
+
+**Connect the sample database.** In the app, add a PostgreSQL connection with
+host `postgres`, port `5432`, database `sample`, user `avaloka`, and the
+`QS_POSTGRES_PASSWORD` from `.env.quickstart`; then analyse the `orders`
+table. To reach a database on your own machine, use host
+`host.docker.internal`.
+
+**Offline.** `scripts/quickstart.sh up --offline` starts the same stack with
+the backend network marked `internal`: the API, LangGraph, MCP, Redis and
+Postgres have no route off it at all. The UI keeps a second network so your
+browser can reach it, and one relay forwards a single port to the host's
+Ollama. In this mode the API's own host port is not published; everything
+goes through the UI, as the browser does.
 
 ### A. Kubernetes (recommended, and what is actually tested)
 
@@ -594,12 +758,13 @@ Two things about that command worth knowing before you run it.
 `auto` (`deploy/helm/avaloka/values.yaml`): OpenRouter when
 `secrets.openrouterKey` is set, Groq when only Groq keys are, OpenRouter
 otherwise -- the same rule as a local install with `INFERENCE_PROVIDER` unset
-(MP-01, owner decisions 2026-11-01 and 2026-11-02). Agents then run `openai/gpt-oss-120b`,
-pinned to the upstream providers in `inference.openrouter.providersOnly`, with
-GPT-6 Luna as the fallback tier. A local install with `INFERENCE_PROVIDER` unset
-resolves to OpenRouter as well (`app/core/inference.py`; MP-01, owner decision
-2026-11-01). See [privacy-and-egress.md](privacy-and-egress.md) for where
-prompts go.
+(MP-01, owner decisions 2026-11-01 and 2026-11-02).
+Agents run `openai/gpt-oss-120b`, pinned to the upstream providers in
+`inference.openrouter.providersOnly`, with GPT-6 Luna, then gpt-oss-120b on Groq
+(when a Groq key is set), as the fallback tiers. A local install with
+`INFERENCE_PROVIDER` unset resolves to OpenRouter as well (`app/core/inference.py`;
+MP-01, owner decision 2026-11-01). See
+[privacy-and-egress.md](privacy-and-egress.md) for where prompts go.
 
 ```bash
   --set-string secrets.openrouterKey="$OPENROUTER_API_KEY"
@@ -623,8 +788,8 @@ missing, then build it as above. The API image is ~4 GB (CPU-only torch plus
 the baked embedding model) and takes a while to build cold; the others are
 small.
 
-`/health` reports `graph_ready`, `redis_connected` and whether the LangGraph
-server upstream is reachable — check it before anything else.
+`/health` reports `graph_ready`, `redis_connected` and whether the thread
+registry (the API itself, or the LangGraph server if you set one) is reachable — check it before anything else.
 
 > **Configure model keys through Helm values, never `kubectl patch`.** The
 > secret is re-rendered from chart values on every `helm upgrade`, so a patched
@@ -640,8 +805,8 @@ Useful for iterating on the API itself. **Each dependency has its own compose
 file** (there is no default `docker-compose.yml`):
 
 ```bash
-docker compose -f deploy/compose/docker-compose.postgres.yml up -d   # Postgres
-docker compose -f deploy/compose/docker-compose.redis.yml up -d      # Redis
+POSTGRES_HOST_PORT=55432 docker compose -f deploy/compose/docker-compose.postgres.yml up -d  # Postgres, 127.0.0.1 only
+REDIS_HOST_PORT=6379 docker compose -f deploy/compose/docker-compose.redis.yml up -d         # Redis, 127.0.0.1 only
 
 uvicorn app.api.server:app --reload --port 9000 --loop asyncio  # API
 cd ui && npm install && npm run dev                   # UI on :5173
@@ -738,7 +903,7 @@ generic, check the API logs for `no usable reply model`
 
 Layer 4 episodic recall (similar past insights, by vector search) is **off**:
 `MEMORY_L4_BACKEND` defaults to `none` (chart: `memory.l4Backend`); `pgvector` is
-the built-in alternative ([upgrade guide](upgrade-l4-pgvector.md)). With it off, recall returns nothing and a live
+the built-in vector backend ([upgrade guide](upgrade-l4-pgvector.md)). With it off, recall returns nothing and a live
 analysis reports `memory_hints: null`. A `MILVUS_*` setting or a `milvus:` block
 in an older values file is ignored (the API logs one warning). Chroma keeps a
 persistent volume, so tier-2 context survives pod restarts.

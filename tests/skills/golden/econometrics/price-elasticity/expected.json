@@ -1,0 +1,22 @@
+{
+ "reference": {
+  "ci": [
+   -1.550775,
+   -1.403094
+  ],
+  "elastic": true,
+  "elasticity": -1.476934,
+  "fixed_effects": [
+   "sku",
+   "week"
+  ],
+  "rows_dropped": 0,
+  "wording": "associational"
+ },
+ "seed": 20261129,
+ "skill": "econometrics/price-elasticity",
+ "truth": {
+  "elastic": true,
+  "elasticity": -1.5
+ }
+}

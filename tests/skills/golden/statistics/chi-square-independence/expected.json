@@ -1,0 +1,49 @@
+{
+ "reference": {
+  "associated": true,
+  "chi2": 51.412823,
+  "cramers_v": 0.130911,
+  "dof": 6,
+  "min_expected": 46.296667,
+  "p": 0.0,
+  "row_percentages": {
+   "lost": {
+    "Event": 53.0,
+    "Inbound": 50.4,
+    "Outbound": 48.3,
+    "Partner": 31.3
+   },
+   "open": {
+    "Event": 22.8,
+    "Inbound": 20.6,
+    "Outbound": 22.4,
+    "Partner": 21.2
+   },
+   "won": {
+    "Event": 24.2,
+    "Inbound": 29.1,
+    "Outbound": 29.4,
+    "Partner": 47.5
+   }
+  },
+  "strongest_cell": [
+   "Partner",
+   "won"
+  ],
+  "strongest_residual": 4.778289,
+  "test": "chi_square"
+ },
+ "seed": 20261129,
+ "skill": "statistics/chi-square-independence",
+ "truth": {
+  "associated": true,
+  "cramers_v_range": [
+   0.1,
+   0.3
+  ],
+  "strongest_cell": [
+   "Partner",
+   "won"
+  ]
+ }
+}

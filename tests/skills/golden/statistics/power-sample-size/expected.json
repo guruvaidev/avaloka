@@ -1,0 +1,30 @@
+{
+ "reference": {
+  "alpha": 0.05,
+  "alternative": "two-sided",
+  "baseline_rate": 0.04,
+  "baseline_wilson": [
+   0.033556,
+   0.047621
+  ],
+  "mde_pp": 0.6,
+  "n_per_arm": 3000,
+  "observed_lift_pp": 0.6,
+  "post_hoc_power": 0.20884,
+  "power_at_mde": 0.20884,
+  "required_n_per_arm": 17923,
+  "underpowered": true
+ },
+ "seed": 20261129,
+ "skill": "statistics/power-sample-size",
+ "truth": {
+  "baseline_rate": 0.04,
+  "n_per_arm": 3000,
+  "pilot_lift_pp": 0.6,
+  "required_n_range": [
+   14000,
+   20000
+  ],
+  "underpowered": true
+ }
+}

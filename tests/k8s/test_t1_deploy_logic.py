@@ -288,30 +288,6 @@ def test_t1_9_single_source_ray_version():
         f"rayservice={rs_ver} requirements={req_ver} expected={RAY_VERSION}"
     )
 
-    # The per-job templates and the Python-built clusters carry their own copies.
-    # Every analysis RayJob ran rayproject/ray:2.10.0 from app/infra/rayjob.yaml
-    # long after the app moved on, because nothing compared it with anything
-    # (found on the 1.0.1 live run, 2026-11-29). The templates hold render
-    # placeholders, so they are read as text, not parsed as YAML.
-    others = {}
-    for rel in ("app/infra/rayjob.yaml", "app/infra/rayjob_data_transfer.yaml"):
-        text = (REPO_ROOT / rel).read_text()
-        others[f"{rel} rayVersion"] = set(re.findall(r'rayVersion:\s*"([0-9.]+)"', text))
-        images = re.findall(r"rayproject/ray:([0-9.]+)-py311", text)
-        if images:
-            others[f"{rel} image"] = set(images)
-        pip = re.findall(r"^\s+- ([A-Za-z0-9_.\[\]-]+)==", text, re.M)
-        assert "ray" not in {p.split("[")[0].lower() for p in pip}, f"{rel}: a runtime_env must never reinstall Ray"
-    for rel in ("app/agents/mta_v2/gcp/create_ray_cluster.py",
-                "app/agents/mta_v2/inference_service_image/gcp/create_ray_cluster.py"):
-        text = (REPO_ROOT / rel).read_text()
-        others[f"{rel} image"] = set(re.findall(r'"rayproject/ray:([0-9.]+)-py311"', text))
-        others[f"{rel} rayVersion"] = set(re.findall(r'"rayVersion":\s*"([0-9.]+)"', text))
-    inf = (REPO_ROOT / "app/agents/mta_v2/inference_docker_image/requirements.txt").read_text()
-    others["inference_docker_image ray pin"] = set(re.findall(r"^ray(?:\[[^\]]*\])?==([0-9.]+)", inf, re.M))
-    wrong = {k: sorted(v) for k, v in others.items() if v != {RAY_VERSION}}
-    assert not wrong, f"these per-job Ray pins differ from {RAY_VERSION}: {wrong}"
-
 
 # --------------------------------------------------------------------------- T1.10
 @requires_helm

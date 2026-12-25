@@ -1,6 +1,5 @@
 """
-Tests for the conversational & reasoning upgrade
-(feature/conversational-reasoning-upgrade).
+Tests for the conversational & reasoning upgrade.
 
 Covers, phase by phase:
   1a. Durable thread history — THREAD_META chat history hydrates from /

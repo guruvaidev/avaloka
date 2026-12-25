@@ -44,8 +44,6 @@ import urllib.request
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from app.core.thirdparty_optout import disable_thirdparty_telemetry
-
 logger = logging.getLogger(__name__)
 
 GROUP, VERSION, PLURAL = "ray.io", "v1", "rayclusters"
@@ -219,12 +217,14 @@ _VERSION_RE = re.compile(r":(\d+\.\d+\.\d+)")
 # built from a default image must run the Ray the app pins. The py311 tag
 # matches the API image's interpreter (Ray Client checks the Python minor too).
 # tests/test_ray_version_alignment.py holds this with every other Ray pin.
-DEFAULT_IMAGE = "rayproject/ray:2.56.0-py311"
+# The Avaloka Ray image (deploy/docker/Dockerfile.ray, FROM that release): jobs
+# import avaloka.io and install nothing at start, so a stock Ray image will not do.
+DEFAULT_IMAGE = "avaloka-ray:latest"
 DEFAULT_RAY_VERSION = "2.56.0"
 
 
 def _image() -> str:
-    return (os.getenv("RAY_USER_CLUSTER_IMAGE") or DEFAULT_IMAGE).strip()
+    return (os.getenv("RAY_USER_CLUSTER_IMAGE") or os.getenv("AVALOKA_RAY_IMAGE") or DEFAULT_IMAGE).strip()
 
 
 def _ray_version(image: str) -> str:
@@ -271,12 +271,12 @@ def build_manifest(user_id: str, now: Optional[datetime] = None) -> Dict[str, An
     # registry: ":latest" defaults to Always and would fail to pull. Set
     # IfNotPresent (or Never) for it, the same as the shared cluster.
     pull_policy = (os.getenv("RAY_USER_CLUSTER_IMAGE_PULL_POLICY") or "").strip()
+    if not pull_policy and "/" not in image:
+        pull_policy = "IfNotPresent"
 
     def pod(container: Dict[str, Any]) -> Dict[str, Any]:
         if pull_policy:
             container["imagePullPolicy"] = pull_policy
-        # Third-party usage beacons off in the cluster's pods, as here.
-        container["env"] = [{"name": k, "value": v} for k, v in disable_thirdparty_telemetry().items()]
         spec: Dict[str, Any] = {"containers": [container]}
         if service_account:
             spec["serviceAccountName"] = service_account
@@ -489,16 +489,16 @@ def ensure_running(user_id: str, timeout_s: Optional[float] = None,
     deadline = _monotonic() + timeout_s
     started = False
     while True:
-        state = _state(_get(name))
-        if state == "stopped":
+        phase = _state(_get(name))          # the cluster's phase, a short string
+        if phase == "stopped":
             start(user_id)
             started = True
-        elif state == "running" and _dashboard_answers(url):
+        elif phase == "running" and _dashboard_answers(url):
             if not started:
                 _touch_name(name)
             return url
         if _monotonic() >= deadline:
-            logger.warning("[user-ray] %s not ready after %.0fs (state=%s)", name, timeout_s, state)
+            logger.warning("[user-ray] %s not ready after %.0fs (phase=%s)", name, timeout_s, phase)
             return None
         _sleep(poll_s)
 

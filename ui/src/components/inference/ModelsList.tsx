@@ -53,7 +53,7 @@ export function ModelsList({ models, loading, error, selectedRunId, onRetry, onS
   }, [models, term]);
 
   return (
-    <aside className="inf-card lg:sticky lg:top-5" aria-label="Models">
+    <aside className="inf-card lg:sticky lg:top-5 border-r h-full" aria-label="Models" style={{"paddingLeft": "10px"}}>
       <h2 className="mb-4 font-semibold">Models</h2>
       <label className="sr-only" htmlFor="model-search">Search models</label>
       <div className="relative">
@@ -71,7 +71,7 @@ export function ModelsList({ models, loading, error, selectedRunId, onRetry, onS
         ) : models.length === 0 ? (
           <div className="py-5 text-sm">
             <p className="text-muted-foreground">No trained models yet. Train a model in Chat to run predictions here.</p>
-            <Button asChild className="mt-4 min-h-11"><Link to="/proanalysis">Go to Chat</Link></Button>
+            <Button asChild className="mt-4 min-h-11 w-full"><Link to="/proanalysis">Go to Chat</Link></Button>
           </div>
         ) : (
           <>

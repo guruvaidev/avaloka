@@ -4,7 +4,7 @@
 > layer: which modules exist, what each is responsible for, and which
 > environment variables they read. It is a developer's map of the subsystem, not
 > a user guide — for what memory does *for you* as a user, read
-> [USER_GUIDE.md](USER_GUIDE.md) §8 and
+> [USER_GUIDE.md](USER_GUIDE.md) chapter 13 and
 > [TECHNICAL_USER_GUIDE.md](TECHNICAL_USER_GUIDE.md) §6.2. The code it describes
 > is merged; file paths and defaults below were re-verified against the tree.
 
@@ -56,8 +56,8 @@ Responsibilities:
 - Falls back to zero vectors only as a final degraded mode.
 - Pads or trims vectors to a consistent dimension.
 
-**Vectors stored by the other provider.** An install that ran an earlier 1.6 build
-with `OPENAI_API_KEY` set holds OpenAI vectors. Both providers are padded to the same
+**Vectors stored by the other provider.** An install that ran before 2.0 with
+`OPENAI_API_KEY` set holds OpenAI vectors. Both providers are padded to the same
 length, so nothing fails on a dimension mismatch, but the two spaces are not
 comparable. A local vector is zero past its native 384 dimensions and an OpenAI
 one is not, which is how mixed stores are detected. Redis (Layer 1) skips such
@@ -269,7 +269,7 @@ Added memory-related dependencies. The spellings and pins as they stand:
 | Requirement | Line |
 | --- | --- |
 | `chromadb` (unpinned) | `requirements.txt:145` |
-| `langchain-openai>=1.1.14,<2` | `requirements.txt` |
+| `langchain-openai>=0.3,<1.0` | `requirements.txt:174` |
 | `sentence_transformers>=3.2.1` — note the underscore | `requirements.txt:140` |
 | `sqlalchemy>=2.0`, uncapped on purpose | `requirements.txt:150` |
 

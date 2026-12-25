@@ -258,6 +258,25 @@ def load_model(run_id: str, model_uri: str, tracking_uri: Optional[str] = None) 
     return CacheEntry(model=model, bytes=int(size * 1.2) + 1, flavor="onnx", model_uri=model_uri)
 
 
+def _signature_input_dtype(pyfunc: Any, default: str = "float32") -> str:
+    """The dtype the model's tensor signature declares for its input.
+
+    MLflow enforces a tensor signature's dtype exactly: the torch MLP is logged
+    as float32, a scikit-learn family as float64 (what it was fitted on), and a
+    request cast to the other one is refused. A model with no tensor signature
+    is not enforced, so it keeps the float32 this server always sent.
+    """
+    try:
+        schema = pyfunc.metadata.get_input_schema()
+        if schema is not None and schema.is_tensor_spec():
+            dtype = schema.numpy_types()[0]
+            if dtype is not None:
+                return str(dtype)
+    except Exception:  # noqa: BLE001 - an unreadable signature is no signature
+        logger.warning("[model_server] could not read the input signature", exc_info=True)
+    return default
+
+
 class _PyfuncModel:
     """Adapter giving an mlflow.pyfunc model the ``_Model.predict`` shape."""
 
@@ -267,12 +286,13 @@ class _PyfuncModel:
     def __init__(self, pyfunc: Any, model_uri: str) -> None:
         self._pyfunc = pyfunc
         self.model_uri = model_uri
+        self.input_dtype = _signature_input_dtype(pyfunc)
 
     def predict(self, features: Any) -> Dict[str, Any]:
         import numpy as np
 
         vec = _to_vector(features)
-        out = self._pyfunc.predict(np.asarray([vec], dtype="float32"))
+        out = self._pyfunc.predict(np.asarray([vec], dtype=self.input_dtype))
         arr = np.asarray(out)
         scores = arr.tolist()
         prediction = arr.reshape(-1)[0].item() if arr.size else None
@@ -358,6 +378,27 @@ def create_app(cache: Optional[ModelCache] = None, loader: Optional[Callable[...
     return app
 
 
+NO_GPU_BUILD = (
+    "This is the GPU model server, but the image has CPU-only PyTorch. Build the image "
+    "with --build-arg ACCELERATOR=gpu and point modelServer.gpu.image at it, or set "
+    "modelServer.gpu.enabled=false. See docs/deployment.md, CPU and GPU images."
+)
+
+
+def require_gpu_build() -> None:
+    """Refuse to start the chart's GPU Deployment from a CPU-only image.
+
+    It would hold a GPU node and answer every request on the CPU. The chart sets
+    MODEL_SERVER_REQUIRE_GPU on that Deployment only.
+    """
+    if os.getenv("MODEL_SERVER_REQUIRE_GPU", "").strip().lower() != "true":
+        return
+    import torch
+
+    if not (torch.version.cuda or getattr(torch.version, "hip", None)):
+        raise SystemExit(NO_GPU_BUILD)
+
+
 app = create_app()
 
 
@@ -370,4 +411,5 @@ if __name__ == "__main__":  # pragma: no cover - container entrypoint
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=int(os.getenv("MODEL_SERVER_PORT", "8000")))
     args = parser.parse_args()
+    require_gpu_build()
     uvicorn.run(app, host=args.host, port=args.port, log_level=os.getenv("MODEL_SERVER_LOG_LEVEL", "info"))

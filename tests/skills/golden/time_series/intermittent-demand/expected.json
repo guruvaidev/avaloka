@@ -1,0 +1,24 @@
+{
+ "reference": {
+  "class_counts": {
+   "erratic": 10,
+   "intermittent": 10,
+   "lumpy": 10,
+   "smooth": 10
+  },
+  "correct": 40,
+  "n_skus": 40,
+  "rates_positive": true
+ },
+ "seed": 20261129,
+ "skill": "time_series/intermittent-demand",
+ "truth": {
+  "class_counts": {
+   "erratic": 10,
+   "intermittent": 10,
+   "lumpy": 10,
+   "smooth": 10
+  },
+  "min_correct": 36
+ }
+}

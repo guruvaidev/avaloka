@@ -87,6 +87,16 @@ def test_no_agent_leaves_the_machine_when_the_local_server_fails(mode, model):
     assert hosted == []
 
 
+def test_an_mta_turn_answered_in_prose_stays_on_the_machine():
+    """No error is involved: the MTA asked its backups itself after prose."""
+    report = probe("prose", INFERENCE_PROVIDER="local",
+                   INFERENCE_LOCAL_MODEL="openai/gpt-oss-20b")
+    mta = next(e for e in report["factories"] if e["agent"] == "MTA")
+    assert mta["tool_selection"] == "NoToolCallsError", mta
+    assert mta["attempts"] == [], mta
+    assert report["all_attempts"] == [], report["all_attempts"]
+
+
 MIXES = {
     "coding local, the rest groq": (
         {"INFERENCE_PROVIDER": "groq", "INFERENCE_PROVIDER_CODING": "local"},
@@ -219,45 +229,50 @@ def test_the_local_provider_still_reads_openai_api_base_for_a_server_of_your_own
     assert _build().openai_api_base == "http://10.0.0.5:8000/v1"
 
 
-@pytest.mark.parametrize("settings,expected", [
-    ({}, ""),
-    ({"S3_ENDPOINT_URL": "http://minio:9000"}, "s3://avaloka/dta_md_files/sysdocs_markdown"),
-    ({"AVALOKA_ARTIFACT_BUCKET": "mine"}, "s3://mine/dta_md_files/sysdocs_markdown"),
-])
-def test_sysdocs_have_a_default_only_where_a_store_is_configured(clean_env, settings, expected):
-    from app.agents.data_transfer_agent import daft_validator
+@pytest.mark.parametrize("alias", ["local", "ollama", "vllm", "kind", "local-openai"])
+def test_the_cli_selects_local_when_the_platform_says_the_model_is_local(alias):
+    from avaloka.llm import providers
 
-    for name in ("S3_ENDPOINT_URL", "AWS_ENDPOINT_URL"):
-        clean_env.delenv(name, raising=False)
-    for name, value in settings.items():
-        clean_env.setenv(name, value)
-    assert daft_validator._default_sysdocs_path() == expected
+    env = {"INFERENCE_PROVIDER": alias, **FAKE_KEYS}
+    assert providers.resolve(env=env).provider == "local"
 
 
-def _narrate_managed_summary(monkeypatch):
-    """Run the CLI reporter's summary for a managed run; return the clients built."""
+def test_the_cli_still_takes_an_explicit_hosted_provider():
+    from avaloka.llm import providers
+
+    env = {"INFERENCE_PROVIDER": "local", **FAKE_KEYS}
+    assert providers.resolve("groq", env=env).provider == "groq"
+
+
+def test_the_cli_reporter_uses_the_provider_named_on_the_command_line(monkeypatch):
+    """--llm-provider local must also hold for the managed run's summary."""
     from types import SimpleNamespace
 
     from avaloka.fireflies import reporter
+    from avaloka.persona import Avaloka
 
     built = []
 
-    def client(*args, **kwargs):
-        built.append((args, kwargs))
+    def client(model=None, provider=None, **kwargs):
+        built.append((provider, model))
         return None
 
+    ava = Avaloka(llm=True, provider="local", model="m", notify=lambda line: None)
+    assert ava.llm_requested == {"provider": "local", "model": "m"}
     monkeypatch.setattr(reporter, "LLMClient", client)
     firefly_class = next(v for v in vars(reporter).values()
                          if isinstance(v, type) and "_narrative" in vars(v))
     firefly = object.__new__(firefly_class)
-    firefly.ctx = SimpleNamespace(execution_mode=SimpleNamespace(value="managed"), blackboard={})
+    firefly.ctx = SimpleNamespace(execution_mode=SimpleNamespace(value="managed"),
+                                  blackboard={"llm_requested": ava.llm_requested})
     firefly._narrative({"dataset": {"n_cols": 2, "n_rows": 10}, "quality": {"score": 90}},
                        {"task": "exploratory"}, None, {})
-    return built
+    assert built == [("local", "m")]
 
 
-@pytest.mark.parametrize("provider,calls", [("local", 0), ("ollama", 0), ("openrouter", 1), ("", 1)])
-def test_the_cli_reporter_asks_no_hosted_model_when_the_model_is_local(
-        clean_env, provider, calls):
-    clean_env.setenv("INFERENCE_PROVIDER", provider)
-    assert len(_narrate_managed_summary(clean_env)) == calls
+def test_the_mta_no_tool_call_retry_has_no_backup_to_ask_on_a_local_model(clean_env):
+    from app.core.model_fallback import fallback_models
+
+    clean_env.setenv("INFERENCE_PROVIDER", "local")
+    clean_env.setenv("INFERENCE_LOCAL_MODEL", "openai/gpt-oss-20b")
+    assert fallback_models(_build()) == []

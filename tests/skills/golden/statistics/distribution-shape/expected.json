@@ -1,0 +1,54 @@
+{
+ "reference": {
+  "claim_amount": {
+   "kurtosis": 17.825899,
+   "lognormal_better": true,
+   "n": 2000,
+   "negative_share": 0.0,
+   "quantiles": {
+    "0.01": 134.7965,
+    "0.05": 249.13,
+    "0.25": 575.855,
+    "0.5": 1076.415,
+    "0.75": 2012.8125,
+    "0.95": 4760.1375,
+    "0.99": 9474.512
+   },
+   "shapiro_p": 0.0,
+   "skewed": true,
+   "skewness": 3.373941,
+   "summary": "median_iqr",
+   "zero_share": 0.0
+  },
+  "visit_minutes": {
+   "kurtosis": 0.130982,
+   "lognormal_better": false,
+   "n": 2000,
+   "negative_share": 0.0,
+   "quantiles": {
+    "0.01": 22.798,
+    "0.05": 28.995,
+    "0.25": 36.6,
+    "0.5": 42.4,
+    "0.75": 47.425,
+    "0.95": 55.405,
+    "0.99": 61.101
+   },
+   "shapiro_p": 0.496335,
+   "skewed": false,
+   "skewness": -0.045022,
+   "summary": "mean_sd",
+   "zero_share": 0.0
+  }
+ },
+ "seed": 20261129,
+ "skill": "statistics/distribution-shape",
+ "truth": {
+  "skewed_column": "claim_amount",
+  "summary": {
+   "claim_amount": "median_iqr",
+   "visit_minutes": "mean_sd"
+  },
+  "symmetric_column": "visit_minutes"
+ }
+}

@@ -9,11 +9,10 @@
 WikiSkill compiles agent experience into **skills** — better procedures, injected into a system prompt. Avaloka can compile the same experience into two further artifacts it already knows how to *verify*: the **shape of its retry loops** and the **structure of its agent graph**. That is a genuine extension of the paper rather than an application of it, and the reason Avaloka can attempt it is that a static loop checker and a static graph checker exist to say whether a proposed change made those artifacts better or worse.
 
 > **Where that checker lives.** `benchmarks/smoke/loops.py` and
-> `benchmarks/smoke/graph.py` are **not on `develop-1.6`** — there is no
+> `benchmarks/smoke/graph.py` are **not on the 1.6 line** — there is no
 > `benchmarks/` directory on this branch at all. They are part of the 1.7
-> benchmark line: the harness is on `origin/benchmarks-develop-1.7` and the
-> pre-split smoke modules named here are on
-> `origin/backup/harness-loop-graph-pre-split`. This design therefore depends on
+> benchmark line: the harness is on that line and the pre-split smoke modules
+> named here are on a backup branch of it. This design therefore depends on
 > the 1.7 harness landing; it is not buildable on 1.6 as written.
 
 ---
@@ -22,7 +21,7 @@ WikiSkill compiles agent experience into **skills** — better procedures, injec
 
 ### 2.1 What the 1.7 harness already treats as engineering objects
 
-(Paths in this subsection are on the 1.7 benchmark line, not on `develop-1.6` —
+(Paths in this subsection are on the 1.7 benchmark line, not on the 1.6 line —
 see the note in §1.)
 
 `benchmarks/smoke/loops.py` checks the coder/validator cycle for two failures a functional test will not catch:
@@ -129,7 +128,7 @@ One interface, two backends, selected by deployment profile — the same pattern
 (Column)-[:CLASSIFIED_AS]->(PIIKind)
 ```
 
-The `PII` edge is worth noting: the PII classifier already produces it, and putting it in the graph makes **"which models were trained on data derived from a column holding personal data"** a single query. That is a compliance answer nobody can currently produce at all.
+The `PII` edge is worth noting: the telemetry classifier already produces it, and putting it in the graph makes **"which models were trained on data derived from a column holding personal data"** a single query. That is a compliance answer nobody can currently produce at all.
 
 ### 4.4 What it unlocks
 
@@ -145,7 +144,7 @@ Lineage is the prerequisite for schema-drift remediation, so this is not a paral
 
 ### 4.5 Privacy
 
-The same rule as the wiki, and it bites harder here: **column names are data.** `patient_hiv_status` is a diagnosis. The graph stores a salted hash of each column name plus its dtype and role, with the plaintext resolvable only locally, using the keyed scheme already built for the PII classifier. The graph is local, never transmitted, and excluded from telemetry by allowlist and by test.
+The same rule as the wiki, and it bites harder here: **column names are data.** `patient_hiv_status` is a diagnosis. The graph stores a salted hash of each column name plus its dtype and role, with the plaintext resolvable only locally, using the keyed scheme already built for telemetry. The graph is local, never transmitted, and excluded from telemetry by allowlist and by test.
 
 ---
 

@@ -1,0 +1,20 @@
+{
+ "reference": {
+  "first_stage_f": 2025.431269,
+  "iv_ci": [
+   -1.279565,
+   -1.095312
+  ],
+  "iv_elasticity": -1.187438,
+  "ols_biased": true,
+  "ols_elasticity": -0.394185,
+  "strong_instrument": true
+ },
+ "seed": 20261129,
+ "skill": "econometrics/instrumental-variables",
+ "truth": {
+  "elasticity": -1.2,
+  "ols_biased": true,
+  "strong_instrument": true
+ }
+}

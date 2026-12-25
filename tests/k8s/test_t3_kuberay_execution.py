@@ -79,7 +79,7 @@ def test_t3_raycluster_runs_ray_253(kuberay_operator):
     if not ok:
         pytest.fail("RayCluster head not Running in 600s\n" +
                     k8s.diagnostics("ray.io/node-type=head"))
-    # T3.3: dashboard reports 2.56.0
+    # T3.3: dashboard reports RAY_VERSION
     with port_forward("svc/avaloka-raycluster-head-svc", 8265) as lp:
         ver = requests.get(f"http://127.0.0.1:{lp}/api/version", timeout=15).json()
     assert ver.get("ray_version") == RAY_VERSION, ver

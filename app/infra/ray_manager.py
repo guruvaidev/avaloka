@@ -14,6 +14,7 @@ canonical replacement for the legacy Flask ``/execute`` pod.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import tempfile
 
@@ -31,7 +32,52 @@ DEFAULT_RAY_IMAGE = "avaloka-ray:latest"
 RAY_IMAGE = os.environ.get("AVALOKA_RAY_IMAGE", DEFAULT_RAY_IMAGE)
 
 KUBERAY_HELM_REPO = "https://ray-project.github.io/kuberay-helm/"
-KUBERAY_OPERATOR_VERSION = os.environ.get("KUBERAY_OPERATOR_VERSION", "1.4.2")
+# 1.6 is the first operator that can read a token-authenticated Ray dashboard
+# from a Secret we name (authOptions.secretName, key auth_token): the RayCluster,
+# RayService and RayJob manifests set RAY_AUTH_MODE=token, and an older operator
+# is refused when it polls job and Serve status, so RayJobs never finish and the
+# RayService never turns ready. Its CRDs must carry authOptions too, which
+# `helm upgrade` never updates; upgrade_kuberay_crds() applies them first.
+KUBERAY_OPERATOR_VERSION = os.environ.get("KUBERAY_OPERATOR_VERSION", "1.6.2")
+KUBERAY_CHART = "kuberay/kuberay-operator"
+
+
+def upgrade_kuberay_crds(version: str = None) -> dict:
+    """Apply the operator chart's CRDs server-side: Helm installs CRDs once and never upgrades them."""
+    version = version or KUBERAY_OPERATOR_VERSION
+    if not re.fullmatch(r"[0-9A-Za-z.+-]+", version):
+        raise ValueError(f"KUBERAY_OPERATOR_VERSION {version!r} is not a chart version")
+    return run_command(
+        [
+            "bash", "-c",
+            "set -euo pipefail; "
+            f"helm show crds {KUBERAY_CHART} --version {version} "
+            "| kubectl apply --server-side --force-conflicts -f -",
+        ],
+        "Upgrade KubeRay CRDs",
+    )
+
+
+def apply_ray_image(content: str, image: str = "") -> str:
+    """``content`` with the default Ray image replaced by AVALOKA_RAY_IMAGE.
+
+    A registry image gets ``imagePullPolicy: Always``, a local name (side-loaded
+    into kind) stays ``IfNotPresent``; AVALOKA_RAY_IMAGE_PULL_POLICY overrides.
+    Unchanged when no other image is configured.
+    """
+    image = image or os.environ.get("AVALOKA_RAY_IMAGE", "").strip() or DEFAULT_RAY_IMAGE
+    pull_policy = os.environ.get("AVALOKA_RAY_IMAGE_PULL_POLICY", "").strip()
+    if pull_policy and pull_policy not in {"Always", "IfNotPresent", "Never"}:
+        raise ValueError(
+            "AVALOKA_RAY_IMAGE_PULL_POLICY must be Always, IfNotPresent, or Never"
+        )
+    if image == DEFAULT_RAY_IMAGE and not pull_policy:
+        return content
+    content = content.replace(f"image: {DEFAULT_RAY_IMAGE}", f"image: {image}")
+    pull_policy = pull_policy or ("Always" if "/" in image else "IfNotPresent")
+    return content.replace(
+        "imagePullPolicy: IfNotPresent", f"imagePullPolicy: {pull_policy}"
+    )
 
 
 def _render_manifest(path: str) -> str:
@@ -45,18 +91,7 @@ def _render_manifest(path: str) -> str:
     if RAY_IMAGE == DEFAULT_RAY_IMAGE:
         return path
     with open(path) as f:
-        content = f.read()
-    content = content.replace(DEFAULT_RAY_IMAGE, RAY_IMAGE)
-    pull_policy = os.environ.get("AVALOKA_RAY_IMAGE_PULL_POLICY", "").strip()
-    if not pull_policy:
-        pull_policy = "Always" if "/" in RAY_IMAGE else "IfNotPresent"
-    if pull_policy not in {"Always", "IfNotPresent", "Never"}:
-        raise ValueError(
-            "AVALOKA_RAY_IMAGE_PULL_POLICY must be Always, IfNotPresent, or Never"
-        )
-    content = content.replace(
-        "imagePullPolicy: IfNotPresent", f"imagePullPolicy: {pull_policy}"
-    )
+        content = apply_ray_image(f.read(), RAY_IMAGE)
     fd, tmp = tempfile.mkstemp(suffix=".yaml", prefix="ray-manifest-")
     with os.fdopen(fd, "w") as f:
         f.write(content)
@@ -69,11 +104,20 @@ def install_kuberay_operator(namespace: str = "default") -> dict:
     if add["status"] == "FAILED":
         return add
     run_command(["helm", "repo", "update", "kuberay"], "Update KubeRay Helm repo")
+    crds = upgrade_kuberay_crds()
+    if crds["status"] == "FAILED":
+        return crds
     return run_command(
         [
-            "helm", "upgrade", "--install", "kuberay-operator", "kuberay/kuberay-operator",
+            "helm", "upgrade", "--install", "kuberay-operator", KUBERAY_CHART,
             "--version", KUBERAY_OPERATOR_VERSION,
             "--namespace", namespace, "--create-namespace",
+            # The CRDs were just applied above, at the chart's version. Helm's
+            # own crds/ handling is what that step exists to replace, and Helm 4
+            # server-side-applies the (very large) KubeRay CRDs on every install:
+            # on a loaded apiserver that timed out twice and failed the install
+            # with the CRDs already in place (kind, 2026-11-28).
+            "--skip-crds",
             "--wait", "--timeout", "5m",
         ],
         "Install KubeRay Operator",

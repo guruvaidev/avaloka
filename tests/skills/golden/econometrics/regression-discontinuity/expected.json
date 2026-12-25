@@ -1,0 +1,27 @@
+{
+ "reference": {
+  "bandwidth": 50,
+  "density_balanced": true,
+  "density_p": 0.368704,
+  "jump": 14.719552,
+  "jump_ci": [
+   14.023578,
+   15.415525
+  ],
+  "jump_half_bandwidth": 14.264566,
+  "jump_half_ci": [
+   13.325704,
+   15.203429
+  ],
+  "n_half": 495,
+  "n_in_bandwidth": 1031
+ },
+ "seed": 20261129,
+ "skill": "econometrics/regression-discontinuity",
+ "truth": {
+  "cutoff": 700,
+  "density_balanced": true,
+  "jump": 15.0,
+  "slope": 0.05
+ }
+}

@@ -5,10 +5,10 @@ import traceback
 import os
 import importlib.util
 
-try:
-    import app  # noqa: F401  third-party usage beacons off before daft and ray
-except ImportError:  # run without the app package: the image's ENV holds them
-    pass
+# daft's import-time usage beacon is off unless the deployment opts back in
+# (app/core/thirdparty_optout.py; this script may run without the app package).
+os.environ.setdefault("DO_NOT_TRACK", "true")
+os.environ.setdefault("SCARF_NO_ANALYTICS", "true")
 
 import ray
 import daft

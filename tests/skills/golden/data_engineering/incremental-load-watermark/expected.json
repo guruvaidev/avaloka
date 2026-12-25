@@ -1,0 +1,20 @@
+{
+ "reference": {
+  "after_run_1": 1200,
+  "after_run_2": 1200,
+  "distinct_keys": 1200,
+  "idempotent": true,
+  "late_arrivals": 25,
+  "replayed_keys": 40,
+  "target_rows_before": 1000,
+  "watermark": "2026-05-30 22:31:00"
+ },
+ "seed": 20261129,
+ "skill": "data_engineering/incremental-load-watermark",
+ "truth": {
+  "distinct_keys": 1200,
+  "late_arrivals": 25,
+  "replayed_keys": 40,
+  "target_rows_before": 1000
+ }
+}

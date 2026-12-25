@@ -1,0 +1,48 @@
+# Layered over values-aks.yaml for the live cloud test. See test-eks.yaml.
+#
+# Datasets use the in-cluster object store, not Blob: the Azure dataset backend takes a
+# container SAS token only (app/core/storage.py), while values-aks.yaml describes
+# Workload Identity. MLflow artifacts DO go to Blob through Workload Identity, so that
+# half of the overlay is still exercised. See docs/deploy/eks-aks-live-test.md.
+image:
+  repository: ghcr.io/guruvaidev/avaloka-api
+  pullPolicy: IfNotPresent
+
+storage:
+  className: managed-csi-tagged
+
+gateway:
+  enabled: false
+
+config:
+  deployment: self_hosted
+  storageBackend: "local"
+  rayDashboardUrl: http://avaloka-raycluster-head-svc:8265
+  rayDashboardUrlInCluster: http://avaloka-raycluster-head-svc:8265
+  rayApiServerAddress: http://avaloka-raycluster-head-svc:8265
+  mtaRayDashboardUrl: http://avaloka-raycluster-head-svc:8265
+  mtaRayNamespace: avaloka
+
+seaweedfs:
+  enabled: true
+
+webui:
+  enabled: false
+chroma:
+  enabled: false
+mcp:
+  enabled: false
+executor:
+  enabled: false
+supabase:
+  enabled: false
+modelServer:
+  enabled: false
+langgraph:
+  enabled: true
+celery:
+  enabled: true
+mlflow:
+  enabled: true
+ray:
+  connectExisting: false

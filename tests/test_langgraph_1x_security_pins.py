@@ -15,9 +15,10 @@ admits only langgraph-api 0.5.x, which caps cryptography <45). cryptography
 
 Two things are held, because they fail differently:
 
-1. the requirement files floor each package at or above its fixed release, in
-   both copies (the API image and the inference-service image), so a resolver
-   cannot be handed a vulnerable version;
+1. the requirement files floor each package at or above its fixed release --
+   the API's requirements.txt, and requirements-langgraph-server.txt for the
+   server-only langgraph-cli and langgraph-api -- so a resolver cannot be
+   handed a vulnerable version;
 2. the environment the tests run in has those releases installed, so the gate
    is exercising the stack that ships, not an older one that happened to be
    there.
@@ -38,10 +39,12 @@ from packaging.version import Version
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
-REQUIREMENT_FILES = (
-    "requirements.txt",
-    "app/agents/mta_v2/inference_service_image/requirements.txt",
-)
+#: The API's file; the server's file (requirements-langgraph-server.txt) includes it
+#: and adds the CLI and langgraph-api, which tests/contract/test_c1_langgraph_server_split.py
+#: keeps out of the API's. The inference-service image installs no LangChain at all
+#: (tests/test_inference_service_image_deps.py).
+REQUIREMENT_FILES = ("requirements.txt",)
+SERVER_FILE = "requirements-langgraph-server.txt"
 
 #: package -> the first release past its last advisory (OSV, queried 2026-11-29).
 FIXED = {
@@ -51,14 +54,13 @@ FIXED = {
     "langgraph": "1.0.10",
     "langgraph-checkpoint": "4.1.1",
     "langgraph-sdk": "0.4.4",
-    "langgraph-api": "0.15.0",
     "cryptography": "50.0.0",
-}
-#: Only the top-level requirements name these; the inference image has no OpenRouter path.
-FIXED_TOP_LEVEL_ONLY = {
     "langchain-openai": "1.1.14",
     "langchain-text-splitters": "1.1.2",
 }
+#: Server-only: pinned in requirements-langgraph-server.txt, installed only in the
+#: LangGraph server's image, so the API's environment is not required to have it.
+FIXED_SERVER_ONLY = {"langgraph-api": "0.15.0"}
 
 
 def _normalize(name: str) -> str:
@@ -95,14 +97,14 @@ def test_requirement_files_floor_each_package_at_its_fixed_release(path, name, f
         )
 
 
-@pytest.mark.parametrize("name,fixed", sorted(FIXED_TOP_LEVEL_ONLY.items()))
-def test_top_level_requirements_floor_the_openai_and_splitter_packages(name, fixed):
-    reqs = _requirements("requirements.txt").get(name)
-    assert reqs, f"requirements.txt does not pin {name}"
+@pytest.mark.parametrize("name,fixed", sorted(FIXED_SERVER_ONLY.items()))
+def test_server_requirements_floor_langgraph_api_at_its_fixed_release(name, fixed):
+    reqs = _requirements(SERVER_FILE).get(name)
+    assert reqs, f"{SERVER_FILE} does not pin {name}; the CLI's extra alone admits the 0.5 server"
     for req in reqs:
         floor = _floor(req)
         assert floor is not None and floor >= Version(fixed), (
-            f"requirements.txt: `{req}` admits releases before {fixed}"
+            f"{SERVER_FILE}: `{req}` admits releases before {fixed}"
         )
 
 
@@ -110,18 +112,20 @@ def test_langgraph_cli_stays_on_the_line_that_admits_the_fixed_server():
     """langgraph-cli has no 0.5 line; 0.4.44 is the first whose [inmem] extra admits
     every langgraph-api <1.0 (earlier 0.4.x capped it at the 0.5 server), so the
     sdk/api floors above can only be met from there."""
-    reqs = _requirements("requirements.txt").get("langgraph-cli")
-    assert reqs, "requirements.txt does not pin langgraph-cli"
+    reqs = _requirements(SERVER_FILE).get("langgraph-cli")
+    assert reqs, f"{SERVER_FILE} does not pin langgraph-cli"
     for req in reqs:
         floor = _floor(req)
         assert floor is not None and floor >= Version("0.4.44"), f"`{req}` admits a langgraph-cli older than 0.4.44"
 
 
-@pytest.mark.parametrize("name,fixed", sorted({**FIXED, **FIXED_TOP_LEVEL_ONLY}.items()))
+@pytest.mark.parametrize("name,fixed", sorted({**FIXED, **FIXED_SERVER_ONLY}.items()))
 def test_installed_release_is_at_or_past_the_fix(name, fixed):
     try:
         installed = importlib.metadata.version(name)
     except importlib.metadata.PackageNotFoundError:
+        if name in FIXED_SERVER_ONLY:
+            pytest.skip(f"{name} is installed only in the LangGraph server's image")
         pytest.fail(f"{name} is not installed; the gate is not exercising the stack that ships")
     assert Version(installed) >= Version(fixed), (
         f"{name} {installed} is installed; the advisory is fixed in {fixed}"

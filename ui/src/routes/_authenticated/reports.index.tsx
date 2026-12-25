@@ -188,7 +188,7 @@ function ReportsPage() {
   const showLoading = reportsLoading || reportsFetching;
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 bg-primary text-primary dark:bg-[#0b0d10]">
+    <div className="flex min-h-0 min-w-0 m-3 border rounded-xl rounded-l-none flex-1 bg-primary text-primary dark:bg-[#0b0d10]">
       <ReportsSidebar
         projects={projects}
         selectedId={selectedProjectId}

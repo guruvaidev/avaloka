@@ -3,7 +3,7 @@
 -- department_id / role_id; a user's role, department and permissions follow the
 -- linked role; renames propagate. Existing app_users text is backfilled.
 --
--- Reconciled for develop-1.6 (bugfix/1.6-migration-fix-reconciled):
+-- Reconciled for develop-1.6 (the migration-fix reconciliation):
 --   * renumbered from 20261101120000, which collided with #649's and #650's
 --     migrations, to run after D-2; both copies; inner BEGIN/COMMIT removed;
 --   * the unique indexes are created only when no duplicates exist; otherwise a

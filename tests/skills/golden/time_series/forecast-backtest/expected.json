@@ -1,0 +1,22 @@
+{
+ "reference": {
+  "ets_loses": 7,
+  "median_mase": {
+   "ets": 1.185769,
+   "seasonal_naive": 1.047021
+  },
+  "origins": 8,
+  "winner": "seasonal_naive"
+ },
+ "seed": 20261129,
+ "skill": "time_series/forecast-backtest",
+ "tolerance_reason": "iterative fit (Holt-Winters / STL): the BLAS behind numpy (Accelerate on macOS, scipy-openblas on Linux) moves the optimum in the 5th significant figure; check() and the planted truth are identical on both",
+ "tolerances": {
+  "median_mase.ets": 1e-05
+ },
+ "truth": {
+  "ets_loses_at_least": 6,
+  "origins": 8,
+  "winner": "seasonal_naive"
+ }
+}

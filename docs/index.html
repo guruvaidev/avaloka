@@ -1,6 +1,6 @@
 <!doctype html>
 <meta charset="utf-8">
-<title>Avaloka Documentation</title>
+<title>Avaloka 2.0 Documentation</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
   :root{--fg:#1a1a1a;--muted:#5a6270;--line:#e3e6ea;--accent:#2d5b8e;--bg:#fff;--card:#fafbfc}
@@ -30,20 +30,22 @@
 </style>
 <div class="wrap">
 <header>
-  <h1>Avaloka Documentation</h1>
-  <p class="tag">A team of AI agents that does data science work end to end — ingestion, analysis, training, serving.</p>
+  <h1>Avaloka 2.0 Documentation</h1>
+  <p class="tag">A team of AI agents you can watch, direct and check, doing data science work end to end — ingestion, analysis, training, serving — on infrastructure you run.</p>
   <p class="map"><a href="DOCS_MAP.md">Documentation map</a> — every document on one page, what it is for, and who it is written for.</p>
 </header>
 
 <h2>Start here</h2>
 <p class="lead">Running it for the first time.</p>
 <div class="grid">
+  <a class="card" href="releases/2.0.md"><b>What is new in 2.0</b><span>The release notes: the swarm in every edition, the agent trace, isolated code execution, local-first memory, and what to know when upgrading.</span></a>
   <a class="card" href="DOCS_MAP.md"><b>Documentation Map</b><span>The whole set on one page — what each document is for, who it is written for, and which ones describe proposals rather than shipped behaviour.</span></a>
   <a class="card" href="guide/index.html"><b>Developer Guide</b><span>The user guide and SDK reference in one page: CLI, Python SDK, HTTP API and the model service, with examples taken from real runs.</span></a>
   <a class="card" href="INSTALL.md"><b>Install Guide</b><span>Requirements, one-command install, Kubernetes vs. local processes, offline and air-gapped, and what goes wrong on a first run.</span></a>
-  <a class="card" href="USER_GUIDE.md"><b>User Guide</b><span>A hands-on walkthrough: sign in, upload, prompt, connect a database, train a model. Also as <code>Avaloka-AI-1.0-User-Guide.pdf</code> in this directory.</span></a>
-  <a class="card" href="../README_CLI.md"><b>CLI Guide</b><span>The <code>avaloka</code> command — analyse a file, train a model, chat about a dataset, from a terminal.</span></a>
-  <a class="card" href="TECHNICAL_USER_GUIDE.md"><b>Technical User Guide</b><span>Every capability, the prompts that invoke it, supported formats, endpoints and edition gates. Also as <code>Avaloka-AI-1.0-Technical-User-Guide.pdf</code> in this directory.</span></a>
+  <a class="card" href="USER_GUIDE.md"><b>User Guide</b><span>What is new in 2.0, then a hands-on walkthrough: sign in, upload, run a swarm, read the agent trace, connect your own storage, train a model. Also as <code>Avaloka-AI-2.0-User-Guide.pdf</code> in this directory.</span></a>
+  <a class="card" href="cli-user-guide.html"><b>CLI User Guide</b><span>Every <code>avaloka</code> command and option with worked examples, the <code>--debug</code> transcript of a two-clone run, formats and sources, and how to start the API. Generated from the CLI's own help, so it cannot drift.</span></a>
+  <a class="card" href="../README_CLI.md"><b>CLI Narrative</b><span>The <code>avaloka</code> command as a story — Avaloka, her swarm of self-clones, the economics, and why each command exists.</span></a>
+  <a class="card" href="TECHNICAL_USER_GUIDE.md"><b>Technical User Guide</b><span>What 2.0 adds and how to reach it, then every capability, the prompts that invoke it, supported formats, endpoints and edition gates. Also as <code>Avaloka-AI-2.0-Technical-User-Guide.pdf</code> in this directory.</span></a>
 </div>
 
 <h2>Running it for real</h2>
@@ -62,7 +64,9 @@
 <div class="grid">
   <a class="card" href="architecture.md"><b>Architecture</b><span>The agent team, the request lifecycle, and why each dependency exists.</span></a>
   <a class="card" href="context-memory.md"><b>Context &amp; Memory</b><span>The four-tier memory plane — what each tier holds, how a hint is composed, why the circuit breaker exists.</span></a>
-  <a class="card" href="design/"><b>Design Notes</b><span>Where the system is heading: agent experience, the loop &amp; graph engine, telemetry.</span></a>
+  <a class="card" href="design/AGENT_TRACE.md"><b>Agent Trace &amp; Swarm Demo</b><span>How each agent's steps and each clone's work are recorded and shown (<a href="design/SWARM_DEMO.md">swarm demo</a>).</span></a>
+  <a class="card" href="skills/README.md"><b>Analysis Skills</b><span>The catalogue of analysis skills: what a skill is, which are ready, which are planned. A reference for developers; nothing runs a skill yet.</span></a>
+  <a class="card" href="design/"><b>Design Notes</b><span>Where the system is heading: agent experience, the loop &amp; graph engine, telemetry. Proposals, not shipped behaviour.</span></a>
   <a class="card" href="research/"><b>Research</b><span>The paper behind the system and the ICLR 2026 submission. <em>Note: the compiled PDFs predate a citation fix — see the README beside them.</em></span></a>
 </div>
 
@@ -70,7 +74,7 @@
 <p class="lead">What was measured, and what the measurements do not cover.</p>
 <div class="grid">
   <a class="card" href="benchmarks.md"><b>Benchmarks</b><span>The scorecard you can reproduce with one command — and an honest account of what it does not measure.</span></a>
-  <a class="card" href="test-reports/1.6-reliability-measurements.md"><b>Reliability Measurements</b><span>Routing accuracy across models, conversational fixes, and the ingest results, each produced by running the thing measured.</span></a>
+  <a class="card" href="test-reports/1.6-reliability-measurements.md"><b>Reliability Measurements (1.6 snapshot)</b><span>Routing accuracy across models, conversational fixes, and the ingest results, each produced by running the thing measured.</span></a>
   <a class="card" href="testing.md"><b>Testing</b><span>Test tiers, markers, and how to run each — the hermetic pull-request gate, and the scheduled live tier that calls real providers.</span></a>
   <a class="card" href="test-reports/"><b>Test Reports</b><span>Per-case evidence behind the claims made in the README.</span></a>
 </div>
@@ -79,7 +83,7 @@
 <p class="lead">Editions, licensing, and how to take part.</p>
 <div class="grid">
   <a class="card" href="EDITIONS.md"><b>Editions</b><span>What Open Source / Free / Professional / Enterprise each include, and why each boundary exists.</span></a>
-  <a class="card" href="oss-branch-model.md"><b>The Public Branch</b><span>How the public <code>main</code> is generated from <code>develop-1.6</code> — the manifest, the invariants that guard the public quickstart, and why it is not maintained by hand.</span></a>
+  <a class="card" href="oss-branch-model.md"><b>The Public Branch</b><span>How the public <code>main</code> is generated from the development tree — the manifest, the invariants that guard the public quickstart, and why it is not maintained by hand.</span></a>
   <a class="card" href="../CONTRIBUTING.md"><b>Contributing</b><span>Development setup, coding conventions, testing tiers, PR workflow.</span></a>
   <a class="card" href="../SECURITY.md"><b>Security Policy</b><span>How to report a vulnerability privately.</span></a>
   <a class="card" href="../CHANGELOG.md"><b>Changelog</b><span>What changed, release by release.</span></a>
