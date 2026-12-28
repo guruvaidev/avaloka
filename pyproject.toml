@@ -95,7 +95,7 @@ complex = [
 # cases of tests/avaloka/test_connector_conformance.py. Test-only, so here and
 # not in requirements.txt, which the application images install. Pinned: a
 # moto release follows botocore, and requirements.txt pins boto3.
-dev = ["pytest==9.1.1", "SQLAlchemy>=2.0", "fsspec>=2023.0", "pymongo>=4.6", "moto[s3]==5.2.5", "flask>=3.0",
+dev = ["pytest==9.2.0", "SQLAlchemy>=2.0", "fsspec>=2023.0", "pymongo>=4.6", "moto[s3]==5.2.7", "flask>=3.0",
        "flask-cors>=4.0"]
 # Readers for declared formats that the base eight do not cover.
 #
