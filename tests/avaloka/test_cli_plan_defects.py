@@ -34,9 +34,6 @@ def flat(output: str) -> str:
     return " ".join(output.split())
 
 
-@pytest.mark.xfail(strict=True, raises=TypeError,
-                   reason="F1: string-dtype nulls (pd.NA) reach sklearn's imputer; "
-                          "modeling.build_preprocessor must see object/NaN")
 def test_f1_training_survives_nulls_in_text_columns(titanic_like_csv, tmp_path):
     """F1 — a dataset with missing values in text columns trains.
 

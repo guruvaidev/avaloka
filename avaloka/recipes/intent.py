@@ -184,11 +184,15 @@ RECIPE_CUES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("ab_test", (
         r"\ba/b\b", r"\ba-b\b", r"\bab test", r"\bsplit test", r"\bexperiment", r"\bvariants?\b",
         r"\bcontrol group\b", r"\bcontrol\b", r"\btreatment\b", r"\b(?:test|control) arms?\b",
-        r"\bversion [ab]\b", r"\bgroup [ab]\b", r"\blift\b", r"\bholdout\b")),
+        r"\bversion [ab]\b", r"\bgroup [ab]\b", r"\blift\b", r"\bholdout\b",
+        r"\b(?:two|both) (?:test )?(?:groups|subject lines|designs|layouts|flows|prices)\b",
+        r"\bwhich (?:one |version )?won\b", r"\bbeat(?:s|ing)? the (?:old|original|current|previous)\b")),
     ("cohort_retention", (
         r"\bretention\b", r"\bretain", r"\bcohorts?\b", r"\bcome back\b", r"\bcame back\b",
         r"\bstill active\b", r"\bvintages?\b", r"\bmonths? on book\b", r"\bkeep (?:coming|using|buying)\b",
-        r"\brepeat (?:customers|buyers|users|purchases)\b")),
+        r"\brepeat (?:customers|buyers|users|purchases)\b", r"\bstick(?:s|ing)? around\b", r"\bcoming back\b",
+        r"\bstill (?:buying|checking|using|subscribed|ordering)\b", r"\bmonths? later\b",
+        r"\b(?:buyers|customers|users|members|patients|visitors|shoppers) return(?:ing)?\b")),
     ("regress", (
         r"\bdrivers?\b", r"\bdriving\b", r"\bdrives?\b", r"\bexplain", r"\bpredict", r"\bregress",
         r"\bdepends? on\b", r"\bdependent on\b", r"\bfactors\b", r"\bhow much of\b", r"\bdetermine",
@@ -197,29 +201,32 @@ RECIPE_CUES: tuple[tuple[str, tuple[str, ...]], ...] = (
         # associationally worded (§3.2 rule 2); the flag carries the wording.
         r"\bcaus(?:e|es|ed|ing)\b", r"\baffect", r"\bimpact", r"\beffect of\b", r"\beffect on\b",
         r"\bbecause of\b", r"\bdue to\b", r"\bresponsible for\b", r"\blead(?:s)? to\b", r"\bled to\b",
-        r"\bwhat makes\b")),
+        r"\bwhat makes\b", r"\bwhy (?:are|do|is|does|did) (?:some|certain)\b")),
     ("correlate", (
         r"\bcorrelat", r"\brelationship\b", r"\brelated\b", r"\brelate\b", r"\bmove together\b",
         r"\bassociat", r"\bconnected\b", r"\blinked\b", r"\bgo together\b", r"\bco-?vary\b",
-        r"\bgo up with\b", r"\bgoes up with\b", r"\btrack each other\b", r"\bin step\b")),
+        r"\bgo up with\b", r"\bgoes up with\b", r"\btrack each other\b", r"\bin step\b",
+        r"\bhand in hand\b", r"\btends? to go\b", r"\btracks? with\b", r"\b(?:link|connection|relation) between\b",
+        r"\b(?:bigger|higher|larger|longer|more)\b[^?.]{0,50}\bgo(?:es)? with\b")),
     ("anomalies", (
         r"\banomal", r"\boutlier", r"\bunusual\b", r"\bspikes?\b", r"\bspiked\b", r"\bdips?\b",
         r"\bweird\b", r"\bstrange\b", r"\bodd\b", r"\babnormal", r"\bout of the ordinary\b",
-        r"\bstands? out\b", r"\bsuspicious\b", r"\birregular", r"\bglitch", r"\bjump(?:s|ed)?\b")),
+        r"\bstands? out\b", r"\bsuspicious\b", r"\birregular", r"\bglitch", r"\bjump(?:s|ed)?\b",
+        r"\bout of (?:range|line)\b", r"\blooks? (?:off|wrong)\b", r"\b(?:does ?n[o']?t|don't) belong\b")),
     ("compare_periods", (
         r"\bcompar(?:e|ed|es|ing|ison)\b", r"\bversus\b", r"\bvs\.?\b", r"\bchanged? since\b",
         r"\bthan last\b", r"\bthan (?:the )?(?:previous|prior)\b", r"\byoy\b", r"\byear[- ]over[- ]year\b",
         r"\bmonth[- ]over[- ]month\b", r"\bquarter[- ]over[- ]quarter\b", r"\bwhat changed\b",
         r"\bvariance to\b", r"\bbefore and after\b", r"\bprior period\b", r"\bbudget\b",
         r"\bagainst (?:last|the previous|the prior)\b", r"\bytd\b", r"\byear[- ]to[- ]date\b",
-        r"\bprevious (?:month|quarter|year|period)\b", r"\bq[1-4]\b", r"\bup or down\b",
+        r"\bprevious (?:month|quarter|year|period)\b", r"\bq[1-4]\b", r"(?<!heading )(?<!going )(?<!trending )\bup or down\b",
         r"\bthis (?:month|quarter|year) (?:against|to|and) last\b", r"\bdelta\b", r"\bdifference between\b")),
     ("trend", (
         r"\bover time\b", r"\btrends?\b", r"\btrending\b", r"\bmonthly\b", r"\bweekly\b", r"\bdaily\b",
         r"\bquarterly\b", r"\byearly\b", r"\bannual\b", r"\bgrowth\b", r"\bgrowing\b", r"\bsince \d{4}\b",
         r"\bover the (?:last|past)\b", r"\bhow has\b", r"\bevolv", r"\bseasonal", r"\btrajectory\b",
         rf"\b(?:by|per|each|every) {_TIME_WORD}\b", r"\btime series\b", r"\bmoved\b", r"\bmoving\b",
-        r"\bhistor", r"\bvolatil", r"\bmomentum\b")),
+        r"\bhistor", r"\bvolatil", r"\bmomentum\b", r"\b(?:heading|going) up or down\b")),
     ("segment", (
         r"\bsegment", rf"\bby (?!{_TIME_WORD}\b)[a-z_]", rf"\bper (?!{_TIME_WORD}\b)[a-z_]",
         r"\bacross\b", r"\btop\b", r"\bbottom\b", r"\bbest\b", r"\bworst\b", r"\bhighest\b", r"\blowest\b",
@@ -234,7 +241,9 @@ RECIPE_CUES: tuple[tuple[str, tuple[str, ...]], ...] = (
         r"\bsummar(?:y|ise|ize) (?:of )?(?:the |this |my )?(?:data|file|dataset|table|csv|spreadsheet)\b",
         r"\bdescribe (?:the |this |my )?(?:data|file|dataset|table|csv|spreadsheet)\b",
         r"\btrust", r"\bmissing values\b", r"\bduplicates?\b", r"\bwhat columns\b", r"\bschema\b",
-        r"\bsanity check\b", r"\bhealth\b", r"\bclean\b", r"\bfirst look\b", r"\bwhat (?:do i|do we|did i) have\b")),
+        r"\bsanity check\b", r"\bhealth\b", r"\bclean\b", r"\bfirst look\b", r"\bwhat (?:do i|do we|did i) have\b",
+        r"\bnulls?\b", r"\bdupes?\b", r"\bdata (?:is )?complete\b", r"\bcompleteness\b",
+        r"\bwrong with (?:this|the|my) (?:data|file)\b")),
     ("describe", (
         r"\bdistribution\b", r"\baverage\b", r"\bmean\b", r"\bmedian\b", r"\btypical\b",
         r"\bdescribe\b(?! (?:the |this |my )?(?:data|file|dataset|table|csv|spreadsheet)\b)", r"\bspread\b",
@@ -255,6 +264,48 @@ _CUE_RE: dict[str, list[tuple[re.Pattern[str], float]]] = {
     for r, cues in RECIPE_CUES}
 _TIE_ORDER: tuple[str, ...] = tuple(r for r, _ in RECIPE_CUES)
 assert set(_TIE_ORDER) == set(RECIPE_IDS)
+
+
+#: Analysis words long enough that a one-letter slip cannot be another word here.
+_SPELLABLE: tuple[str, ...] = (
+    "correlation", "correlated", "anomalies", "outliers", "average", "compare", "predicts", "predict",
+    "retention", "distribution", "quarterly", "quarter", "monthly", "segment", "breakdown", "trending",
+    "variant", "version", "cohorts")
+
+
+def _one_slip(a: str, b: str) -> bool:
+    """True when ``a`` is ``b`` with one letter added, dropped, changed or swapped."""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    i = 0
+    while i < min(len(a), len(b)) and a[i] == b[i]:
+        i += 1
+    return (a[i + 1:] == b[i + 1:] or a[i + 1:] == b[i:] or a[i:] == b[i + 1:]
+            or (a[i:i + 2] == b[i:i + 2][::-1] and a[i + 2:] == b[i + 2:]))
+
+
+def _fix_typos(text: str) -> str:
+    def fix(m: re.Match[str]) -> str:
+        word = m.group(0).lower()
+        if word in _SPELLABLE or word.rstrip("s") in _SPELLABLE:
+            return m.group(0)
+        return next((w for w in _SPELLABLE if w[0] == word[0] and _one_slip(word, w)), m.group(0))
+    return re.sub(r"[A-Za-z]{6,}", fix, text)
+
+
+#: "not the trend, just the total": what the user turned down must not choose the recipe.
+_TURNED_DOWN = re.compile(
+    r"\b(?:not|don'?t|do not|forget|skip|ignore)\b[^,;.?!]{0,60}[,;.]\s*(?=(?:i\s+)?(?:just|only)\b)", re.IGNORECASE)
+#: A request to write something, or to teach a subject, is not a question about the file.
+_NOT_ANALYSIS = re.compile(
+    r"^\W*(?:please\s+|can you\s+|could you\s+)?(?:write|draft|compose)\b[^.?!]{0,30}"
+    r"\b(?:poem|e-?mail|letter|story|song|joke|tweet|post|message|speech)\b"
+    r"|\btell me a joke\b|\bexplain (?:to me )?how\b[^.?!]{0,60}\bworks? in general\b", re.IGNORECASE)
+
+
+def not_analysis(question: str) -> bool:
+    """True when the question plainly asks for something other than analysis."""
+    return bool(_NOT_ANALYSIS.search(question))
 
 
 def cue_scores(text: str) -> dict[str, float]:
@@ -411,12 +462,18 @@ def explicit_grain(question: str) -> str | None:
             found.append(grain)
             break
     found = list(dict.fromkeys(found))
+    stepped = [g for g, w in (("day", "daily"), ("week", "weekly"), ("month", "monthly"),
+                              ("quarter", "quarterly"), ("year", "yearly|annually"))
+               if re.search(rf"\b(?:{w})\b", text)]
+    if len(stepped) == 1:
+        return stepped[0]
     return found[0] if len(found) == 1 else None
 
 
 _WINDOW_WORDS: tuple[tuple[str, str], ...] = (
     ("ytd", r"\b(?:ytd|year[- ]to[- ]date)\b"),
-    ("last_year", r"\b(?:last|previous|prior) year\b|\byoy\b|\byear[- ]over[- ]year\b"),
+    ("last_year", r"\b(?:last|previous|prior) year\b|\byoy\b|\byear[- ]over[- ]year\b|\b(?:a|one) year ago\b"
+                  r"|\b(?:this )?(?:yr|year) (?:vs\.?|versus|against) (?:last|ly)\b|\b(?:vs\.?|versus) last yr\b"),
     ("last_quarter", r"\b(?:last|previous|prior) quarter\b|\bquarter[- ]over[- ]quarter\b|\bqoq\b"),
     ("last_month", r"\b(?:last|previous|prior) month\b|\bmonth[- ]over[- ]month\b|\bmom\b"),
 )
@@ -519,12 +576,19 @@ def _groups_by_dimension(question: str, sem: Mapping[str, ColumnSemantics]) -> b
     return False
 
 
+#: "over the past 90 days": says which rows, not that a time series is wanted.
+_TIME_SPAN = re.compile(r"\bover the (?:last|past)\b(?:\s+\w+){0,2}", re.IGNORECASE)
+
+
 def _arbitrate(recipe: str, tie: bool, scores: Mapping[str, float], question: str,
                sem: Mapping[str, ColumnSemantics]) -> tuple[str, bool]:
     """Settle the cases a count of cues gets wrong, from the column roles.
     Returns the recipe and whether the choice is still a tie worth flagging."""
     if recipe in _YIELDS_TO_RANKING and _is_ranking(question, sem):
         return "segment", False                   # a ranking is decisive: nothing to flag
+    if (recipe == "trend" and _is_ranking(question, sem)
+            and "trend" not in cue_scores(_TIME_SPAN.sub(" ", question))):
+        return "segment", False                   # "over the past 90 days, which clinic had the most ..."
     if (recipe == "describe" and "segment" in scores and not _SHAPE_WORDS.search(question)
             and _groups_by_dimension(question, sem)):
         return "segment", tie                     # "average revenue by region" is group means
@@ -600,7 +664,8 @@ def heuristic_intent(question: str, sem: Mapping[str, ColumnSemantics],
     # A two-part question is routed out of the lane (§3.2 rule 3); the intent
     # records the first part, which is what the lane would answer alone.
     focus = clauses[0] if multi else question
-    scores = cue_scores(_mask_time_columns(focus, sem))
+    focus = _fix_typos(_TURNED_DOWN.sub("", focus))
+    scores = {} if not_analysis(question) else cue_scores(_mask_time_columns(focus, sem))
     recipe, tie = _choose_recipe(scores)
     if recipe is not None:
         recipe, tie = _arbitrate(recipe, tie, scores, focus, sem)

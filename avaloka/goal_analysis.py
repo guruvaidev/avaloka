@@ -171,6 +171,40 @@ def _aggregation(goal: str, metric: str | None) -> str:
     return "sum" if re.search(r"\b(revenue|sales)\b", goal, re.IGNORECASE) else "mean"
 
 
+#: Where the grouping phrase after "by" ends: a filter or a second request
+#: begins. "for each" and "for every" are still part of the grouping.
+_GROUPING_ENDS_RE = re.compile(
+    r"\b(?:where|when|for(?!\s+(?:each|every)\b)|in|excluding|except|having|only|from|since|during|then)\b"
+    r"|[.;:?!]", re.IGNORECASE)
+
+
+def _grouping_phrase(goal: str) -> str:
+    """The words after "by" that name the grouping, without any filter after them."""
+    by = re.search(r"\bby\s+", goal, re.IGNORECASE)
+    return _GROUPING_ENDS_RE.split(goal[by.end():], maxsplit=1)[0] if by else ""
+
+
+def _unsupported_grouping(goal: str, mentioned: list[str], frame: pd.DataFrame) -> str | None:
+    """Why a grouped goal cannot be answered as asked, or None if it can."""
+    by_text = _grouping_phrase(goal)
+    group_cols = [
+        col for col in mentioned
+        if not _is_quantity(frame, col)
+        and re.search(rf"(?<!\w){re.escape(col)}(?!\w)", by_text, re.IGNORECASE)
+    ]
+    if len(group_cols) > 1:
+        return (f"The goal groups by more than one column ({', '.join(group_cols)}); only one "
+                "group column is supported, so no comparison was calculated. "
+                "Name a single group column in the goal.")
+    numeric = [col for col in mentioned if _is_quantity(frame, col)]
+    per = re.search(r"\bper\s+(\w+)", goal, re.IGNORECASE)
+    per_is_column = bool(per) and per.group(1).lower() in {c.lower() for c in numeric}
+    if len(numeric) > 1 and (per_is_column or re.search(r"\bratio\b", goal, re.IGNORECASE)):
+        return (f"The goal asks for a ratio of numeric columns ({', '.join(numeric)}), which is "
+                "not supported, so no comparison was calculated. Name one numeric column in the goal.")
+    return None
+
+
 def analyze_goal(
     frame: pd.DataFrame, goal: str, profile: dict[str, Any], *, sampled: bool = False,
     filters: list[dict[str, Any]] | None = None, population: pd.DataFrame | None = None,
@@ -518,6 +552,13 @@ def _analyze_rows(
             result.update(kind="group_comparison", findings=[
                 "A grouped comparison needs a group column named in the goal."
             ])
+            return result
+        reason = _unsupported_grouping(goal, mentioned, frame)
+        if reason:
+            result.update(kind="group_comparison", status="limited", metrics={
+                "group_column": group_col, "value_column": None,
+                "aggregation": None, "unsupported": reason,
+            }, findings=[reason])
             return result
         metric = next((col for col in mentioned if col != group_col and _is_quantity(frame, col)), None)
         code = next((col for col in mentioned if col != group_col and is_categorical_code(col, frame[col])),

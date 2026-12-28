@@ -21,7 +21,8 @@ boto3
 kubernetes
 
 graphviz>=0.20.1
-fastapi~=0.116
+# Capped: 0.168.5 changed the route table that the authentication sweep reads.
+fastapi>=0.116,<0.168.5
 uvicorn[standard]~=0.35
 python-multipart~=0.0.20
 httpx>=0.27

@@ -3,6 +3,7 @@
 import json
 
 import pandas as pd
+import pytest
 from typer.testing import CliRunner
 
 from avaloka.cli import app
@@ -276,3 +277,56 @@ def test_a_real_missing_category_is_not_merged_with_absent_values():
     assert sizes["(missing: no value)"] == 1
     assert any("1 rows have no category value" in f and "(missing: no value)" in f
                for f in result["findings"])
+
+
+def _diamonds_frame():
+    return pd.DataFrame({
+        "carat": [0.5, 1.0, 1.5, 2.0],
+        "price": [1000.0, 5000.0, 9000.0, 16000.0],
+        "cut": ["Good", "Good", "Ideal", "Ideal"],
+        "clarity": ["IF", "SI1", "IF", "SI1"],
+    })
+
+
+def test_two_group_columns_are_disclosed_not_silently_dropped():
+    result = analyze_goal(_diamonds_frame(), "average price by cut and clarity", {})
+    assert result["status"] == "limited"
+    assert "groups" not in result["metrics"]
+    assert "cut" in result["findings"][0] and "clarity" in result["findings"][0]
+
+
+def test_ratio_goal_is_disclosed_not_answered_with_one_column():
+    result = analyze_goal(_diamonds_frame(), "average price per carat by cut", {})
+    assert result["status"] == "limited"
+    assert "ratio" in result["findings"][0]
+
+
+def test_single_group_column_still_answered():
+    result = analyze_goal(_diamonds_frame(), "average price by cut", {})
+    assert result["status"] == "answered"
+    assert result["metrics"]["group_column"] == "cut"
+
+
+@pytest.mark.parametrize("goal", [
+    "average price by cut, clarity",
+    "average price by cut & clarity",
+    "average price by cut and store_type",
+])
+def test_every_way_of_naming_two_groups_is_disclosed(goal):
+    frame = _diamonds_frame().assign(store_type=[1, 2, 1, 2])
+    result = analyze_goal(frame, goal, {})
+    assert result["status"] == "limited"
+    assert "groups" not in result["metrics"]
+
+
+@pytest.mark.parametrize("goal", [
+    "average price by cut where clarity is IF",
+    "average price by cut for clarity IF",
+    "average price by cut in clarity IF",
+    "average price by cut, excluding clarity SI1",
+])
+def test_a_column_named_in_a_filter_is_not_a_second_group(goal):
+    result = analyze_goal(_diamonds_frame(), goal, {})
+    assert result["status"] == "answered"
+    assert result["metrics"]["group_column"] == "cut"
+
